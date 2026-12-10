@@ -16,18 +16,21 @@ import (
 )
 
 type Service struct {
-	WarmupSettings   func(context.Context) (warmup.StateView, error)
-	SaveWarmupTask   func(context.Context, warmup.TaskSaveInput) (warmup.StateView, error)
-	DeleteWarmupTask func(context.Context, string) (warmup.StateView, error)
-	RunWarmupTask    func(context.Context, string) (warmup.RunResponse, error)
-	TLSSkipVerify    bool
-	Pricing          Pricing
-	Repo             *repository.Repository
-	Cipher           *appcrypto.Cipher
-	Client           func(context.Context) (*management.Client, error)
-	Acquire          func(context.Context) error
-	Release          func()
-	Notify           func()
+	WarmupSettings       func(context.Context) (warmup.StateView, error)
+	SaveWarmupTask       func(context.Context, warmup.TaskSaveInput) (warmup.StateView, error)
+	DeleteWarmupTask     func(context.Context, string) (warmup.StateView, error)
+	RunWarmupTask        func(context.Context, string) (warmup.RunResponse, error)
+	TLSSkipVerify        bool
+	Pricing              Pricing
+	Repo                 *repository.Repository
+	Cipher               *appcrypto.Cipher
+	Client               func(context.Context) (*management.Client, error)
+	Now                  func() time.Time
+	Acquire              func(context.Context) error
+	Release              func()
+	Notify               func()
+	SkipQuotaAutoPause   bool
+	OnQuotaAutoPauseSync func(authIndex string, isDisabled bool, syncErr error)
 
 	// ModelSquareProvenance reads the background cache for the current gateway.
 	ModelSquareProvenance func(string) ModelSquareDirectory
@@ -52,6 +55,7 @@ type Service struct {
 	UpdateCredentialFields     func(context.Context, CredentialTarget, map[string]any, string) error
 	ReadRouting                func(context.Context) (RoutingBoard, error)
 	ApplyRouting               func(context.Context, NormalizedRoutingPlan) (RoutingOutcome, error)
+	ReleaseSessionAffinity     func(context.Context, management.SessionAffinityReleaseSelector) (SessionAffinityReleaseOutcome, error)
 }
 type Empty struct{}
 type Done struct {
@@ -78,6 +82,13 @@ func (s *Service) checkRevision(value any, expected string) error {
 	}
 	return nil
 }
+func (s *Service) now() time.Time {
+	if s != nil && s.Now != nil {
+		return s.Now()
+	}
+	return time.Now()
+}
+
 func (s *Service) lock(ctx context.Context) (func(), error) {
 	if s.Acquire == nil {
 		return func() {}, nil

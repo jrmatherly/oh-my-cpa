@@ -24,6 +24,7 @@ import (
 )
 
 func TestModelSquareHTTPUsesDefaultKeyAndSafeProvenance(t *testing.T) {
+	t.Parallel()
 	fixture := newProviderTestFixture(t)
 	var mutex sync.Mutex
 	keys := []string{"directory-fixture-first", "directory-fixture-second"}
@@ -156,6 +157,7 @@ func TestModelSquareHTTPUsesDefaultKeyAndSafeProvenance(t *testing.T) {
 }
 
 func TestModelSquareLiveDirectorySurvivesEnrichmentFailure(t *testing.T) {
+	t.Parallel()
 	fixture := newProviderTestFixture(t)
 	upstream := newFakeCPA(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		switch request.URL.Path {
@@ -248,6 +250,7 @@ func TestModelSquareLiveDirectorySurvivesEnrichmentFailure(t *testing.T) {
 // TestModelSquareCachesEveryCredentialWithoutPageEnrichment proves late credentials
 // are resolved by the background sweep and subsequent page reads do no model discovery.
 func TestModelSquareCachesEveryCredentialWithoutPageEnrichment(t *testing.T) {
+	t.Parallel()
 	fixture := newProviderTestFixture(t)
 	var modelReads atomic.Int64
 	upstream := newFakeCPA(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
@@ -321,6 +324,7 @@ func TestModelSquareCachesEveryCredentialWithoutPageEnrichment(t *testing.T) {
 }
 
 func TestModelSquareNativeDefaultsRespectPrefixAndExclusions(t *testing.T) {
+	t.Parallel()
 	fixture := newProviderTestFixture(t)
 	upstream := newFakeCPA(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		switch request.URL.Path {
@@ -363,6 +367,7 @@ func TestModelSquareNativeDefaultsRespectPrefixAndExclusions(t *testing.T) {
 // TestModelSquareRefreshDistinguishesMissingDefinitionsFromFailedReads keeps optional
 // capability gaps from hiding other providers while preserving last-good data on outages.
 func TestModelSquareRefreshDistinguishesMissingDefinitionsFromFailedReads(t *testing.T) {
+	t.Parallel()
 	for _, status := range []int{http.StatusNotFound, http.StatusMethodNotAllowed, http.StatusNotImplemented, http.StatusServiceUnavailable, http.StatusUnauthorized} {
 		t.Run(fmt.Sprint(status), func(t *testing.T) {
 			fixture := newProviderTestFixture(t)
@@ -424,6 +429,7 @@ func TestModelSquareRefreshDistinguishesMissingDefinitionsFromFailedReads(t *tes
 
 // TestModelSquareDoesNotReuseAnotherGatewayCache checks the HTTP projection after a gateway switch.
 func TestModelSquareDoesNotReuseAnotherGatewayCache(t *testing.T) {
+	t.Parallel()
 	fixture := newProviderTestFixture(t)
 	serve := http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		switch request.URL.Path {
@@ -457,6 +463,7 @@ func TestModelSquareDoesNotReuseAnotherGatewayCache(t *testing.T) {
 }
 
 func TestModelSquareDTOFieldAllowlists(t *testing.T) {
+	t.Parallel()
 	reference := operations.ModelReference{
 		ID:                  "research/example",
 		Name:                "Example",
@@ -569,9 +576,74 @@ func assertModelSquareFields(t *testing.T, data []byte, allowed ...string) {
 }
 
 func TestModelSquareMissingKeyErrorSurvivesWrapping(t *testing.T) {
+	t.Parallel()
 	writer := httptest.NewRecorder()
 	writeModelSquareError(writer, fmt.Errorf("private operation context: %w", operations.ErrClientKeyRequired))
 	if writer.Code != http.StatusConflict || !strings.Contains(writer.Body.String(), "client_key_required") || strings.Contains(writer.Body.String(), "private operation context") {
 		t.Fatalf("wrapped key error: %d %s", writer.Code, writer.Body.String())
+	}
+}
+
+func TestRunModelSquareProvenanceCoalescesBurstWithCooldown(t *testing.T) {
+	t.Parallel()
+	fixture := newProviderTestFixture(t)
+	var sweeps atomic.Int64
+	upstream := newFakeCPA(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		switch request.URL.Path {
+		case "/v8/management/credentials":
+			sweeps.Add(1)
+			io.WriteString(writer, `{"files":[]}`)
+		default:
+			io.WriteString(writer, `{}`)
+		}
+	}))
+	defer upstream.Close()
+	pointPlaygroundAt(t, fixture.handler, upstream.URL)
+
+	interval := time.Hour
+	debounce := 30 * time.Millisecond
+	cooldown := 200 * time.Millisecond
+	fixture.handler.modelSquare.mu.Lock()
+	fixture.handler.modelSquare.intervalOverride = &interval
+	fixture.handler.modelSquare.debounceOverride = &debounce
+	fixture.handler.modelSquare.cooldownOverride = &cooldown
+	fixture.handler.modelSquare.mu.Unlock()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- fixture.handler.RunModelSquareProvenance(ctx)
+	}()
+
+	// Wait for the immediate startup sweep.
+	deadline := time.Now().Add(2 * time.Second)
+	for sweeps.Load() < 1 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if sweeps.Load() != 1 {
+		cancel()
+		t.Fatalf("startup sweeps = %d, want 1", sweeps.Load())
+	}
+
+	// Send a burst of 15 refresh signals inside the cooldown window.
+	for range 15 {
+		fixture.handler.RequestModelSquareProvenanceRefresh()
+		time.Sleep(5 * time.Millisecond)
+	}
+	if sweeps.Load() != 1 {
+		cancel()
+		t.Fatalf("burst bypassed cooldown: sweeps = %d, want 1", sweeps.Load())
+	}
+
+	// After cooldown elapses, the entire burst coalesces into one follow-up sweep.
+	deadline = time.Now().Add(2 * time.Second)
+	for sweeps.Load() < 2 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	time.Sleep(60 * time.Millisecond)
+	cancel()
+	<-done
+	if sweeps.Load() != 2 {
+		t.Fatalf("coalesced burst sweeps = %d, want 2", sweeps.Load())
 	}
 }

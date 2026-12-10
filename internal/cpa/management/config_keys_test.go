@@ -11,6 +11,7 @@ import (
 )
 
 func TestConfigAPIKeysReadsEachFamilySection(t *testing.T) {
+	t.Parallel()
 	server := newV8Server(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		writer.Header().Set("Content-Type", "application/json")
 		switch request.URL.Path {
@@ -64,6 +65,7 @@ func TestConfigAPIKeysReadsEachFamilySection(t *testing.T) {
 }
 
 func TestConfigAPIKeysReportsAMissingFamilyAsAMissingCapability(t *testing.T) {
+	t.Parallel()
 	server := newV8Server(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		// A CPA release older than the family answers 404, which the console has
 		// to read as "this gateway does not have it" rather than as an empty or
@@ -100,6 +102,7 @@ func TestConfigAPIKeysReportsAMissingFamilyAsAMissingCapability(t *testing.T) {
 }
 
 func TestOAuthAuthURLSendsTheLoopbackFlagOnlyWhereItApplies(t *testing.T) {
+	t.Parallel()
 	for _, proxyURL := range []string{"", "https://proxy.example.test"} {
 		t.Run(proxyURL, func(t *testing.T) {
 			queries := map[string]bool{}
@@ -134,13 +137,13 @@ func TestOAuthAuthURLSendsTheLoopbackFlagOnlyWhereItApplies(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, provider := range []string{"codex", "anthropic", "antigravity", "xai", "devin", "kimi", "kimi-ai", "meta", "copilot", "some-plugin"} {
+			for _, provider := range []string{"codex", "anthropic", "antigravity", "xai", "devin", "kimi", "kimi-ai", "meta", "copilot", "google-ultra", "some-plugin"} {
 				if _, err := client.OAuthAuthURL(context.Background(), provider, OAuthStartOptions{ProxyURL: proxyURL}); err != nil {
 					t.Fatalf("%s: %v", provider, err)
 				}
 			}
 			actual, _ := json.Marshal(queries)
-			const expected = `{"antigravity":true,"claude":true,"codex":true,"copilot":false,"devin":true,"kimi":false,"kimi-ai":false,"meta":false,"some-plugin":false,"xai":true}`
+			const expected = `{"antigravity":true,"claude":true,"codex":true,"copilot":false,"devin":true,"google-ultra":true,"kimi":false,"kimi-ai":false,"meta":false,"some-plugin":false,"xai":true}`
 			if string(actual) != expected {
 				t.Fatalf("provider/loopback mapping = %s, want %s", actual, expected)
 			}
@@ -149,11 +152,12 @@ func TestOAuthAuthURLSendsTheLoopbackFlagOnlyWhereItApplies(t *testing.T) {
 }
 
 func TestOAuthProviderRegistryFlagsMatchTheConsoleFlow(t *testing.T) {
+	t.Parallel()
 	byID := map[string]OAuthProvider{}
 	for _, provider := range OAuthProviders {
 		byID[provider.ID] = provider
 	}
-	for _, id := range []string{"kimi", "kimi-ai", "codex", "anthropic", "antigravity", "xai", "devin", "meta", "copilot"} {
+	for _, id := range []string{"kimi", "kimi-ai", "codex", "anthropic", "antigravity", "xai", "devin", "meta", "copilot", "google-ultra"} {
 		if _, ok := byID[id]; !ok {
 			t.Fatalf("provider %s is missing from the registry", id)
 		}
@@ -163,6 +167,12 @@ func TestOAuthProviderRegistryFlagsMatchTheConsoleFlow(t *testing.T) {
 	}
 	if !byID["devin"].UsesLoopbackCallback {
 		t.Fatal("devin's redirect lands on CPA's own callback route and needs the forwarder")
+	}
+	if byID["google-ultra"].Flow != OAuthFlowRedirect {
+		t.Fatalf("google-ultra flow = %q, want redirect", byID["google-ultra"].Flow)
+	}
+	if !byID["google-ultra"].UsesLoopbackCallback {
+		t.Fatal("google-ultra's redirect lands on CPA's loopback forwarder and needs is_webui=true")
 	}
 	if byID["meta"].Flow != OAuthFlowDevice || byID["kimi"].Flow != OAuthFlowDevice || byID["copilot"].Flow != OAuthFlowDevice {
 		t.Fatal("device-code providers must be declared as device flows")
@@ -178,6 +188,7 @@ func TestOAuthProviderRegistryFlagsMatchTheConsoleFlow(t *testing.T) {
 }
 
 func TestConfigAPIKeyRoundTripKeepsUnmodelledFields(t *testing.T) {
+	t.Parallel()
 	raw := `{"api-key":"k","base-url":"https://api.x.ai/v1","prefix":"old","websockets":true,"request-retry":2,"cloak":{"mode":"auto"}}`
 	var entry ConfigAPIKey
 	if err := json.Unmarshal([]byte(raw), &entry); err != nil {
@@ -219,6 +230,7 @@ func TestConfigAPIKeyRoundTripKeepsUnmodelledFields(t *testing.T) {
 }
 
 func TestConfigKeyFamiliesCoverEveryCPAList(t *testing.T) {
+	t.Parallel()
 	sections := map[string]bool{}
 	for _, family := range ConfigKeyFamilies {
 		sections[family.ConfigSection()] = true
@@ -231,6 +243,7 @@ func TestConfigKeyFamiliesCoverEveryCPAList(t *testing.T) {
 }
 
 func TestOAuthProxyResponseBoundary(t *testing.T) {
+	t.Parallel()
 	const proxyURL = "http://a:https@proxy.example.test:8080"
 	for _, scenario := range []struct {
 		name, authURL string

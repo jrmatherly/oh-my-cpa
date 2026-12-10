@@ -5,9 +5,9 @@
   "forkPointSha": "183bf120fbc47434c2d9aec08795f891ea42095a",
   "forkPointDate": "2026-11-09",
   "forkPointTag": "v0.3.26",
-  "lastReviewedSha": "b70d408c3951861a4f5d12b56c872c5958d909a5",
-  "lastReviewedShaShort": "b70d408c",
-  "lastReviewedDate": "2026-11-26",
+  "lastReviewedSha": "435b0874a07c031ef77ae9144afb89d473f82a13",
+  "lastReviewedShaShort": "435b0874",
+  "lastReviewedDate": "2026-12-10",
   "note": "forkPointSha is the upstream commit (v0.3.26) this fork started tracking from; it never moves. lastReviewedSha is the last upstream commit a decision log classified; only .claude/skills/upstream-review/scripts/upstream-review.sh --advance <sha> moves it, and only forward. The review window runs from lastReviewedSha to the newest upstream v* tag past it, or to upstream/main when no tag is newer (--tip forces the tip). The merge-base is computed, not stored.",
-  "lastAdvancedAt": "2026-11-26T15:45:56Z"
+  "lastAdvancedAt": "2026-12-10T16:42:26Z"
 }

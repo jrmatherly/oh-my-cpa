@@ -358,6 +358,7 @@ func warmupHTTPClient(t *testing.T, handler *Handler) (*http.Client, string) {
 }
 
 func TestWarmupHandlerCertifiesWireCorpus(t *testing.T) {
+	t.Parallel()
 	raw, err := os.ReadFile("../../scripts/acceptance/contracts/warmup.json")
 	if err != nil {
 		t.Fatal(err)
@@ -458,6 +459,7 @@ func TestWarmupHandlerCertifiesWireCorpus(t *testing.T) {
 }
 
 func TestWarmupTaskLifecycleAndManualExecution(t *testing.T) {
+	t.Parallel()
 	fixture := &warmupFixture{provider: "claude", isActive: true}
 	handler := newWarmupHandler(t, fixture)
 	caller, baseURL := warmupHTTPClient(t, handler)
@@ -536,6 +538,7 @@ func TestWarmupTaskLifecycleAndManualExecution(t *testing.T) {
 }
 
 func TestWarmupRefusesDisabledCredentialWithoutAskingCPAForModelsTwice(t *testing.T) {
+	t.Parallel()
 	fixture := &warmupFixture{provider: "codex", isDisabled: true}
 	handler := newWarmupHandler(t, fixture)
 	caller, baseURL := warmupHTTPClient(t, handler)
@@ -591,6 +594,7 @@ func TestWarmupRefusesDisabledCredentialWithoutAskingCPAForModelsTwice(t *testin
 }
 
 func TestWarmupAutoModelRanksOAuthAliasesByTheirUpstream(t *testing.T) {
+	t.Parallel()
 	// The operator's aliases are names of their own choosing: a provider-wide one renaming an
 	// older full model, and one in the credential file pointing at the mini model. By name alone
 	// "zeta" sorts first. Auto must judge each alias by the model it reaches, credential rules
@@ -655,6 +659,7 @@ func TestWarmupAutoModelReadsProviderWideAliases(t *testing.T) {
 }
 
 func TestWarmupCatalogExcludesImageGenerationModels(t *testing.T) {
+	t.Parallel()
 	fixture := &warmupFixture{provider: "codex", models: []string{"gpt-image-1", "gpt-5.4"}}
 	handler := newWarmupHandler(t, fixture)
 	caller, baseURL := warmupHTTPClient(t, handler)
@@ -683,6 +688,7 @@ func TestWarmupCatalogExcludesImageGenerationModels(t *testing.T) {
 }
 
 func TestWarmupAutoPrefersTheCheapestPricedModel(t *testing.T) {
+	t.Parallel()
 	// "turbo" reads as a light tier by name, and the price book is what says Luna is cheaper. The
 	// free model is not the answer either: a zero rate is a model that never starts a window.
 	fixture := &warmupFixture{provider: "codex", models: []string{"gpt-6.1-turbo", "gpt-6.1-luna", "codex-auto-review"}}
@@ -739,6 +745,7 @@ func warmupAutoModel(t *testing.T, caller *http.Client, baseURL string) string {
 }
 
 func TestWarmupCatalogReportsTheIssuingPortal(t *testing.T) {
+	t.Parallel()
 	// A plugin that fronts several brands reports which login portal issued the credential, and the
 	// catalogue has to carry it: the row's mark is drawn from the portal, not from the family.
 	fixture := &warmupFixture{provider: "codex", oauthProvider: "codex-cn"}
@@ -761,6 +768,7 @@ func TestWarmupCatalogReportsTheIssuingPortal(t *testing.T) {
 }
 
 func TestWarmupClearRunsScope(t *testing.T) {
+	t.Parallel()
 	fixture := &warmupFixture{provider: "claude"}
 	handler := newWarmupHandler(t, fixture)
 	caller, baseURL := warmupHTTPClient(t, handler)
@@ -822,6 +830,7 @@ func TestWarmupClearRunsScope(t *testing.T) {
 }
 
 func TestWarmupInFlightRunRefusesConcurrentRunAndDelete(t *testing.T) {
+	t.Parallel()
 	fixture := &warmupFixture{
 		entered:    make(chan struct{}),
 		release:    make(chan struct{}),
@@ -870,6 +879,7 @@ func TestWarmupInFlightRunRefusesConcurrentRunAndDelete(t *testing.T) {
 // a moment earlier: one changed since sends what it names now, one switched off since does not run
 // on schedule, and one deleted since does not run at all.
 func TestWarmupRunRereadsItsTask(t *testing.T) {
+	t.Parallel()
 	fixture := &warmupFixture{}
 	handler := newWarmupHandler(t, fixture)
 	ctx := context.Background()
@@ -926,6 +936,7 @@ func TestWarmupRunRereadsItsTask(t *testing.T) {
 }
 
 func TestWarmupWindowTriggerIdleAndResetGrace(t *testing.T) {
+	t.Parallel()
 	fixture := &warmupFixture{provider: "claude", isActive: false}
 	handler := newWarmupHandler(t, fixture)
 	ctx := context.Background()
@@ -1029,6 +1040,7 @@ func TestWarmupWindowTriggerIdleAndResetGrace(t *testing.T) {
 }
 
 func TestWarmupDailyAndEveryCatchup(t *testing.T) {
+	t.Parallel()
 	fixture := &warmupFixture{provider: "codex"}
 	handler := newWarmupHandler(t, fixture)
 	ctx := context.Background()
@@ -1073,6 +1085,7 @@ func TestWarmupDailyAndEveryCatchup(t *testing.T) {
 }
 
 func TestWarmupRestartRecoversInterruptedRuns(t *testing.T) {
+	t.Parallel()
 	handler := newWarmupHandler(t, &warmupFixture{})
 	ctx := context.Background()
 	run := warmup.Run{
@@ -1100,6 +1113,7 @@ func TestWarmupRestartRecoversInterruptedRuns(t *testing.T) {
 }
 
 func TestWarmupDemoRefusesDirectOperationAdapters(t *testing.T) {
+	t.Parallel()
 	handler := newWarmupHandler(t, &warmupFixture{})
 	handler.cfg.IsDemoMode = true
 	ctx := context.Background()
@@ -1120,6 +1134,7 @@ func TestWarmupDemoRefusesDirectOperationAdapters(t *testing.T) {
 }
 
 func TestWarmupCodexSlidingIdleAndCycleRolloverFiresOnSchedule(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 11, 13, 11, 3, 0, 0, time.UTC)
 	fixture := &warmupFixture{
 		provider:          "codex",
@@ -1211,6 +1226,7 @@ func TestWarmupCodexSlidingIdleAndCycleRolloverFiresOnSchedule(t *testing.T) {
 }
 
 func TestWarmupAntigravityGroupedWindowRolloverFiresAndHonorsRefreshBackoff(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 11, 13, 11, 4, 0, 0, time.UTC)
 	fiveReset1 := time.Date(2026, 11, 13, 12, 27, 0, 0, time.UTC)
 	weekReset1 := time.Date(2026, 11, 18, 17, 21, 0, 0, time.UTC)
@@ -1626,4 +1642,79 @@ func decodeWarmupStateWire(t *testing.T, resp *http.Response) warmup.StateView {
 		t.Fatalf("unmarshal warmup StateView wire payload: %v", err)
 	}
 	return state
+}
+
+func TestWarmupRoundOnlyResolvesEnabledTaskAccounts(t *testing.T) {
+	t.Parallel()
+	var (
+		modelReads    atomic.Int64
+		downloadReads atomic.Int64
+	)
+	const totalAccounts = 20
+	files := make([]map[string]any, totalAccounts)
+	for i := range totalAccounts {
+		files[i] = map[string]any{
+			"name":       fmt.Sprintf("codex-%02d.json", i),
+			"auth_index": fmt.Sprintf("idx-%02d", i),
+			"type":       "codex",
+			"provider":   "codex",
+			"status":     "active",
+			"updated_at": "2026-04-01T00:00:00Z",
+		}
+	}
+	server := newFakeCPA(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/v8/management/credentials":
+			_ = json.NewEncoder(w).Encode(map[string]any{"files": files})
+		case "/v8/management/credentials/models":
+			modelReads.Add(1)
+			_, _ = w.Write([]byte(`{"models":[{"id":"gpt-5.4-mini"}]}`))
+		case "/v8/management/credentials/download":
+			downloadReads.Add(1)
+			_, _ = w.Write([]byte(`{}`))
+		case "/v8/management/config":
+			w.Header().Set("ETag", `"warmup-etag-1"`)
+			_, _ = w.Write([]byte(`{}`))
+		default:
+			_, _ = w.Write([]byte(`{}`))
+		}
+	}))
+	defer server.Close()
+
+	fixture := newProviderTestFixture(t)
+	pointPlaygroundAt(t, fixture.handler, server.URL)
+	ctx := context.Background()
+	now := time.Date(2026, 4, 2, 10, 0, 0, 0, time.UTC)
+	fixture.handler.nowFn = func() time.Time { return now }
+
+	if err := fixture.handler.repo.WriteWarmupTask(ctx, warmupInstanceID, warmup.Task{
+		ID:        "task-only-one",
+		Name:      "Single Account",
+		Enabled:   true,
+		Provider:  "codex",
+		AuthIndex: "idx-00",
+		Account:   "codex-00.json",
+		Model:     "gpt-5.4-mini",
+		Trigger:   warmup.Trigger{Kind: "daily", Time: "23:59", TimeZone: "UTC"},
+		CreatedAt: warmup.FormatISO(now),
+		UpdatedAt: warmup.FormatISO(now),
+	}, now.UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := fixture.handler.runCredentialWarmupRound(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if modelReads.Load() != 1 || downloadReads.Load() != 1 {
+		t.Fatalf("warmup round scanned unrelated accounts: models=%d downloads=%d, want 1/1", modelReads.Load(), downloadReads.Load())
+	}
+
+	// Second round hits the shared watermark cache with zero per-credential calls.
+	if err := fixture.handler.runCredentialWarmupRound(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if modelReads.Load() != 1 || downloadReads.Load() != 1 {
+		t.Fatalf("second warmup round missed watermark cache: models=%d downloads=%d, want 1/1", modelReads.Load(), downloadReads.Load())
+	}
 }

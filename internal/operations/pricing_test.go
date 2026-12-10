@@ -39,6 +39,7 @@ func (candidateFailingPricing) Candidates(context.Context, []pricing.ModelPrice)
 // pricing_list also backs the pricing_set and pricing_delete previews, so a
 // candidate lookup that fails must leave the list readable.
 func TestPriceListSurvivesAFailedCandidateLookup(t *testing.T) {
+	t.Parallel()
 	service := &Service{Pricing: candidateFailingPricing{prices: []pricing.ModelPrice{{Model: "claude-sonnet", Source: pricing.SourceManual}}}}
 	page, err := service.ListPrices(context.Background(), PriceQuery{})
 	if err != nil {
@@ -67,7 +68,7 @@ func newBookPricing() bookPricing {
 		},
 		channels: []pricing.ChannelMultiplier{{Channel: "relay", Multiplier: 0.5}},
 		catalog: []pricing.UpstreamModel{
-			{ID: "deepseek/deepseek-chat-v3", Name: "DeepSeek Chat V3", PromptPricePer1M: 0.3, CompletionPer1M: 1.2},
+			{ID: "deepseek/deepseek-chat-v3", Name: "DeepSeek Chat V3", PromptPricePer1M: 0.3, CompletionPer1M: 1.2, EndpointProvider: "DeepSeek", EndpointTag: "deepseek"},
 			{ID: "deepseek/deepseek-chat", Name: "DeepSeek Chat", PromptPricePer1M: 0.27, CompletionPer1M: 1.1},
 			{ID: "openai/gpt-5", Name: "GPT-5", PromptPricePer1M: 1.25, CompletionPer1M: 10},
 		},
@@ -144,6 +145,7 @@ func pricingExecutor(t *testing.T) *capability.Executor {
 // A refused price is corrected by the agent before the operator is asked, so the
 // refusal has to say which field was wrong on both adapters.
 func TestPricingSetRefusalsNameWhatToChange(t *testing.T) {
+	t.Parallel()
 	executor := pricingExecutor(t)
 	for _, adapter := range []string{"agent", "mcp"} {
 		principal := capability.Principal{ID: "administrator", Adapter: adapter, IsAdmin: true}
@@ -153,6 +155,9 @@ func TestPricingSetRefusalsNameWhatToChange(t *testing.T) {
 		}{
 			{`{"model":"deepseek-chat","mode":"custom","prompt_price_per_1m":2,"tiers":[{"utc_start":30,"utc_end":830,"time_zone":"Beijing"}]}`, "time_zone"},
 			{`{"model":"deepseek-chat","mode":"custom","prompt_price_per_1m":2,"tiers":[{"utc_start":30}]}`, "utc_start and utc_end"},
+			{`{"model":"deepseek-chat","mode":"custom","prompt_price_per_1m":2,"tiers":[{"utc_start":900,"utc_end":1200,"weekdays":[]}]}`, "weekdays"},
+			{`{"model":"deepseek-chat","mode":"custom","prompt_price_per_1m":2,"tiers":[{"utc_start":900,"utc_end":1200,"holiday_calendar":"us"}]}`, "holiday_calendar"},
+			{`{"model":"deepseek-chat","mode":"custom","prompt_price_per_1m":2,"tiers":[{"utc_start":900,"utc_end":1200,"exclude_dates":["2026-02-30"]}]}`, "exclude_dates"},
 			{`{"model":"deepseek-chat","mode":"linked"}`, "upstream_id"},
 			{`{"model":"deepseek-chat","mode":"linked","upstream_id":"deepseek/nope"}`, "OpenRouter price list"},
 			{`{"model":"house-model","mode":"auto"}`, "automatically"},
@@ -164,14 +169,15 @@ func TestPricingSetRefusalsNameWhatToChange(t *testing.T) {
 			}
 		}
 		result, err := executor.Invoke(context.Background(), principal, "pricing_set",
-			json.RawMessage(`{"model":"deepseek-chat","mode":"custom","prompt_price_per_1m":2,"tiers":[{"utc_start":30,"utc_end":830,"time_zone":"Asia/Shanghai","prompt_price_per_1m":1}]}`), "")
+			json.RawMessage(`{"model":"deepseek-chat","mode":"custom","prompt_price_per_1m":2,"tiers":[{"utc_start":900,"utc_end":1200,"time_zone":"Asia/Shanghai","weekdays":[1,2,3,4,5],"holiday_calendar":"cn","exclude_dates":["2026-12-25"],"prompt_price_per_1m":4}]}`), "")
 		if err != nil || result.Status != "pending" || result.OperationID == "" {
-			t.Errorf("%s: a valid zoned tier was not prepared for approval: %+v %v", adapter, result, err)
+			t.Errorf("%s: a valid zoned weekday/holiday tier was not prepared for approval: %+v %v", adapter, result, err)
 		}
 	}
 }
 
 func TestPricingQuoteDryRunsAProposalOnItsOwnClock(t *testing.T) {
+	t.Parallel()
 	service := &Service{Pricing: newBookPricing()}
 	start, end, rate := 30, 830, 1.0
 	proposed := &PriceInput{Model: "deepseek-chat", Mode: pricing.ModeCustom, Prompt: 2, Completion: 8,
@@ -185,6 +191,29 @@ func TestPricingQuoteDryRunsAProposalOnItsOwnClock(t *testing.T) {
 	peak, err := service.QuotePrice(context.Background(), QuoteInput{Proposed: proposed, InputTokens: 1_000_000, TimestampMS: at(4), Channel: "relay"})
 	if err != nil || peak.Breakdown.TierIndex != nil || peak.CostUSD != 1 || peak.Breakdown.ChannelMultiplier != 0.5 {
 		t.Fatalf("12:00 in Beijing through a 0.5x channel: %+v %v, want base $2 halved", peak, err)
+	}
+	// Weekday and holiday exclusions apply in pricing_quote dry-runs as well.
+	peakStart, peakEnd, peakRate := 900, 1200, 4.0
+	weekdayProposal := &PriceInput{
+		Model: "deepseek-chat", Mode: pricing.ModeCustom, Prompt: 2, Completion: 8,
+		Tiers: []pricing.PriceTier{{
+			UTCStart: &peakStart, UTCEnd: &peakEnd, TimeZone: "Asia/Shanghai",
+			Weekdays: []int{1, 2, 3, 4, 5}, HolidayCalendar: pricing.HolidayCalendarCN,
+			PromptPricePer1M: &peakRate,
+		}},
+	}
+	shanghai, _ := time.LoadLocation("Asia/Shanghai")
+	weekdayPeak, err := service.QuotePrice(context.Background(), QuoteInput{Proposed: weekdayProposal, InputTokens: 1_000_000, TimestampMS: time.Date(2026, 4, 13, 10, 0, 0, 0, shanghai).UnixMilli()})
+	if err != nil || weekdayPeak.Breakdown.TierIndex == nil || weekdayPeak.CostUSD != 4 {
+		t.Fatalf("Monday 10:00 Beijing: %+v %v, want peak $4", weekdayPeak, err)
+	}
+	holidayOffPeak, err := service.QuotePrice(context.Background(), QuoteInput{Proposed: weekdayProposal, InputTokens: 1_000_000, TimestampMS: time.Date(2026, 4, 6, 10, 0, 0, 0, shanghai).UnixMilli()})
+	if err != nil || holidayOffPeak.Breakdown.TierIndex != nil || holidayOffPeak.CostUSD != 2 {
+		t.Fatalf("Qingming Monday 10:00 Beijing: %+v %v, want off-peak $2", holidayOffPeak, err)
+	}
+	weekendMakeupOffPeak, err := service.QuotePrice(context.Background(), QuoteInput{Proposed: weekdayProposal, InputTokens: 1_000_000, TimestampMS: time.Date(2026, 5, 9, 10, 0, 0, 0, shanghai).UnixMilli()})
+	if err != nil || weekendMakeupOffPeak.Breakdown.TierIndex != nil || weekendMakeupOffPeak.CostUSD != 2 {
+		t.Fatalf("Saturday makeup workday 10:00 Beijing: %+v %v, want off-peak $2", weekendMakeupOffPeak, err)
 	}
 	stored, err := service.QuotePrice(context.Background(), QuoteInput{Model: "gpt-5", InputTokens: 1_000_000, OutputTokens: 1_000_000})
 	if err != nil || stored.CostUSD != 11.25 {
@@ -202,6 +231,7 @@ func TestPricingQuoteDryRunsAProposalOnItsOwnClock(t *testing.T) {
 }
 
 func TestPricingCatalogSearchPutsTheExactIdFirst(t *testing.T) {
+	t.Parallel()
 	service := &Service{Pricing: newBookPricing()}
 	page, err := service.SearchPricingCatalog(context.Background(), CatalogSearchInput{Query: "deepseek chat"})
 	if err != nil || page.Total != 2 || page.HasMore || len(page.Items) != 2 || page.Items[0].ID != "deepseek/deepseek-chat" {
@@ -219,6 +249,7 @@ func TestPricingCatalogSearchPutsTheExactIdFirst(t *testing.T) {
 }
 
 func TestPricingOverviewCountsModesAndWithholdsTheSyncError(t *testing.T) {
+	t.Parallel()
 	service := &Service{Pricing: newBookPricing()}
 	overview, err := service.OverviewPricing(context.Background(), OffsetInput{})
 	if err != nil {
@@ -240,6 +271,7 @@ func TestPricingOverviewCountsModesAndWithholdsTheSyncError(t *testing.T) {
 }
 
 func TestPricingReadsAreOfferedToBothAdapters(t *testing.T) {
+	t.Parallel()
 	executor := pricingExecutor(t)
 	for _, adapter := range []string{"agent", "mcp"} {
 		principal := capability.Principal{ID: "administrator", Adapter: adapter, IsAdmin: true}
@@ -264,6 +296,7 @@ func TestPricingReadsAreOfferedToBothAdapters(t *testing.T) {
 // The breakdown is declared from repository types that were shaped for HTTP, so
 // its inferred schema has to accept what the repository actually returns.
 func TestRequestCostBreakdownResultsPassTheirOwnSchema(t *testing.T) {
+	t.Parallel()
 	definition, err := pricingExecutor(t).Registry.Lookup("requests_cost_breakdown", capability.Principal{Adapter: "mcp", IsAdmin: true})
 	if err != nil {
 		t.Fatal(err)
@@ -287,6 +320,7 @@ func TestRequestCostBreakdownResultsPassTheirOwnSchema(t *testing.T) {
 }
 
 func TestRequestProjectionPreservesCanonicalEvidence(t *testing.T) {
+	t.Parallel()
 	for _, accounting := range []*usage.TokenAccounting{nil, {Version: 2, Status: "complete", RawTokens: usage.TokenStats{InputTokens: 100, OutputTokens: 30, ReasoningTokens: 10, TotalTokens: 140}}} {
 		status := "legacy"
 		if accounting != nil {
@@ -301,6 +335,7 @@ func TestRequestProjectionPreservesCanonicalEvidence(t *testing.T) {
 }
 
 func TestRequestDetailsExposeStructuredEvidenceOnlyOnSingleReads(t *testing.T) {
+	t.Parallel()
 	executor := pricingExecutor(t)
 	store := executor.Store
 	if err := store.Repo.UpsertInstance(context.Background(), domain.CPAInstance{ID: "default", Name: "Fixture", BaseURL: "http://127.0.0.1:8317", ManagementKeyCiphertext: []byte{0}, ManagementKeyNonce: []byte{0}, Status: "unknown"}); err != nil {
@@ -360,6 +395,7 @@ func TestRequestDetailsExposeStructuredEvidenceOnlyOnSingleReads(t *testing.T) {
 }
 
 func TestPricingWriteRevisionsCoverHistoricalObservedModels(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	database, err := repository.Open(ctx, filepath.Join(t.TempDir(), "historical-pricing.db"))
 	if err != nil {
@@ -471,5 +507,24 @@ func TestPricingWriteRevisionsCoverHistoricalObservedModels(t *testing.T) {
 	}
 	if stored, found, err := pricingSvc.GetPrice(ctx, "legacy-variant"); err != nil || !found || stored.PromptPricePer1M != 9 || stored.CompletionPer1M != 18 {
 		t.Fatalf("fresh historical price not stored: %+v found=%v err=%v", stored, found, err)
+	}
+}
+
+func TestPricingOverviewIncludesEndpointProvenanceOnSuggestions(t *testing.T) {
+	t.Parallel()
+	service := &Service{Pricing: newBookPricing()}
+	overview, err := service.OverviewPricing(context.Background(), OffsetInput{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var qwen *UnpricedModel
+	for i := range overview.Unpriced {
+		if overview.Unpriced[i].Model == "qwen-max" {
+			qwen = &overview.Unpriced[i]
+			break
+		}
+	}
+	if qwen == nil || len(qwen.Suggestions) == 0 || qwen.Suggestions[0].EndpointProvider != "DeepSeek" || qwen.Suggestions[0].EndpointTag != "deepseek" {
+		t.Fatalf("OverviewPricing suggestions missing provenance: %+v", overview.Unpriced)
 	}
 }

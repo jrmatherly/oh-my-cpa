@@ -27,6 +27,9 @@ type ReleaseManager interface {
 	// CheckReportingFreshness also reports whether the feed was actually read, so the caller
 	// can distinguish a real check from an answer served by the floor.
 	CheckReportingFreshness(ctx context.Context, product string) (bool, error)
+	// ResetCheckFloor allows the next Check or CheckReportingFreshness call per product to
+	// bypass CheckFloor once, used after GitHub credentials or outbound routing change.
+	ResetCheckFloor()
 	Products() []release.Product
 	// Stargazers answers the project's star count; mayFetch permits spending a request.
 	Stargazers(ctx context.Context, mayFetch bool) (int64, bool)
@@ -1082,6 +1085,7 @@ func (h *Handler) getSystemDiagnostics(writer http.ResponseWriter, request *http
 				detail["schema_version"] = facts.SchemaVersion
 				detail["page_size"] = facts.PageSize
 				detail["page_count"] = facts.PageCount
+				detail["auto_vacuum"] = facts.AutoVacuum
 				detail["freelist_count"] = facts.FreelistCount
 				detail["free_page_bytes"] = facts.FreePageBytes()
 				detail["used_bytes"] = facts.UsedBytes()
@@ -1095,6 +1099,12 @@ func (h *Handler) getSystemDiagnostics(writer http.ResponseWriter, request *http
 				}
 				if facts.BusyTimeout != nil {
 					detail["busy_timeout_ms"] = *facts.BusyTimeout
+				}
+				if facts.CacheSize != nil {
+					detail["cache_size"] = *facts.CacheSize
+				}
+				if facts.MmapSize != nil {
+					detail["mmap_size"] = *facts.MmapSize
 				}
 			}
 			return detail

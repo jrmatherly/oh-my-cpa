@@ -7,7 +7,7 @@ ROOT="$(git rev-parse --show-toplevel)"
 cd "$ROOT"
 REPO="jrmatherly/oh-my-cpa"
 IMAGE="ghcr.io/$REPO"
-VERSIONED=(package.json web/package.json deploy/site/docs/package.json)
+VERSIONED=(package.json apps/web/package.json apps/site/docs/package.json)
 STABLE='^[0-9]+\.[0-9]+\.[0-9]+$'
 
 current_version() { node -p 'require("./package.json").version'; }
@@ -47,7 +47,7 @@ bump() {
     ' "$file"
     echo "bumped $file to $next"
   done
-  RELEASE_TAG="v$next" node scripts/release-plan.mjs >/dev/null && echo "release plan accepts v$next"
+  RELEASE_TAG="v$next" node scripts/release/release-plan.mjs >/dev/null && echo "release plan accepts v$next"
 }
 
 # What a published release must show: every attachment, a manifest signed by the committed key

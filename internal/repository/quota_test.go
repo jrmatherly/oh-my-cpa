@@ -11,6 +11,7 @@ import (
 )
 
 func TestModelCooldownCaptureAndCorrelation(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	repo, _ := testRepository(t)
 	_, err := repo.SQL().ExecContext(ctx, `INSERT INTO cpa_instances (id, name, base_url, usage_addr, management_key_ciphertext, management_key_nonce, status, created_at, updated_at) VALUES ('default', 'Default', 'http://127.0.0.1:8317', '127.0.0.1:8317', x'00', x'00', 'unknown', 0, 0)`)
@@ -92,10 +93,130 @@ func TestModelCooldownCaptureAndCorrelation(t *testing.T) {
 	}
 }
 
+func TestClearCredentialCooldownEvidencePreservesModelAndForceCooldowns(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	repo, _ := testRepository(t)
+	if _, err := repo.SQL().ExecContext(ctx, `INSERT INTO cpa_instances (id, name, base_url, usage_addr, management_key_ciphertext, management_key_nonce, status, created_at, updated_at) VALUES ('default', 'Default', 'http://127.0.0.1:8317', '127.0.0.1:8317', x'00', x'00', 'unknown', 0, 0)`); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 11, 27, 15, 0, 0, 0, time.UTC)
+	recoverAt := now.Add(time.Hour)
+	modelRecoverAt := now.Add(2 * time.Hour)
+
+	// 1. Credential quota with inherited model mirror + independent per-model cooldown on separate row.
+	inherited := fmt.Sprintf(`{"timestamp":%q,"auth_index":"auth-verify","auth_status":{"quota":{"exceeded":true,"reason":"credential_quota","next_recover_at":%q,"backoff_level":4},"model":{"name":"claude-sonnet-4-6","next_retry_after":%q,"quota":{"exceeded":true,"reason":"quota","next_recover_at":%q,"backoff_level":4}}}}`,
+		now.Format(time.RFC3339), recoverAt.Format(time.RFC3339), recoverAt.Format(time.RFC3339), recoverAt.Format(time.RFC3339))
+	independentModel := fmt.Sprintf(`{"timestamp":%q,"auth_index":"auth-verify","model":"claude-opus-4-6","status_code":429,"auth_status":{"quota":{"exceeded":true,"reason":"quota","next_recover_at":%q,"backoff_level":3},"model":{"name":"claude-opus-4-6","next_retry_after":%q,"quota":{"exceeded":true,"reason":"quota","next_recover_at":%q,"backoff_level":3}}}}`,
+		now.Add(time.Second).Format(time.RFC3339), modelRecoverAt.Format(time.RFC3339), modelRecoverAt.Format(time.RFC3339), modelRecoverAt.Format(time.RFC3339))
+	// 2. Combined row carrying both credential quota and an independent (non-inherited) model cooldown.
+	combined := fmt.Sprintf(`{"timestamp":%q,"auth_index":"auth-combined","model":"claude-haiku-4-5","auth_status":{"quota":{"exceeded":true,"reason":"credential_quota","next_recover_at":%q,"backoff_level":2},"model":{"name":"claude-haiku-4-5","quota":{"exceeded":true,"reason":"quota","next_recover_at":%q,"backoff_level":5}}}}`,
+		now.Format(time.RFC3339), recoverAt.Format(time.RFC3339), modelRecoverAt.Format(time.RFC3339))
+	// 3. Force cooldown row that verify must leave untouched.
+	forced := fmt.Sprintf(`{"timestamp":%q,"auth_index":"auth-force","code":"force_cooldown","status_code":502,"auth_status":{"quota":{"exceeded":true,"reason":"force_cooldown","next_recover_at":%q,"backoff_level":1}}}`,
+		now.Format(time.RFC3339), recoverAt.Format(time.RFC3339))
+
+	for _, raw := range []string{inherited, independentModel, combined, forced} {
+		if err := repo.CaptureErrorEvent(ctx, "default", raw, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for _, authIndex := range []string{"auth-verify", "auth-combined", "auth-force"} {
+		if err := repo.ClearCredentialCooldownEvidence(ctx, authIndex); err != nil {
+			t.Fatalf("ClearCredentialCooldownEvidence(%s): %v", authIndex, err)
+		}
+	}
+
+	cooldowns, err := repo.BatchCorrelatedCooldowns(ctx, []string{"auth-verify", "auth-combined", "auth-force"}, now.UnixMilli())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cooldowns["auth-verify"].IsActive {
+		t.Fatalf("auth-verify credential cooldown survived: %+v", cooldowns["auth-verify"])
+	}
+	if cooldowns["auth-combined"].IsActive {
+		t.Fatalf("auth-combined credential cooldown survived: %+v", cooldowns["auth-combined"])
+	}
+	if !cooldowns["auth-force"].IsActive {
+		t.Fatalf("auth-force force_cooldown was cleared by verify: %+v", cooldowns["auth-force"])
+	}
+
+	// Inherited model mirror on auth-verify was cleared, while independent per-model cooldowns survive.
+	models, err := repo.BatchModelCooldowns(ctx, []string{"auth-verify", "auth-combined"}, now.UnixMilli(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(models["auth-verify"]) != 1 || models["auth-verify"][0].Model != "claude-opus-4-6" {
+		t.Fatalf("auth-verify independent model cooldowns = %+v, want only claude-opus-4-6", models["auth-verify"])
+	}
+	if len(models["auth-combined"]) != 1 || models["auth-combined"][0].Model != "claude-haiku-4-5" {
+		t.Fatalf("auth-combined independent model cooldowns = %+v, want claude-haiku-4-5", models["auth-combined"])
+	}
+
+	// Confirm the inherited mirror row itself no longer counts as active model evidence.
+	var inheritedRemaining int
+	if err := repo.SQL().QueryRowContext(ctx, `SELECT COUNT(*) FROM error_events WHERE auth_index = 'auth-verify' AND model_quota_inherited = 1 AND model_quota_exceeded = 1`).Scan(&inheritedRemaining); err != nil {
+		t.Fatal(err)
+	}
+	if inheritedRemaining != 0 {
+		t.Fatalf("inherited model mirror rows remaining = %d, want 0", inheritedRemaining)
+	}
+
+	// Routing cooldowns also drop cleared credential_quota rows while keeping force_cooldown.
+	routingCooldowns, err := repo.activeRoutingCooldowns(ctx, "default", now.UnixMilli())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(routingCooldowns) != 1 || routingCooldowns[0].AuthIndex != "auth-force" {
+		t.Fatalf("routingCooldowns = %+v, want only auth-force", routingCooldowns)
+	}
+
+	// HasActiveForceCooldownEvidence reports true for active force_cooldown (even when mixed with quota rows).
+	if activeForce, err := repo.HasActiveForceCooldownEvidence(ctx, "auth-force", now.UnixMilli()); err != nil || !activeForce {
+		t.Fatalf("HasActiveForceCooldownEvidence(active) = %v, %v, want true", activeForce, err)
+	}
+	if activeForce, err := repo.HasActiveForceCooldownEvidence(ctx, "auth-force", recoverAt.Add(time.Second).UnixMilli()); err != nil || activeForce {
+		t.Fatalf("HasActiveForceCooldownEvidence(expired) = %v, %v, want false", activeForce, err)
+	}
+
+	// Expired credential cooldown + still-active model cooldown: BatchExpiredCooldowns vetoes
+	// it (protecting credential-wide CPA reset), while BatchExpiredCredentialCooldowns still
+	// surfaces it for local CPA reconciliation.
+	pastRecover := now.Add(-time.Minute)
+	expiredCred := fmt.Sprintf(`{"timestamp":%q,"auth_index":"auth-exp-model","auth_status":{"quota":{"exceeded":true,"reason":"credential_quota","next_recover_at":%q,"backoff_level":2}}}`,
+		now.Add(-2*time.Minute).Format(time.RFC3339), pastRecover.Format(time.RFC3339))
+	activeModel := fmt.Sprintf(`{"timestamp":%q,"auth_index":"auth-exp-model","model":"gpt-5-pro","status_code":429,"auth_status":{"quota":{"exceeded":true,"reason":"quota","next_recover_at":%q,"backoff_level":2},"model":{"name":"gpt-5-pro","next_retry_after":%q,"quota":{"exceeded":true,"reason":"quota","next_recover_at":%q,"backoff_level":2}}}}`,
+		now.Format(time.RFC3339), modelRecoverAt.Format(time.RFC3339), modelRecoverAt.Format(time.RFC3339), modelRecoverAt.Format(time.RFC3339))
+	for _, raw := range []string{expiredCred, activeModel} {
+		if err := repo.CaptureErrorEvent(ctx, "default", raw, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	resetCands, err := repo.BatchExpiredCooldowns(ctx, []string{"auth-exp-model"}, now.UnixMilli())
+	if err != nil || len(resetCands) != 0 {
+		t.Fatalf("BatchExpiredCooldowns must veto active model cooldown: %+v, %v", resetCands, err)
+	}
+	reconcileCands, err := repo.BatchExpiredCredentialCooldowns(ctx, []string{"auth-exp-model"}, now.UnixMilli())
+	if err != nil || len(reconcileCands) != 1 {
+		t.Fatalf("BatchExpiredCredentialCooldowns must include expired credential despite active model: %+v, %v", reconcileCands, err)
+	}
+
+	// Authoritative CPA reconciliation clears force_cooldown too once CPA reports no credential cooldown.
+	if err := repo.ClearAuthoritativeCredentialCooldownEvidence(ctx, "auth-force"); err != nil {
+		t.Fatal(err)
+	}
+	cooldownsAfter, err := repo.BatchCorrelatedCooldowns(ctx, []string{"auth-force"}, now.UnixMilli())
+	if err != nil || cooldownsAfter["auth-force"].IsActive {
+		t.Fatalf("auth-force after authoritative clear = %+v, %v", cooldownsAfter, err)
+	}
+}
+
 // One upstream model can be stored under several spellings: CPA compared model cooldown keys
 // case-insensitively only after the events were written, and an alias recorded before the
 // mapping existed kept the name the operator typed. Each one must read as one resting model.
 func TestModelCooldownSpellingsCollapse(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	repo, _ := testRepository(t)
 	if _, err := repo.SQL().ExecContext(ctx, `INSERT INTO cpa_instances (id, name, base_url, usage_addr, management_key_ciphertext, management_key_nonce, status, created_at, updated_at) VALUES ('default', 'Default', 'http://127.0.0.1:8317', '127.0.0.1:8317', x'00', x'00', 'unknown', 0, 0)`); err != nil {
@@ -157,6 +278,7 @@ func TestModelCooldownSpellingsCollapse(t *testing.T) {
 }
 
 func TestRepositoryQuotaSnapshots(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	repo, _ := testRepository(t)
 
@@ -263,6 +385,7 @@ func TestRepositoryQuotaSnapshots(t *testing.T) {
 }
 
 func TestQuotaSnapshotsUseInsertionOrderForTimestampTies(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	repo, _ := testRepository(t)
 	observedAt := time.Now().UnixMilli()
@@ -312,6 +435,7 @@ func TestQuotaSnapshotsUseInsertionOrderForTimestampTies(t *testing.T) {
 }
 
 func TestRepositoryBatchCorrelatedCooldowns(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	repo, _ := testRepository(t)
 
@@ -457,6 +581,7 @@ func TestRepositoryBatchCorrelatedCooldowns(t *testing.T) {
 // stored data could report a different reason or recovery time between reads.
 // The query must add a unique tie-breaker.
 func TestBatchCorrelatedCooldownsBreaksTimestampTiesDeterministically(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	repo, _ := testRepository(t)
 
@@ -507,6 +632,7 @@ func TestBatchCorrelatedCooldownsBreaksTimestampTiesDeterministically(t *testing
 }
 
 func TestQueryCapacityUsage(t *testing.T) {
+	t.Parallel()
 	r := usageTestRepository(t)
 	ctx := context.Background()
 
@@ -585,6 +711,7 @@ func TestQueryCapacityUsage(t *testing.T) {
 }
 
 func TestQueryCapacityUsagePrefersServedIdentity(t *testing.T) {
+	t.Parallel()
 	repo := usageTestRepository(t)
 	ctx := context.Background()
 	for _, row := range []struct {
@@ -608,6 +735,7 @@ func TestQueryCapacityUsagePrefersServedIdentity(t *testing.T) {
 }
 
 func TestRepositoryQuotaRefreshAttempts(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	repo, _ := testRepository(t)
 
@@ -669,6 +797,7 @@ func TestRepositoryQuotaRefreshAttempts(t *testing.T) {
 }
 
 func TestBatchExpiredCooldownsReportsOnlyFullyRecoveredEvidence(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	repo, _ := testRepository(t)
 	if _, err := repo.SQL().ExecContext(ctx, `
@@ -719,6 +848,7 @@ func TestBatchExpiredCooldownsReportsOnlyFullyRecoveredEvidence(t *testing.T) {
 }
 
 func TestQuotaCapacityCycleEvidence(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	repo := usageTestRepository(t)
 	const hour = int64(3600 * 1000)
@@ -787,6 +917,7 @@ func TestQuotaCapacityCycleEvidence(t *testing.T) {
 }
 
 func TestQuotaCapacityHealsLateUsageAndFreezesAtExhaustion(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	repo := usageTestRepository(t)
 	const hour = int64(3600 * 1000)
@@ -883,6 +1014,7 @@ func TestQuotaCapacityHealsLateUsageAndFreezesAtExhaustion(t *testing.T) {
 }
 
 func TestQuotaCapacityCycleReplacesPlanMetadata(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	repo := usageTestRepository(t)
 	const hour = int64(3600 * 1000)
@@ -911,6 +1043,7 @@ func TestQuotaCapacityCycleReplacesPlanMetadata(t *testing.T) {
 }
 
 func TestParseCapacityTokenAccountingMatchesJSON(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name      string
 		raw       string
@@ -949,6 +1082,7 @@ func TestParseCapacityTokenAccountingMatchesJSON(t *testing.T) {
 }
 
 func TestQuotaSnapshotHistoryAndCyclesBatch(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	repo := usageTestRepository(t)
 	const hour = int64(3600 * 1000)
@@ -1004,6 +1138,7 @@ func TestQuotaSnapshotHistoryAndCyclesBatch(t *testing.T) {
 }
 
 func TestQueryLateCapacityEntriesLargeWatermarkGap(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	repo := usageTestRepository(t)
 	const hour = int64(3600 * 1000)
@@ -1050,5 +1185,119 @@ func TestQueryLateCapacityEntriesLargeWatermarkGap(t *testing.T) {
 	reconciled := repo.ReconcileLiveCycleForRead(ctx, "auth-gap", window, nil, obs, cycles["codex|five_hour|standard|"])
 	if len(reconciled) != 1 || len(reconciled[0].Points) != 1 || reconciled[0].Points[0].Requests != 1 || reconciled[0].Points[0].Tokens != 100 {
 		t.Fatalf("large-gap late reconciliation failed: %+v", reconciled)
+	}
+}
+
+func TestSaveQuotaSnapshotDoesNotRecordCarried100PercentWindowAndSupportsCAS(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	repo := usageTestRepository(t)
+
+	const hour = int64(time.Hour / time.Millisecond)
+	start := int64(1_800_000_000_000)
+	t0 := start + 2*hour
+	t2 := start + 3*hour
+	reset5h := start + 5*hour
+	reset7d := start + 168*hour
+	p5, p168 := 5.0, 168.0
+	used100, used20 := 100.0, 20.0
+
+	// Insert usage before T0 and additional usage between T0 and T2.
+	if _, err := repo.SQL().ExecContext(ctx, `
+		INSERT INTO usage_events (instance_id, event_key, api_group_key, auth_index, model, timestamp_ms, created_at_ms, input_tokens, output_tokens, total_tokens, cost_nanos)
+		VALUES
+			('default', 'cap-ev-1', 'group', 'auth-carry', 'gpt-5', ?, ?, 80, 20, 100, 500),
+			('default', 'cap-ev-2', 'group', 'auth-carry', 'gpt-5', ?, ?, 80, 20, 100, 500)`,
+		start+hour, start+hour, t0+30*int64(time.Minute/time.Millisecond), t0+30*int64(time.Minute/time.Millisecond),
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	firstWinRaw, err := json.Marshal([]quota.QuotaWindow{
+		{ID: "five_hour", Kind: "five_hour", Scope: "standard", PeriodHours: &p5, UsedPercent: &used100, ResetAtMS: &reset5h, ResetAccuracy: "exact"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.SaveQuotaSnapshot(ctx, QuotaSnapshotRecord{
+		ID: "snap-t0", AuthIndex: "auth-carry", Provider: "codex", Status: "exhausted",
+		WindowsJSON: string(firstWinRaw), ObservedAtMS: t0, CreatedAtMS: t0,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Save a partial-header merged snapshot at T2 where five_hour (100%) is carried
+	// with ObservedAtMS=t0 while weekly (20%) is newly observed at t2.
+	mergedWinRaw, err := json.Marshal([]quota.QuotaWindow{
+		{ID: "five_hour", Kind: "five_hour", Scope: "standard", PeriodHours: &p5, UsedPercent: &used100, ResetAtMS: &reset5h, ResetAccuracy: "exact", ObservedAtMS: &t0},
+		{ID: "weekly", Kind: "weekly", Scope: "standard", PeriodHours: &p168, UsedPercent: &used20, ResetAtMS: &reset7d, ResetAccuracy: "exact", ObservedAtMS: &t2},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Stale expectedLatestID must be rejected without writing.
+	saved, err := repo.SaveQuotaSnapshotIfLatest(ctx, QuotaSnapshotRecord{
+		ID: "snap-stale-cas", AuthIndex: "auth-carry", Provider: "codex", Status: "exhausted",
+		WindowsJSON: string(mergedWinRaw), ObservedAtMS: t2, CreatedAtMS: t2,
+	}, "wrong-id")
+	if err != nil || saved {
+		t.Fatalf("SaveQuotaSnapshotIfLatest(wrong-id) = (%v, %v), want (false, nil)", saved, err)
+	}
+
+	// Matching expectedLatestID succeeds.
+	saved, err = repo.SaveQuotaSnapshotIfLatest(ctx, QuotaSnapshotRecord{
+		ID: "snap-t2", AuthIndex: "auth-carry", Provider: "codex", Status: "exhausted",
+		WindowsJSON: string(mergedWinRaw), ObservedAtMS: t2, CreatedAtMS: t2,
+	}, "snap-t0")
+	if err != nil || !saved {
+		t.Fatalf("SaveQuotaSnapshotIfLatest(snap-t0) = (%v, %v), want (true, nil)", saved, err)
+	}
+
+	cycles, err := repo.LoadCapacityCycles(ctx, "auth-carry")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c5h := cycles["codex|five_hour|standard|"]
+	if len(c5h) != 1 || len(c5h[0].Points) != 1 || c5h[0].Points[0].ObservedAtMS != t0 || c5h[0].Points[0].Requests != 1 {
+		t.Fatalf("carried 100%% five_hour fabricated a new capacity measurement: %+v", c5h)
+	}
+	c7d := cycles["codex|weekly|standard|"]
+	if len(c7d) != 1 || len(c7d[0].Points) != 1 || c7d[0].Points[0].ObservedAtMS != t2 || c7d[0].Points[0].Requests != 2 {
+		t.Fatalf("newly observed weekly window did not record capacity measurement: %+v", c7d)
+	}
+
+	// Late-arriving usage completed before t2 must reconcile into the carried weekly
+	// cycle when a subsequent five_hour-only update arrives at t3 without appending a
+	// second weekly calibration point.
+	if _, err := repo.SQL().ExecContext(ctx, `
+		INSERT INTO usage_events (instance_id, event_key, api_group_key, auth_index, model, timestamp_ms, created_at_ms, input_tokens, output_tokens, total_tokens, cost_nanos)
+		VALUES ('default', 'cap-ev-late', 'group', 'auth-carry', 'gpt-5', ?, ?, 80, 20, 100, 500)`,
+		t2-10*int64(time.Minute/time.Millisecond), t2+5*int64(time.Minute/time.Millisecond),
+	); err != nil {
+		t.Fatal(err)
+	}
+	t3 := t2 + 10*int64(time.Minute/time.Millisecond)
+	reset5hNext := reset5h + 5*hour
+	used10 := 10.0
+	t3WinRaw, err := json.Marshal([]quota.QuotaWindow{
+		{ID: "five_hour", Kind: "five_hour", Scope: "standard", PeriodHours: &p5, UsedPercent: &used10, ResetAtMS: &reset5hNext, ResetAccuracy: "exact", ObservedAtMS: &t3},
+		{ID: "weekly", Kind: "weekly", Scope: "standard", PeriodHours: &p168, UsedPercent: &used20, ResetAtMS: &reset7d, ResetAccuracy: "exact", ObservedAtMS: &t2},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.SaveQuotaSnapshot(ctx, QuotaSnapshotRecord{
+		ID: "snap-t3", AuthIndex: "auth-carry", Provider: "codex", Status: "healthy",
+		WindowsJSON: string(t3WinRaw), ObservedAtMS: t3, CreatedAtMS: t3,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	cyclesAfterLate, err := repo.LoadCapacityCycles(ctx, "auth-carry")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c7dAfterLate := cyclesAfterLate["codex|weekly|standard|"]
+	if len(c7dAfterLate) != 1 || len(c7dAfterLate[0].Points) != 1 || c7dAfterLate[0].Points[0].ObservedAtMS != t2 || c7dAfterLate[0].Points[0].Requests != 3 {
+		t.Fatalf("carried weekly cycle failed to reconcile late usage without adding point: %+v", c7dAfterLate)
 	}
 }

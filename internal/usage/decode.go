@@ -112,6 +112,7 @@ type Payload struct {
 	Source            string          `json:"source"`
 	AuthIndex         string          `json:"auth_index"`
 	ClientIP          *string         `json:"client_ip"`
+	ResolvedClientIP  *string         `json:"resolved_client_ip"`
 	XForwardedFor     *string         `json:"x_forwarded_for"`
 	UserAgent         *string         `json:"user_agent"`
 	Tokens            TokenStats      `json:"tokens"`
@@ -178,12 +179,16 @@ const MaxFailBodyRunes = 4096
 
 // Event is the decoded row for usage_events.
 type Event struct {
-	StructuredUsage *StructuredUsageDetails
-	Accounting      *TokenAccounting
-	InstanceID      string
-	EventKey        string
-	APIGroupKey     string
-	APIGroupLabel   string
+	StructuredUsage    *StructuredUsageDetails
+	PluginMeasurements []PluginMeasurement
+	Accounting         *TokenAccounting
+	// QuotaSignal holds real-time account-level quota headers extracted prior to
+	// diagnostic header truncation; it is transient in memory and never persisted.
+	QuotaSignal   *QuotaSignalSnapshot `json:"-"`
+	InstanceID    string
+	EventKey      string
+	APIGroupKey   string
+	APIGroupLabel string
 	// APIKeyMask is the display mask of the client key CPA published. It is not
 	// an identity: grouping, filtering and credential binding all use
 	// APIGroupKey, because two different keys can share a mask.
@@ -196,9 +201,12 @@ type Event struct {
 	// and false mean the publishing gateway predates them.
 	AccessProvider string
 	IsNativeKey    bool
-	ClientIP       *string
-	XForwardedFor  *string
-	UserAgent      *string
+	// ClientIP is the address that identifies the caller, not the peer that
+	// delivered the request: a gateway that trusts its connector publishes the
+	// address it resolved from the forwarded headers, and that is the one kept.
+	ClientIP      *string
+	XForwardedFor *string
+	UserAgent     *string
 	// ClientAgent and ClientPrefix are the canonical low-cardinality caller agent
 	// or SDK family and its drill-down User-Agent prefix, resolved at ingestion
 	// before UserAgent and Endpoint are minimized.
@@ -245,6 +253,20 @@ type Event struct {
 	TotalTokens         int64
 }
 
+// clientAddress picks the address that names the caller of one record.
+//
+// The raw peer is the connector when the gateway sits behind a tunnel, which says
+// nothing about who called; a gateway that trusts the connector resolves the caller
+// from the forwarded headers and publishes it separately, so that value wins whenever
+// it is present. Older gateways publish only the peer, and then the peer is the best
+// answer there is.
+func clientAddress(payload Payload) *string {
+	if resolved := normalizePointer(payload.ResolvedClientIP, security.NormalizeClientIP); resolved != nil {
+		return resolved
+	}
+	return normalizePointer(payload.ClientIP, security.NormalizeClientIP)
+}
+
 // DecodeEvent converts a raw queue message into an Event.
 //
 // observedAt is the pop time and backfills a missing/zero record timestamp: a
@@ -287,7 +309,7 @@ func DecodeEventWithFingerprinter(raw string, instanceID string, observedAt time
 		RequestID:            requestID,
 		AccessProvider:       boundedSafe(payload.AccessProvider, 256),
 		IsNativeKey:          payload.IsNativeKey,
-		ClientIP:             normalizePointer(payload.ClientIP, security.NormalizeClientIP),
+		ClientIP:             clientAddress(payload),
 		XForwardedFor:        normalizePointer(payload.XForwardedFor, security.NormalizeForwardedFor),
 		UserAgent:            security.MinimizeUserAgent(valueOf(payload.UserAgent)),
 		ClientAgent:          clientMatch.PersistedID(),
@@ -317,7 +339,7 @@ func DecodeEventWithFingerprinter(raw string, instanceID string, observedAt time
 		CacheCreationTokens: nonNegative(payload.Tokens.CacheCreationTokens),
 		TotalTokens:         totalTokens(payload.Tokens),
 	}
-	event.StructuredUsage = decodeStructuredUsage([]byte(raw))
+	event.StructuredUsage, event.PluginMeasurements = decodeStructuredUsage([]byte(raw), event.ExecutorType)
 	event.Accounting = decodeTokenAccounting(payload.AccountingVersion, payload.TokenBreakdown, payload.Tokens)
 	if accounting := event.Accounting; accounting != nil && accounting.Status == "complete" {
 		breakdown := accounting.Breakdown
@@ -329,6 +351,7 @@ func DecodeEventWithFingerprinter(raw string, instanceID string, observedAt time
 	event.ResponseModel = boundedSafe(payload.ResponseModel, 256)
 	event.ModelSubstituted = isServedModelSubstituted(event.Model, event.ModelAlias, event.ResponseModel)
 	event.FailStatusCode, event.FailBody, event.FailCode = failDetail(payload)
+	event.QuotaSignal = ExtractQuotaSignal(payload.ResponseHeaders, event.Provider, event.TimestampMS)
 	event.ResponseHeaders = responseHeadersFromPayload(payload.ResponseHeaders)
 	return event, nil
 }

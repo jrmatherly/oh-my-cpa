@@ -47,7 +47,7 @@ git switch -c chore/release-v<version>
 .claude/skills/release/scripts/release.sh bump <version>
 ```
 
-`bump` sets the version in `package.json`, `web/package.json` and `deploy/site/docs/package.json`, then confirms `scripts/release-plan.mjs` accepts the tag. The lockfile records no workspace version, so it does not change.
+`bump` sets the version in `package.json`, `apps/web/package.json` and `apps/site/docs/package.json`, then confirms `scripts/release/release-plan.mjs` accepts the tag. The lockfile records no workspace version, so it does not change.
 
 Write `docs/releases/v<version>.md`, modelled on the newest note in that directory:
 

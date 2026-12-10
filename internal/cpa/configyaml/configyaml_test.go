@@ -7,6 +7,7 @@ import (
 )
 
 func TestValidateSyntax(t *testing.T) {
+	t.Parallel()
 	valid := `
 host: 127.0.0.1
 port: 8317
@@ -30,6 +31,7 @@ port: [unclosed
 }
 
 func TestComputeRevision(t *testing.T) {
+	t.Parallel()
 	yaml1 := "host: 127.0.0.1\nport: 8317\n"
 	yaml2 := "host: 127.0.0.1\nport: 8318\n"
 
@@ -49,6 +51,7 @@ func TestComputeRevision(t *testing.T) {
 }
 
 func TestSanitizeSafeYAMLAndRestoreSentinels(t *testing.T) {
+	t.Parallel()
 	original := `# Global service configuration
 host: 127.0.0.1
 port: 8317
@@ -131,6 +134,7 @@ tls:
 }
 
 func TestSanitizeSafeYAMLRedactsServerGithubToken(t *testing.T) {
+	t.Parallel()
 	original := `server:
   host: 127.0.0.1
   port: 8317
@@ -167,7 +171,54 @@ func TestSanitizeSafeYAMLRedactsServerGithubToken(t *testing.T) {
 	}
 }
 
+func TestSanitizeSafeYAMLRedactsOAuthClientSecret(t *testing.T) {
+	t.Parallel()
+	original := `oauth:
+  providers:
+    google-ultra:
+      client-id: "1234567890.apps.googleusercontent.com"
+      client-secret: "GOCSPX-top-secret-value"
+      client-version: "1.2.3"
+`
+
+	safe, err := SanitizeSafeYAML(original)
+	if err != nil {
+		t.Fatalf("SanitizeSafeYAML failed: %v", err)
+	}
+	if strings.Contains(safe, "GOCSPX-top-secret-value") {
+		t.Fatalf("safe YAML leaked google-ultra client-secret: %s", safe)
+	}
+	if !strings.Contains(safe, UnchangedSentinel) {
+		t.Fatalf("safe YAML missing sentinel %q: %s", UnchangedSentinel, safe)
+	}
+	if !strings.Contains(safe, "1234567890.apps.googleusercontent.com") || !strings.Contains(safe, "1.2.3") {
+		t.Fatalf("safe YAML unexpectedly altered non-secret google-ultra fields: %s", safe)
+	}
+
+	restored, err := RestoreSentinels(safe, original)
+	if err != nil {
+		t.Fatalf("RestoreSentinels failed: %v", err)
+	}
+	if !strings.Contains(restored, "GOCSPX-top-secret-value") || strings.Contains(restored, UnchangedSentinel) {
+		t.Fatalf("RestoreSentinels did not restore client-secret: %s", restored)
+	}
+
+	replaced, err := RestoreSentinels(strings.Replace(safe, UnchangedSentinel, "GOCSPX-rotated-secret", 1), original)
+	if err != nil {
+		t.Fatalf("RestoreSentinels failed on replacement: %v", err)
+	}
+	if !strings.Contains(replaced, "GOCSPX-rotated-secret") {
+		t.Fatalf("RestoreSentinels did not keep replaced client-secret: %s", replaced)
+	}
+
+	scrubbed := ScrubStoredSecrets("upstream rejected GOCSPX-top-secret-value", original)
+	if strings.Contains(scrubbed, "GOCSPX-top-secret-value") || !strings.Contains(scrubbed, SCRUBBED_SECRET_TEXT) {
+		t.Fatalf("ScrubStoredSecrets failed to scrub client-secret: %q", scrubbed)
+	}
+}
+
 func TestSanitizeSafeYAMLRedactsSchemelessAndNestedProxyCredentials(t *testing.T) {
+	t.Parallel()
 	original := `proxy-url: user:pass@proxy.example.test:8080?token=secret
 servers:
   - proxy-url:
@@ -195,6 +246,7 @@ servers:
 }
 
 func TestRestoreSentinelsRecursesIntoSequencesAndLeavesLiteralSentinels(t *testing.T) {
+	t.Parallel()
 	original := `servers:
   - name: primary
     tls:
@@ -226,6 +278,7 @@ plain: "__OMCPA_UNCHANGED__"
 // the way out by the same predicate that decides restoration, so the restore
 // path must recognize the variants too.
 func TestRestoreSentinelsRecognizesProxyURLKeyVariants(t *testing.T) {
+	t.Parallel()
 	for _, key := range []string{"proxy_url", "Proxy-URL", "PROXY_URL"} {
 		t.Run(key, func(t *testing.T) {
 			original := key + `: "http://user:pass@proxy.example.test:8080?token=secret"` + "\nport: 8317\n"
@@ -258,6 +311,7 @@ func TestRestoreSentinelsRecognizesProxyURLKeyVariants(t *testing.T) {
 // Filling in new credentials for an endpoint the safe view had cleaned is an
 // explicit edit and must survive, not be replaced by the stored value.
 func TestRestoreSentinelsKeepsExplicitProxyCredentialChange(t *testing.T) {
+	t.Parallel()
 	original := `proxy-url: "http://old-user:old-pass@proxy.example.test:8080?token=old"` + "\n"
 
 	safe, err := SanitizeSafeYAML(original)
@@ -289,6 +343,7 @@ func TestRestoreSentinelsKeepsExplicitProxyCredentialChange(t *testing.T) {
 // structural edit made while an entry still carries a hidden value could attach
 // one entry's secret to a different entry. Those edits must be refused instead.
 func TestRestoreSentinelsRefusesUnprovableSequenceAlignment(t *testing.T) {
+	t.Parallel()
 	original := `servers:
   - name: alpha
     tls:
@@ -343,6 +398,7 @@ func TestRestoreSentinelsRefusesUnprovableSequenceAlignment(t *testing.T) {
 // indistinguishable from each other, so each one's credentials come from its
 // stored position.
 func TestRestoreSentinelsRefusesReorderedProxyURLSequence(t *testing.T) {
+	t.Parallel()
 	original := `servers:
   - proxy-url:
       - one-user:one-pass@one.example.test:8080
@@ -367,6 +423,7 @@ func TestRestoreSentinelsRefusesReorderedProxyURLSequence(t *testing.T) {
 // Sequences that hold no hidden value are ordinary configuration and must stay
 // editable, including insertions and reordering.
 func TestRestoreSentinelsAllowsSequenceEditsWithoutHiddenValues(t *testing.T) {
+	t.Parallel()
 	original := "models:\n  - id: a\n  - id: b\n"
 	edited := "models:\n  - id: b\n  - id: a\n  - id: c\n"
 
@@ -382,6 +439,7 @@ func TestRestoreSentinelsAllowsSequenceEditsWithoutHiddenValues(t *testing.T) {
 // Reordering an entry stays possible once the operator re-enters the hidden
 // value explicitly, because nothing is then taken from the stored document.
 func TestRestoreSentinelsAllowsReorderAfterExplicitSecretEntry(t *testing.T) {
+	t.Parallel()
 	original := `servers:
   - name: alpha
     tls:
@@ -414,6 +472,7 @@ func TestRestoreSentinelsAllowsReorderAfterExplicitSecretEntry(t *testing.T) {
 // for the proxy key at the sequence's own path - misses them, and reordering the
 // entries pairs each one with another entry's credentials.
 func TestRestoreSentinelsRefusesReorderedEntriesWithNestedProxyURLs(t *testing.T) {
+	t.Parallel()
 	original := `servers:
   - name: one
     proxy-url: "http://one-user:one-pass@one.example.test:8080"
@@ -455,6 +514,7 @@ func TestRestoreSentinelsRefusesReorderedEntriesWithNestedProxyURLs(t *testing.T
 }
 
 func TestSanitizeSafeYAMLRedactsICEServerSecrets(t *testing.T) {
+	t.Parallel()
 	original := `oauth:
   providers:
     codex:
@@ -505,6 +565,7 @@ func TestSanitizeSafeYAMLRedactsICEServerSecrets(t *testing.T) {
 }
 
 func TestSanitizeSafeYAMLPreservesModelCatalogSources(t *testing.T) {
+	t.Parallel()
 	original := `models:
   catalog: "https://mirror.example.test/models.json?ref=main"
   codex-catalog: "/srv/cpa@v8/codex_client_models.json"

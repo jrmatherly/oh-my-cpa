@@ -10,6 +10,7 @@ import (
 // declaration is forced at the moment the table is added, when its author still
 // knows the answer.
 func TestEveryTableDeclaresItsLifecycle(t *testing.T) {
+	t.Parallel()
 	repo := usageTestRepository(t)
 	rows, err := repo.SQL().Query(`SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`)
 	if err != nil {
@@ -57,6 +58,7 @@ func TestEveryTableDeclaresItsLifecycle(t *testing.T) {
 }
 
 func TestLifecyclePassIsBoundedAndResumes(t *testing.T) {
+	t.Parallel()
 	repo := usageTestRepository(t)
 	ctx := context.Background()
 	const total = 2*lifecycleBatchRows + 500
@@ -115,6 +117,7 @@ func TestLifecyclePassIsBoundedAndResumes(t *testing.T) {
 }
 
 func TestLifecycleHonoursLengthenedOrDisabledRetention(t *testing.T) {
+	t.Parallel()
 	repo := usageTestRepository(t)
 	ctx := context.Background()
 	if _, err := repo.SQL().Exec(`INSERT INTO error_events (instance_id, event_key, timestamp_ms, created_at_ms) VALUES ('default', 'old', 100, 0), ('default', 'newer', 500, 0)`); err != nil {
@@ -139,6 +142,7 @@ func TestLifecycleHonoursLengthenedOrDisabledRetention(t *testing.T) {
 }
 
 func TestDecodedPayloadsRollOnTheirOwnPolicy(t *testing.T) {
+	t.Parallel()
 	repo := usageTestRepository(t)
 	ctx := context.Background()
 	insert := func(status string, poppedAt, processedAt any) {
@@ -165,5 +169,63 @@ func TestDecodedPayloadsRollOnTheirOwnPolicy(t *testing.T) {
 	}
 	if processed != 1 || pending != 1 || discarded != 1 {
 		t.Fatalf("after the payload policy ran: processed %d, pending %d, discarded %d; want 1, 1, 1", processed, pending, discarded)
+	}
+}
+
+func TestRunLifecycleBumpsAnalyticsMetaRevisionOnPartialError(t *testing.T) {
+	t.Parallel()
+	repo := usageTestRepository(t)
+	ctx := context.Background()
+	if _, err := repo.SQL().Exec(`
+		INSERT INTO usage_events (instance_id, event_key, api_group_key, timestamp_ms, created_at_ms)
+		VALUES ('default', 'old-1', 'group', 1000, 0), ('default', 'old-2', 'group', 2000, 0)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.AggregateUsageFacts(ctx, 100); err != nil {
+		t.Fatal(err)
+	}
+	cutoffs := map[string]int64{LifecycleUsageDetail: DayBucketMS}
+	// Pass 1 publishes the horizon without deleting rows; meta revision must advance.
+	rev0 := repo.AnalyticsMetaRevision()
+	if _, err := repo.RunLifecycle(ctx, cutoffs, 1); err != nil {
+		t.Fatal(err)
+	}
+	rev1 := repo.AnalyticsMetaRevision()
+	if rev1 <= rev0 {
+		t.Fatalf("publishing lifecycle horizon must bump AnalyticsMetaRevision: before=%d after=%d", rev0, rev1)
+	}
+
+	// An already-cancelled context fails before mutating any rows; meta revision must stay unchanged.
+	cancelledCtx, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := repo.RunLifecycle(cancelledCtx, cutoffs, 1); err == nil {
+		t.Fatalf("expected error on cancelled context")
+	}
+	if got := repo.AnalyticsMetaRevision(); got != rev1 {
+		t.Fatalf("cancelled pre-mutation RunLifecycle must not bump AnalyticsMetaRevision: got=%d want=%d", got, rev1)
+	}
+
+	// Inject a failure when publishing data_lifecycle_state AFTER usage_events deletion succeeds.
+	if _, err := repo.SQL().Exec(`
+		CREATE TRIGGER test_fail_lifecycle_state BEFORE INSERT ON data_lifecycle_state
+		BEGIN
+			SELECT RAISE(ABORT, 'injected lifecycle state failure');
+		END`); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = repo.SQL().Exec(`DROP TRIGGER IF EXISTS test_fail_lifecycle_state`)
+	})
+
+	report, err := repo.RunLifecycle(ctx, cutoffs, 1)
+	if err == nil {
+		t.Fatalf("expected injected error during data_lifecycle_state publish")
+	}
+	if report.Deleted["usage_events"] != 2 {
+		t.Fatalf("expected usage_events batch delete before error, got deleted=%d", report.Deleted["usage_events"])
+	}
+	rev2 := repo.AnalyticsMetaRevision()
+	if rev2 <= rev1 {
+		t.Fatalf("partial RunLifecycle failure after deleting rows must still bump AnalyticsMetaRevision: before=%d after=%d", rev1, rev2)
 	}
 }

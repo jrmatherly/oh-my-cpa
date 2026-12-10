@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -79,6 +80,7 @@ func newConfigClient(t *testing.T, gateway *configGateway) *Client {
 }
 
 func TestApplyConfigChangesSendsOnlyTheChangedSettings(t *testing.T) {
+	t.Parallel()
 	gateway := &configGateway{stored: "config-version: 8\n"}
 	client := newConfigClient(t, gateway)
 	err := client.ApplyConfigChanges(context.Background(), []ConfigChange{
@@ -117,6 +119,7 @@ func TestApplyConfigChangesSendsOnlyTheChangedSettings(t *testing.T) {
 }
 
 func TestConfigWritesCannotRotateTheManagementKey(t *testing.T) {
+	t.Parallel()
 	stored := "config-version: 8\nmanagement:\n  secret-key: deployment-secret\n"
 	tests := map[string][]ConfigChange{
 		"scalar replacement": {{Path: []string{"management", "secret-key"}, Value: "new-secret"}},
@@ -170,6 +173,7 @@ func TestConfigWritesCannotRotateTheManagementKey(t *testing.T) {
 }
 
 func TestConfigWritesAllowAnUnchangedManagementKey(t *testing.T) {
+	t.Parallel()
 	gateway := &configGateway{stored: "config-version: 8\nmanagement:\n  secret-key: deployment-secret\n"}
 	client := newConfigClient(t, gateway)
 	if err := client.ApplyConfigChanges(context.Background(), []ConfigChange{{
@@ -184,6 +188,7 @@ func TestConfigWritesAllowAnUnchangedManagementKey(t *testing.T) {
 }
 
 func TestApplyConfigChangesToleratesRemovingAnAbsentKey(t *testing.T) {
+	t.Parallel()
 	gateway := &configGateway{stored: "config-version: 8\n", answer: func(method, _ string) (int, string) {
 		if method == http.MethodDelete {
 			return http.StatusNotFound, `{"error":"not_found"}`
@@ -197,6 +202,7 @@ func TestApplyConfigChangesToleratesRemovingAnAbsentKey(t *testing.T) {
 }
 
 func TestApplyConfigChangesRefusesAmbiguousPaths(t *testing.T) {
+	t.Parallel()
 	client := newConfigClient(t, &configGateway{stored: "config-version: 8\n"})
 	for _, changes := range [][]ConfigChange{
 		{{Path: nil, Value: 1}},
@@ -214,6 +220,7 @@ func TestApplyConfigChangesRefusesAmbiguousPaths(t *testing.T) {
 }
 
 func TestApplyConfigChangesComparesPathsKeyByKey(t *testing.T) {
+	t.Parallel()
 	client := newConfigClient(t, &configGateway{stored: "config-version: 8\n"})
 	// A mapping key may contain a dot; joined with dots these two would collide.
 	err := client.ApplyConfigChanges(context.Background(), []ConfigChange{
@@ -226,6 +233,7 @@ func TestApplyConfigChangesComparesPathsKeyByKey(t *testing.T) {
 }
 
 func TestApplyConfigChangesReportsAPartialWrite(t *testing.T) {
+	t.Parallel()
 	gateway := &configGateway{stored: "config-version: 8\n", answer: func(method, _ string) (int, string) {
 		if method == http.MethodPut {
 			return http.StatusUnprocessableEntity, `{"error":"invalid_config","message":"bad value"}`
@@ -258,6 +266,7 @@ func TestApplyConfigChangesReportsAPartialWrite(t *testing.T) {
 }
 
 func TestEveryWriteKeepsTheStoredFileFirst(t *testing.T) {
+	t.Parallel()
 	stored := "config-version: 8\n"
 	gateway := &configGateway{stored: stored}
 	client := newConfigClient(t, gateway)
@@ -286,6 +295,7 @@ func TestEveryWriteKeepsTheStoredFileFirst(t *testing.T) {
 }
 
 func TestSnapshotsNameTheOperationTheyPrecede(t *testing.T) {
+	t.Parallel()
 	gateway := &configGateway{stored: "config-version: 8\n"}
 	client := newConfigClient(t, gateway)
 	backup := &recordingBackup{}
@@ -311,6 +321,7 @@ func TestSnapshotsNameTheOperationTheyPrecede(t *testing.T) {
 }
 
 func TestFirstV8WriteKeepsTheLegacyFileFirst(t *testing.T) {
+	t.Parallel()
 	legacy := "port: 8317\ndebug: false\n"
 	gateway := &configGateway{stored: legacy}
 	client := newConfigClient(t, gateway)
@@ -328,6 +339,7 @@ func TestFirstV8WriteKeepsTheLegacyFileFirst(t *testing.T) {
 }
 
 func TestAV8FileIsWrittenOnlyAfterItsCopyIsKept(t *testing.T) {
+	t.Parallel()
 	gateway := &configGateway{stored: "config-version: 8\n"}
 	client := newConfigClient(t, gateway).WithConfigBackup(&recordingBackup{err: errors.New("disk full")})
 	if err := client.UpdateConfigYAML(context.Background(), "config-version: 8\n"); !errors.Is(err, ErrConfigBackupUnavailable) {
@@ -347,6 +359,7 @@ func TestAV8FileIsWrittenOnlyAfterItsCopyIsKept(t *testing.T) {
 }
 
 func TestLegacyFileIsNotConvertedWithoutABackup(t *testing.T) {
+	t.Parallel()
 	for name, backup := range map[string]ConfigBackup{
 		"no store":      nil,
 		"store failure": &recordingBackup{err: errors.New("disk full")},
@@ -368,6 +381,7 @@ func TestLegacyFileIsNotConvertedWithoutABackup(t *testing.T) {
 }
 
 func TestConfigScalarsApplyCPARuntimeDefaults(t *testing.T) {
+	t.Parallel()
 	gateway := &configGateway{answer: func(method, path string) (int, string) {
 		if method == http.MethodGet && path == "/v8/management/config" {
 			return http.StatusOK, `{"routing":{"retry":{"request-retry":2}},"access":{"api-keys":["a","b"]}}`
@@ -391,6 +405,7 @@ func TestConfigScalarsApplyCPARuntimeDefaults(t *testing.T) {
 }
 
 func TestIsConfigRejectedReadsCPAsExplanation(t *testing.T) {
+	t.Parallel()
 	rejected := &HTTPError{StatusCode: http.StatusBadRequest, Body: `{"error":"invalid_config","message":"legacy field debug is not accepted by v8; use observability.logs.debug"}`}
 	if reason, ok := IsConfigRejected(rejected); !ok || !strings.Contains(reason, "observability.logs.debug") {
 		t.Fatalf("reason = %q, %v", reason, ok)
@@ -462,6 +477,7 @@ func newTaggedClient(t *testing.T, gateway *taggedGateway) *Client {
 // file that was read for its backup, each later one the file CPA reported
 // saving, so a writer slipping in between any two is refused.
 func TestConfigWritesNameTheVersionTheyReplace(t *testing.T) {
+	t.Parallel()
 	gateway := &taggedGateway{stored: "config-version: 8\n"}
 	client := newTaggedClient(t, gateway)
 	err := client.ApplyConfigChanges(context.Background(), []ConfigChange{
@@ -495,6 +511,7 @@ func TestConfigWritesNameTheVersionTheyReplace(t *testing.T) {
 // the first request: nothing landed, so it is a conflict, not a partial write,
 // and the other writer's file is left as it saved it.
 func TestConfigWriteAfterAnotherWriterIsRefused(t *testing.T) {
+	t.Parallel()
 	gateway := &taggedGateway{stored: "config-version: 8\n"}
 	gateway.onStored = func(g *taggedGateway) { g.stored += "# another writer\n" }
 	client := newTaggedClient(t, gateway)
@@ -516,6 +533,7 @@ func TestConfigWriteAfterAnotherWriterIsRefused(t *testing.T) {
 // A gateway that reports no tag (older than v8.0.31) leaves later requests
 // unconditional; the first still carries the tag, which such a gateway ignores.
 func TestConfigWritesWithoutReportedTagsStayUnconditional(t *testing.T) {
+	t.Parallel()
 	var tags []string
 	gateway := &configGateway{stored: "config-version: 8\n"}
 	server := newV8Server(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
@@ -542,6 +560,7 @@ func TestConfigWritesWithoutReportedTagsStayUnconditional(t *testing.T) {
 }
 
 func TestRuntimeConfigRevisionCanonicalizesWithoutReturningSecrets(t *testing.T) {
+	t.Parallel()
 	gateway := &configGateway{}
 	body := `{"debug":false,"headers":{"x-key":"runtime-secret","x-number":9007199254740993}}`
 	gateway.answer = func(_, path string) (int, string) {
@@ -657,6 +676,7 @@ func TestSharedConfigViewsDoNotLeakBetweenContexts(t *testing.T) {
 }
 
 func TestApplyConfigChangesValidatesServerID(t *testing.T) {
+	t.Parallel()
 	invalidCases := map[string][]ConfigChange{
 		"empty string":           {{Path: []string{"server", "server-id"}, Value: ""}},
 		"nil uuid":               {{Path: []string{"server", "server-id"}, Value: "00000000-0000-0000-0000-000000000000"}},
@@ -784,4 +804,318 @@ func TestApplyConfigChangesValidatesServerID(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("server replacement preserving valid server-id failed: %v", err)
 	}
+}
+
+func TestConfigETagCheck(t *testing.T) {
+	t.Parallel()
+	t.Run("strong ETag validation", func(t *testing.T) {
+		for _, valid := range []string{`"abc123"`, `"deadbeef"`} {
+			if !IsStrongETag(valid) {
+				t.Errorf("IsStrongETag(%q) = false, want true", valid)
+			}
+		}
+		for _, invalid := range []string{"", `""`, `"   "`, `"a b"`, "\"a\tb\"", "\"a\x7fb\"", `W/"abc123"`, `w/"abc123"`, `abc123`, `"abc`, `"a"b"`} {
+			if IsStrongETag(invalid) {
+				t.Errorf("IsStrongETag(%q) = true, want false", invalid)
+			}
+		}
+	})
+
+	cases := []struct {
+		name            string
+		expectedETag    string
+		status          int
+		responseETag    string
+		responseBody    string
+		wantIfNoneMatch string
+		wantChanged     bool
+		wantReliable    bool
+		wantErrStatus   int
+	}{
+		{
+			name:            "200 matching strong ETag",
+			expectedETag:    `"sha256-aaa"`,
+			status:          http.StatusOK,
+			responseETag:    `"sha256-aaa"`,
+			responseBody:    "8",
+			wantIfNoneMatch: `"sha256-aaa"`,
+			wantChanged:     false,
+			wantReliable:    true,
+		},
+		{
+			name:            "200 changed strong ETag",
+			expectedETag:    `"sha256-aaa"`,
+			status:          http.StatusOK,
+			responseETag:    `"sha256-bbb"`,
+			responseBody:    "8",
+			wantIfNoneMatch: `"sha256-aaa"`,
+			wantChanged:     true,
+			wantReliable:    true,
+		},
+		{
+			name:            "304 Not Modified without ETag",
+			expectedETag:    `"sha256-aaa"`,
+			status:          http.StatusNotModified,
+			wantIfNoneMatch: `"sha256-aaa"`,
+			wantChanged:     false,
+			wantReliable:    true,
+		},
+		{
+			name:            "304 Not Modified with matching strong ETag",
+			expectedETag:    `"sha256-aaa"`,
+			status:          http.StatusNotModified,
+			responseETag:    `"sha256-aaa"`,
+			wantIfNoneMatch: `"sha256-aaa"`,
+			wantChanged:     false,
+			wantReliable:    true,
+		},
+		{
+			name:            "304 with weak ETag degrades to unreliable",
+			expectedETag:    `"sha256-aaa"`,
+			status:          http.StatusNotModified,
+			responseETag:    `W/"sha256-aaa"`,
+			wantIfNoneMatch: `"sha256-aaa"`,
+			wantReliable:    false,
+		},
+		{
+			name:            "304 with conflicting ETag degrades to unreliable",
+			expectedETag:    `"sha256-aaa"`,
+			status:          http.StatusNotModified,
+			responseETag:    `"sha256-bbb"`,
+			wantIfNoneMatch: `"sha256-aaa"`,
+			wantReliable:    false,
+		},
+		{
+			name:            "200 missing ETag degrades to unreliable",
+			expectedETag:    `"sha256-aaa"`,
+			status:          http.StatusOK,
+			responseBody:    "8",
+			wantIfNoneMatch: `"sha256-aaa"`,
+			wantReliable:    false,
+		},
+		{
+			name:            "200 weak ETag degrades to unreliable",
+			expectedETag:    `"sha256-aaa"`,
+			status:          http.StatusOK,
+			responseETag:    `W/"sha256-aaa"`,
+			responseBody:    "8",
+			wantIfNoneMatch: `"sha256-aaa"`,
+			wantReliable:    false,
+		},
+		{
+			name:            "200 non-v8 body degrades to unreliable",
+			expectedETag:    `"sha256-aaa"`,
+			status:          http.StatusOK,
+			responseETag:    `"sha256-aaa"`,
+			responseBody:    "<html>proxy</html>",
+			wantIfNoneMatch: `"sha256-aaa"`,
+			wantReliable:    false,
+		},
+		{
+			name:            "empty expected ETag omits If-None-Match and degrades",
+			expectedETag:    "",
+			status:          http.StatusOK,
+			responseETag:    `"sha256-aaa"`,
+			responseBody:    "8",
+			wantIfNoneMatch: "",
+			wantReliable:    false,
+		},
+		{
+			name:            "404 Not Found degrades to unreliable",
+			expectedETag:    `"sha256-aaa"`,
+			status:          http.StatusNotFound,
+			responseBody:    `{"error":"not_found"}`,
+			wantIfNoneMatch: `"sha256-aaa"`,
+			wantReliable:    false,
+		},
+		{
+			name:            "405 Method Not Allowed degrades to unreliable",
+			expectedETag:    `"sha256-aaa"`,
+			status:          http.StatusMethodNotAllowed,
+			responseBody:    `{"error":"method_not_allowed"}`,
+			wantIfNoneMatch: `"sha256-aaa"`,
+			wantReliable:    false,
+		},
+		{
+			name:            "501 Not Implemented degrades to unreliable",
+			expectedETag:    `"sha256-aaa"`,
+			status:          http.StatusNotImplemented,
+			responseBody:    `{"error":"not_implemented"}`,
+			wantIfNoneMatch: `"sha256-aaa"`,
+			wantReliable:    false,
+		},
+		{
+			name:            "503 propagates HTTP error",
+			expectedETag:    `"sha256-aaa"`,
+			status:          http.StatusServiceUnavailable,
+			responseBody:    `{"error":"unavailable"}`,
+			wantIfNoneMatch: `"sha256-aaa"`,
+			wantErrStatus:   http.StatusServiceUnavailable,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var (
+				mu              sync.Mutex
+				v8ProbeDone     bool
+				seenPath        string
+				seenIfNoneMatch string
+			)
+			server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+				mu.Lock()
+				isGateProbe := !v8ProbeDone
+				v8ProbeDone = true
+				mu.Unlock()
+				if isGateProbe {
+					// Answer the initial requireManagementV8 probe cleanly so each
+					// subtest exercises ConfigETagCheck itself.
+					_, _ = writer.Write([]byte("8"))
+					return
+				}
+				mu.Lock()
+				seenPath = request.URL.Path
+				seenIfNoneMatch = request.Header.Get("If-None-Match")
+				mu.Unlock()
+				if tc.responseETag != "" {
+					writer.Header().Set("ETag", tc.responseETag)
+				}
+				writer.WriteHeader(tc.status)
+				if tc.status != http.StatusNotModified {
+					_, _ = writer.Write([]byte(tc.responseBody))
+				}
+			}))
+			t.Cleanup(server.Close)
+
+			client, err := NewClient(server.URL, "management-secret", time.Second, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			isolateManagementCache(t, client)
+			// Warm the v8 gate cache once (matching production after Bootstrap).
+			if ok, err := client.SupportsManagementV8(context.Background()); err != nil || !ok {
+				t.Fatalf("SupportsManagementV8 = (%t, %v), want (true, nil)", ok, err)
+			}
+
+			res, err := client.ConfigETagCheck(context.Background(), tc.expectedETag)
+			mu.Lock()
+			gotPath, gotINM := seenPath, seenIfNoneMatch
+			mu.Unlock()
+			if gotPath != "/v8/management/config/config-version" {
+				t.Fatalf("path = %q, want /v8/management/config/config-version", gotPath)
+			}
+			if gotINM != tc.wantIfNoneMatch {
+				t.Fatalf("If-None-Match = %q, want %q", gotINM, tc.wantIfNoneMatch)
+			}
+			if tc.wantErrStatus != 0 {
+				var httpErr *HTTPError
+				if !errors.As(err, &httpErr) || httpErr.StatusCode != tc.wantErrStatus {
+					t.Fatalf("err = %v, want *HTTPError status %d", err, tc.wantErrStatus)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("ConfigETagCheck failed: %v", err)
+			}
+			if res.Changed != tc.wantChanged || res.Reliable != tc.wantReliable {
+				t.Fatalf("result = %+v, want changed=%t reliable=%t", res, tc.wantChanged, tc.wantReliable)
+			}
+		})
+	}
+
+	t.Run("202 Accepted returns unreliable without reading stalled body", func(t *testing.T) {
+		releaseBody := make(chan struct{})
+		t.Cleanup(func() { close(releaseBody) })
+		var v8ProbeDone bool
+		var mu sync.Mutex
+		server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+			mu.Lock()
+			isProbe := !v8ProbeDone
+			v8ProbeDone = true
+			mu.Unlock()
+			if isProbe {
+				_, _ = writer.Write([]byte("8"))
+				return
+			}
+			writer.Header().Set("ETag", `"sha256-aaa"`)
+			writer.WriteHeader(http.StatusAccepted)
+			if flusher, ok := writer.(http.Flusher); ok {
+				flusher.Flush()
+			}
+			select {
+			case <-releaseBody:
+			case <-request.Context().Done():
+			}
+		}))
+		t.Cleanup(server.Close)
+
+		client, err := NewClient(server.URL, "management-secret", 300*time.Millisecond, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		isolateManagementCache(t, client)
+		if ok, err := client.SupportsManagementV8(context.Background()); err != nil || !ok {
+			t.Fatalf("SupportsManagementV8 = (%t, %v), want (true, nil)", ok, err)
+		}
+
+		res, err := client.ConfigETagCheck(context.Background(), `"sha256-aaa"`)
+		if err != nil {
+			t.Fatalf("ConfigETagCheck timed out or erred on 202: %v", err)
+		}
+		if res.Reliable {
+			t.Fatalf("202 Accepted result = %+v, want Reliable=false", res)
+		}
+	})
+
+	t.Run("405 or 501 on conditional probe preserves v8 capability cache without extra probe", func(t *testing.T) {
+		for _, status := range []int{http.StatusMethodNotAllowed, http.StatusNotImplemented} {
+			t.Run(http.StatusText(status), func(t *testing.T) {
+				var plainProbeCount, condProbeCount int
+				var mu sync.Mutex
+				server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+					switch request.URL.Path {
+					case "/v8/management/config/config-version":
+						mu.Lock()
+						if request.Header.Get("If-None-Match") != "" {
+							condProbeCount++
+							mu.Unlock()
+							writer.WriteHeader(status)
+							return
+						}
+						plainProbeCount++
+						mu.Unlock()
+						_, _ = writer.Write([]byte("8"))
+					case "/v8/management/config.yaml":
+						_, _ = writer.Write([]byte("config-version: 8\n"))
+					default:
+						http.NotFound(writer, request)
+					}
+				}))
+				t.Cleanup(server.Close)
+
+				client, err := NewClient(server.URL, "management-secret", time.Second, false)
+				if err != nil {
+					t.Fatal(err)
+				}
+				isolateManagementCache(t, client)
+				if ok, err := client.SupportsManagementV8(context.Background()); err != nil || !ok {
+					t.Fatalf("SupportsManagementV8 = (%t, %v), want (true, nil)", ok, err)
+				}
+
+				res, err := client.ConfigETagCheck(context.Background(), `"sha256-aaa"`)
+				if err != nil || res.Reliable {
+					t.Fatalf("ConfigETagCheck = (%+v, %v), want (Reliable=false, nil)", res, err)
+				}
+				if _, err := client.ConfigYAML(context.Background()); err != nil {
+					t.Fatalf("fallback ConfigYAML failed: %v", err)
+				}
+				mu.Lock()
+				gotPlain, gotCond := plainProbeCount, condProbeCount
+				mu.Unlock()
+				if gotPlain != 1 || gotCond != 1 {
+					t.Fatalf("plain probes=%d cond probes=%d, want 1/1 (no redundant capability re-probe)", gotPlain, gotCond)
+				}
+			})
+		}
+	})
 }
