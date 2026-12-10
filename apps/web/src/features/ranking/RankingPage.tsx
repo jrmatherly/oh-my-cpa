@@ -1,5 +1,5 @@
 import React from 'react';
-import { useMutation, useQueries, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
 import { cn } from '@/shared/lib/utils';
 import { Button } from '@/shared/components/ui/button';
@@ -34,6 +34,7 @@ import { isDemoMode } from '../../shared/types/demoMode';
 import { useTokenDisplayStyle } from '../../shared/types/tokenDisplayContext';
 import {
   RANKING_BOARDS,
+  RANKING_PAGE_SIZE,
   RANKING_PERIODS,
   RANKING_PRIMARY_BOARDS,
   RANKING_SPECIALTY_BOARDS,
@@ -43,39 +44,47 @@ import {
   formatRankingCount,
   formatRankingExactCount,
   formatRankingUTCDay,
+  hasRankingSnapshotMismatch,
   indexRankingReadings,
   isRankingPeriod,
   isRankingSpecialtyBoard,
+  mergeRankingLeaderboardPages,
+  mergeRefreshedRankingPages,
+  nextRankingPageOffset,
   rankingParticipationTone,
   rankingUTCDayStaleTime,
   type RankingBoard,
   type RankingLeaderboardEntry,
   type RankingLeaderboardResponse,
+  type RankingPagesCacheData,
   type RankingPeriod,
   type RankingPrimaryBoard,
+  type RankingReadings,
   type RankingSpecialtyBoard,
   type RankingStatus,
 } from '../../shared/types/ranking';
 import dayjs, { formatTimeZoneOffset } from '../../shared/utils/time';
 import { useTimeZone } from '../../shared/utils/TimeZoneProvider';
 import { RankingAvatar } from './RankingAvatar';
-import { BOARD_FORMULA_KEYS, BOARD_LABEL_KEYS, RankingBoardList } from './RankingBoardList';
+import {
+  BOARD_FORMULA_KEYS,
+  BOARD_LABEL_KEYS,
+  RankingBoardList,
+  type RankingBoardListHandle,
+} from './RankingBoardList';
 import { RankingAttribution } from './RankingMark';
 import { RankingPodium } from './RankingPodium';
 import { RankingJoinModal } from './RankingJoinModal';
 import { RankingManageDrawer } from './RankingManageDrawer';
 import { canWithdrawRanking, useRankingWithdraw } from './RankingWithdrawAction';
 import { RankingMyStanding, RankingSeatDrawer } from './RankingSeatDrawer';
-import { RankingSpecialties, RankingSpecialtyModal, type RankingSpecialtyRead } from './RankingSpecialties';
+import { RankingSpecialties, RankingSpecialtyModal, type RankingSeatSource, type RankingSpecialtyRead } from './RankingSpecialties';
 import styles from './RankingPage.module.css';
 
 /** The headline board a URL without one opens, and the one a retired board's link lands on. */
 const DEFAULT_BOARD: RankingPrimaryBoard = 'usage';
 
-/** Each board's standings and whether its read failed; a stable reference keeps the result memoized. */
-function selectBoardReads(results: UseQueryResult<RankingLeaderboardResponse>[]): RankingSpecialtyRead[] {
-  return results.map((result) => ({ data: result.data, isError: result.isError }));
-}
+const EMPTY_FAILED_BOARDS: ReadonlySet<RankingBoard> = new Set();
 
 const PERIOD_LABEL_KEYS: Record<RankingPeriod, MessageKey> = {
   today: 'ranking.periods.today',
@@ -91,8 +100,90 @@ const SEARCH_THRESHOLD = 12;
 
 const STATUS_STALE_TIME = rankingUTCDayStaleTime(15_000);
 const LEADERBOARD_STALE_TIME = rankingUTCDayStaleTime(30_000);
+const SPECIALTY_CARD_LIMIT = 3;
 
 type JoinMode = 'join' | 'rejoin' | 'sync';
+
+interface OpenSeatState {
+  entry: RankingLeaderboardEntry;
+  sourceBoard: RankingBoard;
+  sourcePeriod: RankingPeriod;
+  sourceStart: string | null;
+  sourceEnd: string | null;
+}
+
+function pickFresherSpecialtyRead(
+  full: { data?: RankingLeaderboardResponse; dataUpdatedAt: number; isError: boolean },
+  summary: { data?: RankingLeaderboardResponse; dataUpdatedAt: number; isError: boolean },
+): RankingSpecialtyRead {
+  const data = full.data && summary.data
+    ? (summary.dataUpdatedAt >= full.dataUpdatedAt ? summary.data : full.data)
+    : (summary.data ?? full.data);
+  return { data, isError: !data && (full.isError || summary.isError) };
+}
+
+/**
+ * Isolated UTC rollover watcher so the 15-second visible clock tick never re-renders RankingPage
+ * or its standings rows, while still invalidating boards, status, and previews on UTC boundaries.
+ */
+const RankingRolloverWatcher: React.FC<{ period: RankingPeriod }> = React.memo(({ period }) => {
+  const queryClient = useQueryClient();
+  const nowMS = useVisibleNow();
+  const utcDay = formatRankingUTCDay(nowMS);
+  const rollover = describeRankingRollover(period, nowMS);
+  const rolloverAtMS = rollover?.atMS;
+
+  const passedRolloverRef = React.useRef({ period, atMS: rolloverAtMS });
+  React.useEffect(() => {
+    const previous = passedRolloverRef.current;
+    passedRolloverRef.current = { period, atMS: rolloverAtMS };
+    if (previous.period === period && previous.atMS !== undefined && rolloverAtMS !== undefined && rolloverAtMS > previous.atMS) {
+      void queryClient.invalidateQueries({ queryKey: QUERY_KEYS.rankingLeaderboardPrefix });
+    }
+  }, [period, queryClient, rolloverAtMS]);
+
+  // Local Today/Yesterday totals and day-relative previews roll on every 00:00 UTC cut, even while
+  // the reader is viewing a longer leaderboard period such as week, month, year or all-time.
+  const passedUTCDayRef = React.useRef(utcDay);
+  React.useEffect(() => {
+    const previousDay = passedUTCDayRef.current;
+    passedUTCDayRef.current = utcDay;
+    if (previousDay && utcDay && utcDay > previousDay) {
+      // Cancel in-flight reads before invalidating so a pending initial pre-midnight fetch
+      // (`data === undefined`) is discarded rather than deduplicated onto the new UTC day.
+      void queryClient.cancelQueries({ queryKey: QUERY_KEYS.rankingStatus, exact: true });
+      void queryClient.cancelQueries({ queryKey: QUERY_KEYS.rankingPreviewPrefix });
+      void queryClient.invalidateQueries({ queryKey: QUERY_KEYS.rankingStatus, exact: true });
+      void queryClient.invalidateQueries({ queryKey: QUERY_KEYS.rankingPreviewPrefix });
+    }
+  }, [queryClient, utcDay]);
+
+  return null;
+});
+
+/** Isolated rollover countdown label that ticks on its own without re-rendering the board. */
+const RankingRolloverCountdown: React.FC<{ period: RankingPeriod }> = React.memo(({ period }) => {
+  const { t } = useI18n();
+  const nowMS = useVisibleNow();
+  const zone = useTimeZone();
+  const rollover = describeRankingRollover(period, nowMS);
+  if (!rollover) return null;
+  const offset = formatTimeZoneOffset(zone, rollover.atMS);
+  const rolloverTip = tipCard({
+    heading: t('ranking.rollover.tip_heading'),
+    rows: [
+      { label: 'UTC', value: dayjs(rollover.atMS).tz('UTC').format('MM-DD HH:mm') },
+      offset && offset !== 'UTC+0' ? { label: offset, value: dayjs(rollover.atMS).format('MM-DD HH:mm') } : null,
+    ].filter((row): row is { label: string; value: string } => row !== null),
+    notes: [t('ranking.rollover.tip_note')],
+  });
+  return (
+    // Focusable, so the cut's exact instants reach the keyboard as they reach the pointer.
+    <span className={styles['board-rollover']} tabIndex={0} data-testid="ranking-rollover" {...rolloverTip}>
+      {t(rollover.phraseKey, { countdown: t(rollover.countdown.key, rollover.countdown.params) })}
+    </span>
+  );
+});
 
 // Fork: a refusal because ranking is turned off is final; anything else keeps the app's one retry.
 function retryUnlessRankingOff(failureCount: number, error: unknown): boolean {
@@ -120,9 +211,11 @@ export const RankingPage: React.FC = () => {
   const period: RankingPeriod = isRankingPeriod(periodParam) ? periodParam : 'today';
 
   const [searchText, setSearchText] = React.useState('');
+  const deferredSearch = React.useDeferredValue(searchText);
   const [joinModalMode, setJoinModalMode] = React.useState<JoinMode | null>(null);
   const [isManageOpen, setIsManageOpen] = React.useState(false);
-  const [openSeat, setOpenSeat] = React.useState<RankingLeaderboardEntry | null>(null);
+  const [openSeatState, setOpenSeatState] = React.useState<OpenSeatState | null>(null);
+  const openSeat = openSeatState?.entry ?? null;
 
   const setParam = React.useCallback((key: 'board' | 'period' | 'specialty', value: string | null, fallback: string | null) => {
     setSearchParams((prev) => {
@@ -136,31 +229,35 @@ export const RankingPage: React.FC = () => {
   const openSpecialtyBoard = React.useCallback((next: RankingSpecialtyBoard) => setParam('specialty', next, null), [setParam]);
 
   // The reader's place leads to their row in the standings: the row is brought to the middle of the
-  // view and flashes once so the eye lands on it.
-  const boardBodyRef = React.useRef<HTMLDivElement>(null);
-  const [locateRequest, setLocateRequest] = React.useState(0);
-  const locateMyRow = React.useCallback(() => setLocateRequest((count) => count + 1), []);
-  React.useEffect(() => {
-    if (locateRequest === 0) return undefined;
-    const row = boardBodyRef.current?.querySelector<HTMLElement>('[role="row"][data-self]');
-    if (!row) return undefined;
-    const isReduced = document.documentElement.dataset.reducedMotion === 'true';
-    row.scrollIntoView({ block: 'center', behavior: isReduced ? 'auto' : 'smooth' });
-    row.dataset.flash = 'true';
-    const timer = window.setTimeout(() => delete row.dataset.flash, 1600);
-    return () => {
-      window.clearTimeout(timer);
-      delete row.dataset.flash;
-    };
-  }, [locateRequest]);
+  // view and flashes once so the eye lands on it (works for top-50, detached self, and virtualized lists).
+  const boardListRef = React.useRef<RankingBoardListHandle>(null);
+  const locateMyRow = React.useCallback(() => boardListRef.current?.locateSelf(), []);
 
   // A seat's drawer leads on to any board it names: a headline board takes the page, a specialty
   // board opens over it.
   const openBoardFromSeat = React.useCallback((next: RankingBoard) => {
-    setOpenSeat(null);
+    setOpenSeatState(null);
     if (isRankingSpecialtyBoard(next)) openSpecialtyBoard(next);
     else setParam('board', next, DEFAULT_BOARD);
   }, [openSpecialtyBoard, setParam]);
+
+  const handleCloseSeat = React.useCallback(() => setOpenSeatState(null), []);
+  const handleWithdrawnSeat = React.useCallback(
+    (clientId: string) => setOpenSeatState((current) => (current?.entry.client_id === clientId ? null : current)),
+    [],
+  );
+  const handleOpenSpecialtySeat = React.useCallback((entry: RankingLeaderboardEntry, source?: RankingSeatSource) => {
+    const sourceBoard: RankingBoard = source?.board ?? openSpecialty ?? board;
+    setParam('specialty', null, null);
+    setOpenSeatState({
+      entry,
+      sourceBoard,
+      sourcePeriod: source?.period ?? period,
+      sourceStart: source?.start ?? null,
+      sourceEnd: source?.end ?? null,
+    });
+  }, [board, openSpecialty, period, setParam]);
+  const handleCloseSpecialty = React.useCallback(() => setParam('specialty', null, null), [setParam]);
 
   const statusQuery = useQuery({
     queryKey: QUERY_KEYS.rankingStatus,
@@ -168,41 +265,101 @@ export const RankingPage: React.FC = () => {
     staleTime: STATUS_STALE_TIME,
     retry: retryUnlessRankingOff,
   });
-  // Fork: a console with ranking turned off stops asking for boards once the status says so.
+  // Fork: boards wait for the status, so a console with ranking turned off never asks for one.
   const isRankingOff = apiErrorCode(statusQuery.error) === 'ranking_disabled';
+  const canReadBoards = !statusQuery.isPending && !isRankingOff;
 
-  const leaderboardQuery = useQuery({
-    queryKey: QUERY_KEYS.rankingLeaderboard(board, period),
-    queryFn: () => api.getRankingLeaderboard(board, period, false),
+  const isSeatOpen = openSeat !== null;
+  const isFullBoardNeeded = isSeatOpen || searchText.trim() !== '';
+  const lastSeatActionAtRef = React.useRef(0);
+
+  // Paginated infinite query for the active headline board: loads top 50 initially (~1.5 KiB gzip)
+  // and lazily fetches subsequent 50-entry pages via offset/limit as the reader scrolls down.
+  const primaryPagesQuery = useInfiniteQuery({
+    queryKey: QUERY_KEYS.rankingLeaderboardPages(board, period),
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) => api.getRankingLeaderboard(board, period, false, RANKING_PAGE_SIZE, pageParam),
+    getNextPageParam: (lastPage, allPages, lastPageParam) =>
+      nextRankingPageOffset(lastPage, allPages, lastPageParam, RANKING_PAGE_SIZE),
     staleTime: LEADERBOARD_STALE_TIME,
-    enabled: !isRankingOff,
-    retry: retryUnlessRankingOff,
-    // Only the same board may stand in while another period loads: a usage board's
-    // token counts must never be drawn as spend.
-    placeholderData: (prev) => (prev?.board === board ? prev : undefined),
+    enabled: canReadBoards,
   });
+  const {
+    hasNextPage: hasMorePrimaryPages,
+    isFetching: isFetchingPrimary,
+    isFetchingNextPage: isFetchingMorePrimary,
+    isFetchNextPageError: isPrimaryNextPageError,
+    fetchNextPage: fetchNextPrimaryPage,
+  } = primaryPagesQuery;
+  const mergedPrimaryPages = React.useMemo(
+    () => mergeRankingLeaderboardPages(primaryPagesQuery.data?.pages),
+    [primaryPagesQuery.data?.pages],
+  );
 
-  // Every board of the period is read together: the specialty cards show their leaders, and each
-  // headline standing reads the seat's figures on the other boards beside its own.
-  const boardReads = useQueries({
+  // Full board queries: loaded lazily only when searching across all standings or opening a
+  // participant's cross-board seat drawer.
+  const boardQueries = useQueries({
     queries: RANKING_BOARDS.map((item) => ({
       queryKey: QUERY_KEYS.rankingLeaderboard(item, period),
       queryFn: () => api.getRankingLeaderboard(item, period, false),
       staleTime: LEADERBOARD_STALE_TIME,
-      enabled: !isRankingOff,
-      retry: retryUnlessRankingOff,
+      enabled: canReadBoards && (isSeatOpen || (item === board && isFullBoardNeeded)),
     })),
-    combine: selectBoardReads,
   });
+  const [usageQuery, costQuery, cacheQuery, successQuery, ttftQuery] = boardQueries;
+  const fullLeaderboardQuery = board === 'cost' ? costQuery : usageQuery;
+
+  // Lightweight top-3 summaries for the three specialty leader cards so initial loads and period
+  // switches avoid transferring & parsing thousands of off-screen rows for specialty boards.
+  const specialtySummaryQueries = useQueries({
+    queries: RANKING_SPECIALTY_BOARDS.map((item) => ({
+      queryKey: QUERY_KEYS.rankingLeaderboardSummary(item, period),
+      queryFn: () => api.getRankingLeaderboard(item, period, false, SPECIALTY_CARD_LIMIT),
+      staleTime: LEADERBOARD_STALE_TIME,
+      enabled: canReadBoards,
+    })),
+  });
+  const [cacheSummaryQuery, successSummaryQuery, ttftSummaryQuery] = specialtySummaryQueries;
+
+  const prefetchPrimaryBoard = React.useCallback((targetBoard: RankingPrimaryBoard) => {
+    if (targetBoard === board || !canReadBoards) return;
+    void queryClient.prefetchInfiniteQuery({
+      queryKey: QUERY_KEYS.rankingLeaderboardPages(targetBoard, period),
+      initialPageParam: 0,
+      queryFn: ({ pageParam }: { pageParam: number }) =>
+        api.getRankingLeaderboard(targetBoard, period, false, RANKING_PAGE_SIZE, pageParam),
+      getNextPageParam: (
+        lastPage: RankingLeaderboardResponse,
+        allPages: readonly RankingLeaderboardResponse[],
+        lastPageParam: number,
+      ) => nextRankingPageOffset(lastPage, allPages, lastPageParam, RANKING_PAGE_SIZE),
+      staleTime: LEADERBOARD_STALE_TIME,
+    });
+  }, [board, canReadBoards, period, queryClient]);
 
   // A refresh writes back to the boards it asked for, and never over a status a seat action
-  // published while it was on its way.
+  // published while it was on its way. In-flight page appends are cancelled before fetching so
+  // an older append can neither defeat Refresh nor overwrite the refreshed page 0.
   const refreshAllMutation = useMutation({
     // Each read lands on its own: one board failing never throws away the others' fresh standings.
-    mutationFn: async (target: { period: RankingPeriod; startedAt: number }) => {
+    mutationFn: async (target: { period: RankingPeriod; startedAt: number; fetchFull: boolean; openSpecialty: RankingSpecialtyBoard | null }) => {
+      await Promise.all(
+        RANKING_BOARDS.map((item) =>
+          queryClient.cancelQueries({ queryKey: QUERY_KEYS.rankingLeaderboardPages(item, target.period), exact: true }),
+        ),
+      );
+      const boardTasks = RANKING_BOARDS.map(async (item) => {
+        const limit = target.fetchFull
+          ? undefined
+          : isRankingSpecialtyBoard(item)
+            ? (target.openSpecialty === item ? RANKING_PAGE_SIZE : SPECIALTY_CARD_LIMIT)
+            : RANKING_PAGE_SIZE;
+        const data = await api.getRankingLeaderboard(item, target.period, true, limit);
+        return { data, isFull: limit === undefined };
+      });
       const [nextStatus, ...nextBoards] = await Promise.allSettled([
         api.getRankingStatus(),
-        ...RANKING_BOARDS.map((item) => api.getRankingLeaderboard(item, target.period, true)),
+        ...boardTasks,
       ]);
       return { nextStatus, nextBoards };
     },
@@ -211,19 +368,114 @@ export const RankingPage: React.FC = () => {
       if (nextStatus.status === 'fulfilled' && statusUpdatedAt <= target.startedAt) {
         queryClient.setQueryData(QUERY_KEYS.rankingStatus, nextStatus.value);
       }
-      for (const next of nextBoards) {
-        if (next.status !== 'fulfilled') continue;
-        // A withdrawal or sync that landed meanwhile already refetched this board; keep its newer standings.
-        const key = QUERY_KEYS.rankingLeaderboard(next.value.board, target.period);
-        const boardUpdatedAt = queryClient.getQueryState(key)?.dataUpdatedAt ?? 0;
-        if (boardUpdatedAt <= target.startedAt) queryClient.setQueryData(key, next.value);
+      // A withdrawal, join, or sync landed while Refresh was in flight; let its invalidations win.
+      if (lastSeatActionAtRef.current <= target.startedAt) {
+        for (const next of nextBoards) {
+          if (next.status !== 'fulfilled') continue;
+          const { data, isFull } = next.value;
+          const fullKey = QUERY_KEYS.rankingLeaderboard(data.board, target.period);
+          const pagesKey = QUERY_KEYS.rankingLeaderboardPages(data.board, target.period);
+          const fullState = queryClient.getQueryState(fullKey);
+          const fullUpdatedAt = fullState?.dataUpdatedAt ?? 0;
+          const pagesUpdatedAt = queryClient.getQueryState(pagesKey)?.dataUpdatedAt ?? 0;
+          const pagesWritable = pagesUpdatedAt <= target.startedAt;
+
+          if (isFull) {
+            if (fullUpdatedAt <= target.startedAt) {
+              queryClient.setQueryData(fullKey, data);
+            }
+          } else if (fullUpdatedAt > 0 || fullState?.fetchStatus === 'fetching') {
+            void queryClient.invalidateQueries({ queryKey: fullKey, exact: true });
+          }
+
+          if (isRankingSpecialtyBoard(data.board)) {
+            const summaryKey = QUERY_KEYS.rankingLeaderboardSummary(data.board, target.period);
+            const summaryUpdatedAt = queryClient.getQueryState(summaryKey)?.dataUpdatedAt ?? 0;
+            if (summaryUpdatedAt <= target.startedAt) {
+              queryClient.setQueryData(summaryKey, data);
+            }
+            if (isFull || target.openSpecialty === data.board) {
+              if (pagesWritable) {
+                queryClient.setQueryData<RankingPagesCacheData>(pagesKey, (existing) =>
+                  mergeRefreshedRankingPages(existing, data, isFull),
+                );
+              }
+            } else if (pagesUpdatedAt > 0) {
+              void queryClient.invalidateQueries({ queryKey: pagesKey, exact: true });
+            }
+          } else if (pagesWritable) {
+            queryClient.setQueryData<RankingPagesCacheData>(pagesKey, (existing) =>
+              mergeRefreshedRankingPages(existing, data, isFull),
+            );
+          }
+        }
       }
       const failure = [nextStatus, ...nextBoards].find((result) => result.status === 'rejected');
       if (failure?.status === 'rejected') toast.error(describeError(failure.reason));
     },
   });
 
+  // Never start a page append while a background refetch or manual Refresh is settling, otherwise
+  // TanStack Query cancels the refetch and retains the stale page 0.
+  const isPrimaryPagingPaused = refreshAllMutation.isPending || (isFetchingPrimary && !isFetchingMorePrimary);
+  const handleLoadMorePrimary = React.useCallback(() => {
+    if (!hasMorePrimaryPages || isFetchingPrimary || refreshAllMutation.isPending) return;
+    void fetchNextPrimaryPage();
+  }, [fetchNextPrimaryPage, hasMorePrimaryPages, isFetchingPrimary, refreshAllMutation.isPending]);
+
+  // If the server standings snapshot rolled between pages, collapse back to page 0 and refetch
+  // cleanly from offset 0 so rows from two different snapshots are never stitched together.
+  const hasPrimarySnapshotMismatch = hasRankingSnapshotMismatch(primaryPagesQuery.data?.pages);
+  React.useEffect(() => {
+    if (!hasPrimarySnapshotMismatch || isFetchingPrimary || refreshAllMutation.isPending) return;
+    const key = QUERY_KEYS.rankingLeaderboardPages(board, period);
+    const firstPage = primaryPagesQuery.data?.pages[0];
+    queryClient.setQueryData(key, firstPage ? { pages: [firstPage], pageParams: [0] } : undefined);
+    void queryClient.refetchQueries({ queryKey: key, exact: true });
+  }, [board, hasPrimarySnapshotMismatch, isFetchingPrimary, period, primaryPagesQuery.data?.pages, queryClient, refreshAllMutation.isPending]);
+
+  // Use the full dataset while searching or inspecting cross-board seat details; during normal
+  // browsing serve the incrementally lazy-loaded pages. Derive error, detail, and Retry from the
+  // exact same active query so Retry always retries the query that produced the error.
+  const currentLeaderboardData = isFullBoardNeeded
+    ? (fullLeaderboardQuery.data ?? mergedPrimaryPages)
+    : (mergedPrimaryPages ?? fullLeaderboardQuery.data);
+  const isLeaderboardPending = isFullBoardNeeded
+    ? (fullLeaderboardQuery.isPending && !mergedPrimaryPages)
+    : primaryPagesQuery.isPending;
+  const isLeaderboardFetching = (isFetchingPrimary && !isFetchingMorePrimary) || fullLeaderboardQuery.isFetching;
+  const activeErrorQuery = isFullBoardNeeded ? fullLeaderboardQuery : primaryPagesQuery;
+  const isLeaderboardError = isFullBoardNeeded
+    ? fullLeaderboardQuery.isError
+    : (primaryPagesQuery.isError && !isPrimaryNextPageError);
+  const leaderboardError = isLeaderboardError ? activeErrorQuery.error : null;
+  const refetchActiveLeaderboard = React.useCallback(() => activeErrorQuery.refetch(), [activeErrorQuery]);
+
+  // Only the same board may stand in while another period loads: a usage board's
+  // token counts must never be drawn as spend.
+  const [lastSameBoard, setLastSameBoard] = React.useState<RankingLeaderboardResponse | undefined>(undefined);
+  React.useEffect(() => {
+    if (currentLeaderboardData) {
+      setLastSameBoard(currentLeaderboardData);
+    } else if (lastSameBoard && lastSameBoard.board !== board) {
+      setLastSameBoard(undefined);
+    }
+  }, [board, currentLeaderboardData, lastSameBoard]);
+  const leaderboard = currentLeaderboardData
+    ?? (isLeaderboardPending && lastSameBoard?.board === board ? lastSameBoard : undefined);
+  const openHeadlineSeat = React.useCallback(
+    (entry: RankingLeaderboardEntry) => setOpenSeatState({
+      entry,
+      sourceBoard: leaderboard?.board ?? board,
+      sourcePeriod: leaderboard?.period ?? period,
+      sourceStart: leaderboard?.start ?? null,
+      sourceEnd: leaderboard?.end ?? null,
+    }),
+    [board, leaderboard?.board, leaderboard?.end, leaderboard?.period, leaderboard?.start, period],
+  );
+
   const handleStatusUpdated = React.useCallback((next: RankingStatus) => {
+    lastSeatActionAtRef.current = Date.now();
     // A read already on its way predates the action; cancelling it keeps it from landing over this.
     void queryClient.cancelQueries({ queryKey: QUERY_KEYS.rankingStatus, exact: true });
     queryClient.setQueryData(QUERY_KEYS.rankingStatus, next);
@@ -231,63 +483,124 @@ export const RankingPage: React.FC = () => {
   const withdraw = useRankingWithdraw(handleStatusUpdated);
 
   const status = statusQuery.data;
-  const leaderboard = leaderboardQuery.data;
   const isReadOnly = isDemo || Boolean(status?.is_demo);
   const myClientId = leaderboard?.my_client_id || status?.client_id;
   const myEntry = leaderboard?.my_entry ?? null;
   const allEntries = React.useMemo(() => leaderboard?.entries ?? [], [leaderboard?.entries]);
-  const filteredEntries = React.useMemo(() => filterRankingEntries(allEntries, searchText), [allEntries, searchText]);
-  const isSelfListed = Boolean(myClientId && allEntries.some((entry) => entry.client_id === myClientId));
-  const isSearching = searchText.trim() !== '';
-  // The headline standings and the drawer label share the same UTC window, even during a refresh.
-  const shownPeriod = leaderboard?.period ?? period;
-  const readings = React.useMemo(
-    () => leaderboard ? indexRankingReadings(boardReads.map((read) => read.data), leaderboard) : {},
-    [boardReads, leaderboard],
+  const trimmedSearch = deferredSearch.trim();
+  const isSearching = trimmedSearch !== '';
+  const filteredEntries = React.useMemo(
+    () => (isSearching ? filterRankingEntries(allEntries, deferredSearch) : allEntries),
+    [allEntries, deferredSearch, isSearching],
   );
-  // A board whose read failed with nothing to show tells the drawer so, rather than loading forever.
-  const failedBoards = React.useMemo(
-    () => new Set(RANKING_BOARDS.filter((item, index) => boardReads[index]?.isError && !readings[item])),
-    [boardReads, readings],
-  );
-  const specialtyReads = React.useMemo(() => {
-    const reads = {} as Record<RankingSpecialtyBoard, RankingSpecialtyRead>;
-    for (const item of RANKING_SPECIALTY_BOARDS) reads[item] = boardReads[RANKING_BOARDS.indexOf(item)];
-    return reads;
-  }, [boardReads]);
-
-  // Periods cut on UTC boundaries, which rarely fall at a reader's own midnight; the board says when
-  // the next cut lands, and takes the new period's standings once it has (the server never serves a
-  // copy fetched before the cut).
-  const nowMS = useVisibleNow();
-  const zone = useTimeZone();
-  const utcDay = formatRankingUTCDay(nowMS);
-  const rollover = describeRankingRollover(period, nowMS);
-  const rolloverAtMS = rollover?.atMS;
-  const passedRolloverRef = React.useRef({ period, atMS: rolloverAtMS });
-  React.useEffect(() => {
-    const previous = passedRolloverRef.current;
-    passedRolloverRef.current = { period, atMS: rolloverAtMS };
-    if (previous.period === period && previous.atMS !== undefined && rolloverAtMS !== undefined && rolloverAtMS > previous.atMS) {
-      void queryClient.invalidateQueries({ queryKey: QUERY_KEYS.rankingLeaderboardPrefix });
+  const isSelfListed = React.useMemo(() => {
+    if (!myClientId) return false;
+    // When viewing a top-50 truncated payload, a seat with my_entry inside total_entries is listed on the board.
+    if (myEntry && leaderboard && myEntry.rank >= 1 && myEntry.rank <= leaderboard.total_entries) {
+      return true;
     }
-  }, [period, queryClient, rolloverAtMS]);
-
-  // Local Today/Yesterday totals and day-relative previews roll on every 00:00 UTC cut, even while
-  // the reader is viewing a longer leaderboard period such as week, month, year or all-time.
-  const passedUTCDayRef = React.useRef(utcDay);
-  React.useEffect(() => {
-    const previousDay = passedUTCDayRef.current;
-    passedUTCDayRef.current = utcDay;
-    if (previousDay && utcDay && utcDay > previousDay) {
-      // Cancel in-flight reads before invalidating so a pending initial pre-midnight fetch
-      // (`data === undefined`) is discarded rather than deduplicated onto the new UTC day.
-      void queryClient.cancelQueries({ queryKey: QUERY_KEYS.rankingStatus, exact: true });
-      void queryClient.cancelQueries({ queryKey: QUERY_KEYS.rankingPreviewPrefix });
-      void queryClient.invalidateQueries({ queryKey: QUERY_KEYS.rankingStatus, exact: true });
-      void queryClient.invalidateQueries({ queryKey: QUERY_KEYS.rankingPreviewPrefix });
+    if (myEntry && myEntry.rank >= 1 && myEntry.rank <= allEntries.length && allEntries[myEntry.rank - 1]?.client_id === myClientId) {
+      return true;
     }
-  }, [queryClient, utcDay]);
+    return allEntries.some((entry) => entry.client_id === myClientId);
+  }, [allEntries, leaderboard, myClientId, myEntry]);
+
+  // Cross-board indexing runs lazily only while a seat drawer is open (and preserves the last
+  // indexed map only while the drawer animates closed), avoiding 5-board Map work during normal browsing.
+  // Anchor to a response from the currently selected period (never retained previous-period standings)
+  // so opening a drawer on a new period never shows stale readings and surfaces settled errors immediately.
+  const seatAnchor = currentLeaderboardData
+    ?? (board === 'cost' ? costQuery.data : usageQuery.data)
+    ?? usageQuery.data
+    ?? costQuery.data
+    ?? cacheQuery.data
+    ?? successQuery.data
+    ?? ttftQuery.data;
+  const seatWindow = seatAnchor
+    ? describeRankingWindow(seatAnchor.period, seatAnchor.start, seatAnchor.end, seatAnchor.generated_at.slice(0, 4))
+    : null;
+  const seatPeriod = seatAnchor?.period ?? period;
+  const liveSeatPeriodLabel = seatWindow
+    ? `${t(PERIOD_LABEL_KEYS[seatPeriod])} (${t(seatWindow.key, seatWindow.params)})`
+    : t(PERIOD_LABEL_KEYS[seatPeriod]);
+
+  const [lastSeatState, setLastSeatState] = React.useState<{
+    readings: RankingReadings;
+    failed: ReadonlySet<RankingBoard>;
+    periodLabel: string;
+  }>({
+    readings: {},
+    failed: EMPTY_FAILED_BOARDS,
+    periodLabel: '',
+  });
+  const liveSeatState = React.useMemo(() => {
+    if (!isSeatOpen) return null;
+    const boardData = [usageQuery.data, costQuery.data, cacheQuery.data, successQuery.data, ttftQuery.data] as const;
+    const boardErrors = [usageQuery.isError, costQuery.isError, cacheQuery.isError, successQuery.isError, ttftQuery.isError] as const;
+    const nextReadings = seatAnchor ? indexRankingReadings(boardData, seatAnchor) : {};
+    const nextFailed = new Set<RankingBoard>();
+    for (let i = 0; i < RANKING_BOARDS.length; i += 1) {
+      const item = RANKING_BOARDS[i]!;
+      if (boardErrors[i] && !nextReadings[item]) nextFailed.add(item);
+    }
+    return {
+      readings: nextReadings,
+      failed: nextFailed.size > 0 ? nextFailed : EMPTY_FAILED_BOARDS,
+      periodLabel: liveSeatPeriodLabel,
+    };
+  }, [
+    isSeatOpen,
+    seatAnchor,
+    liveSeatPeriodLabel,
+    usageQuery.data,
+    costQuery.data,
+    cacheQuery.data,
+    successQuery.data,
+    ttftQuery.data,
+    usageQuery.isError,
+    costQuery.isError,
+    cacheQuery.isError,
+    successQuery.isError,
+    ttftQuery.isError,
+  ]);
+  React.useEffect(() => {
+    if (liveSeatState) setLastSeatState(liveSeatState);
+  }, [liveSeatState]);
+  const { readings, failed: failedBoards, periodLabel: seatPeriodLabel } = liveSeatState ?? lastSeatState;
+
+  const specialtyReads = React.useMemo<Record<RankingSpecialtyBoard, RankingSpecialtyRead>>(() => ({
+    cache: pickFresherSpecialtyRead(
+      { data: cacheQuery.data, dataUpdatedAt: cacheQuery.dataUpdatedAt, isError: cacheQuery.isError },
+      { data: cacheSummaryQuery.data, dataUpdatedAt: cacheSummaryQuery.dataUpdatedAt, isError: cacheSummaryQuery.isError },
+    ),
+    success: pickFresherSpecialtyRead(
+      { data: successQuery.data, dataUpdatedAt: successQuery.dataUpdatedAt, isError: successQuery.isError },
+      { data: successSummaryQuery.data, dataUpdatedAt: successSummaryQuery.dataUpdatedAt, isError: successSummaryQuery.isError },
+    ),
+    ttft: pickFresherSpecialtyRead(
+      { data: ttftQuery.data, dataUpdatedAt: ttftQuery.dataUpdatedAt, isError: ttftQuery.isError },
+      { data: ttftSummaryQuery.data, dataUpdatedAt: ttftSummaryQuery.dataUpdatedAt, isError: ttftSummaryQuery.isError },
+    ),
+  }), [
+    cacheQuery.data,
+    cacheQuery.dataUpdatedAt,
+    cacheQuery.isError,
+    cacheSummaryQuery.data,
+    cacheSummaryQuery.dataUpdatedAt,
+    cacheSummaryQuery.isError,
+    successQuery.data,
+    successQuery.dataUpdatedAt,
+    successQuery.isError,
+    successSummaryQuery.data,
+    successSummaryQuery.dataUpdatedAt,
+    successSummaryQuery.isError,
+    ttftQuery.data,
+    ttftQuery.dataUpdatedAt,
+    ttftQuery.isError,
+    ttftSummaryQuery.data,
+    ttftSummaryQuery.dataUpdatedAt,
+    ttftSummaryQuery.isError,
+  ]);
 
   const statusNotice = React.useMemo(() => {
     if (!status) return null;
@@ -402,17 +715,6 @@ export const RankingPage: React.FC = () => {
   const boardWindow = leaderboard
     ? describeRankingWindow(leaderboard.period, leaderboard.start, leaderboard.end, leaderboard.generated_at.slice(0, 4))
     : null;
-  const rolloverTip = rollover ? (() => {
-    const offset = formatTimeZoneOffset(zone, rollover.atMS);
-    return tipCard({
-      heading: t('ranking.rollover.tip_heading'),
-      rows: [
-        { label: 'UTC', value: dayjs(rollover.atMS).tz('UTC').format('MM-DD HH:mm') },
-        offset && offset !== 'UTC+0' ? { label: offset, value: dayjs(rollover.atMS).format('MM-DD HH:mm') } : null,
-      ].filter((row): row is { label: string; value: string } => row !== null),
-      notes: [t('ranking.rollover.tip_note')],
-    });
-  })() : {};
   const boardMeta = leaderboard ? (
     <MetaLine tone="quiet" className={styles['board-meta']}>
       <span>
@@ -422,22 +724,17 @@ export const RankingPage: React.FC = () => {
       </span>
       {/* A phone keeps the count beside the period; the window and the update time stay on wider screens. */}
       {!isPhone && boardWindow && <span>{t(boardWindow.key, boardWindow.params)}</span>}
-      {rollover && (
-        // Focusable, so the cut's exact instants reach the keyboard as they reach the pointer.
-        <span className={styles['board-rollover']} tabIndex={0} data-testid="ranking-rollover" {...rolloverTip}>
-          {t(rollover.phraseKey, { countdown: t(rollover.countdown.key, rollover.countdown.params) })}
-        </span>
-      )}
+      <RankingRolloverCountdown period={period} />
       {leaderboard.generated_at && !isPhone && (
         <span>{t('ranking.table.updated_at', { time: dayjs(leaderboard.generated_at).format('HH:mm') })}</span>
       )}
     </MetaLine>
   ) : null;
 
-  const leaderboardErrorDetail = leaderboardQuery.isError
-    ? apiErrorCode(leaderboardQuery.error) === 'ranking_unavailable'
+  const leaderboardErrorDetail = isLeaderboardError
+    ? apiErrorCode(leaderboardError) === 'ranking_unavailable'
       ? t('ranking.table.load_error_unavailable')
-      : describeError(leaderboardQuery.error)
+      : describeError(leaderboardError)
     : undefined;
 
   // On a phone the tabs keep the head's rule to themselves and the period joins the board's own line.
@@ -457,7 +754,13 @@ export const RankingPage: React.FC = () => {
       <Tabs className={styles['board-tabs-root']} value={board} onValueChange={(next) => setParam('board', String(next), DEFAULT_BOARD)}>
         <TabsList className={cn(styles['board-tabs'], 'scroll-fade-x')} aria-label={t('ranking.title')} data-testid="ranking-board-tabs">
           {RANKING_PRIMARY_BOARDS.map((item) => (
-            <TabsTrigger key={item} value={item} className={styles['board-tab']}>
+            <TabsTrigger
+              key={item}
+              value={item}
+              className={styles['board-tab']}
+              onMouseEnter={() => prefetchPrimaryBoard(item)}
+              onFocus={() => prefetchPrimaryBoard(item)}
+            >
               {t(BOARD_LABEL_KEYS[item])}
             </TabsTrigger>
           ))}
@@ -487,6 +790,16 @@ export const RankingPage: React.FC = () => {
       metric: '',
     };
   }, [hasSeat, myEntry, status]);
+  const openMySeat = React.useCallback(() => {
+    if (!mySeatEntry) return;
+    setOpenSeatState({
+      entry: mySeatEntry,
+      sourceBoard: myEntry && leaderboard ? leaderboard.board : board,
+      sourcePeriod: myEntry && leaderboard ? leaderboard.period : period,
+      sourceStart: myEntry && leaderboard ? leaderboard.start : null,
+      sourceEnd: myEntry && leaderboard ? (leaderboard.end ?? null) : null,
+    });
+  }, [board, leaderboard, myEntry, mySeatEntry, period]);
   const seatAction = status && mySeatEntry ? (
     <Button
       className={isPhone ? undefined : styles['seat-button']}
@@ -496,7 +809,7 @@ export const RankingPage: React.FC = () => {
           <RankingAvatar avatarUrl={status.avatar_url} avatarId={status.avatar_id} name={status.display_name ?? ''} size={20} />
         </span>
       )}
-      onClick={() => setOpenSeat(mySeatEntry)}
+      onClick={openMySeat}
       aria-label={t('ranking.action.seat_label', { name: status.display_name ?? '' })}
       aria-haspopup="dialog"
       data-testid="ranking-seat-btn"
@@ -527,6 +840,7 @@ export const RankingPage: React.FC = () => {
 
   return (
     <div className={cn('terminal-page', styles['ranking-page'])} data-testid="ranking-page">
+      <RankingRolloverWatcher period={period} />
       <PageHeader
         title={t('ranking.title')}
         subtitle={seatLine}
@@ -555,9 +869,16 @@ export const RankingPage: React.FC = () => {
             <RefreshButton
               onRefresh={() => {
                 // One refresh at a time: a later one could otherwise land first and lose to the earlier one's guard.
-                if (!refreshAllMutation.isPending) refreshAllMutation.mutate({ period, startedAt: Date.now() });
+                if (!refreshAllMutation.isPending) {
+                  refreshAllMutation.mutate({
+                    period,
+                    startedAt: Date.now(),
+                    fetchFull: isFullBoardNeeded,
+                    openSpecialty,
+                  });
+                }
               }}
-              isRefreshing={refreshAllMutation.isPending || leaderboardQuery.isFetching}
+              isRefreshing={refreshAllMutation.isPending || isLeaderboardFetching}
             />
             {settingsAction}
             {seatAction}
@@ -583,42 +904,53 @@ export const RankingPage: React.FC = () => {
       >
         {/* On a phone the period lives in the board's own bar; while the board failed to load it
             stands alone, so another period can still be chosen. */}
-        {isPhone && leaderboardQuery.isError && !leaderboard && (
+        {isPhone && isLeaderboardError && !leaderboard && (
           <div className={styles['board-bar']}>{periodControl}</div>
         )}
-        {leaderboardQuery.isError && !leaderboard ? (
+        {isLeaderboardError && !leaderboard ? (
           <LoadFailure
             title={t('ranking.table.load_error_title')}
             detail={leaderboardErrorDetail}
-            onRetry={() => void leaderboardQuery.refetch()}
+            onRetry={() => void refetchActiveLeaderboard()}
           />
         ) : !leaderboard ? (
           <LoadingRegion>
             <RankingBoardPlaceholder barEnd={isPhone ? periodControl : undefined} />
           </LoadingRegion>
         ) : (
-          <div ref={boardBodyRef} className={styles['board-body']} data-fetching={leaderboardQuery.isFetching ? 'true' : undefined}>
-            {leaderboardQuery.isError && (
+          <div
+            className={styles['board-body']}
+            data-has-aside={!isSearching ? 'true' : undefined}
+            data-fetching={isLeaderboardFetching ? 'true' : undefined}
+          >
+            {isLeaderboardError && (
               <LoadFailure
                 tone="warning"
                 title={t('ranking.table.load_error_title')}
                 detail={leaderboardErrorDetail}
-                onRetry={() => void leaderboardQuery.refetch()}
+                onRetry={() => void refetchActiveLeaderboard()}
               />
             )}
             {/* The specialty boards stand beside the standings on a wide board and between the
                 podium and the list on a narrow one, so they never push the list below its fold. */}
             <div className={styles['board-main']}>
               {!isSearching && (
-                <RankingPodium board={board} entries={allEntries} myClientId={myClientId} onOpenSeat={setOpenSeat} />
+                <RankingPodium board={board} entries={allEntries} myClientId={myClientId} onOpenSeat={openHeadlineSeat} />
               )}
               {!isSearching && myEntry && (
-                <RankingMyStanding board={board} entries={allEntries} entry={myEntry} onLocate={locateMyRow} />
+                <RankingMyStanding
+                  board={board}
+                  entries={allEntries}
+                  totalEntries={leaderboard.total_entries}
+                  entry={myEntry}
+                  neighbor={leaderboard.my_neighbor}
+                  onLocate={locateMyRow}
+                />
               )}
               <div className={styles['board-bar']}>
                 {boardMeta}
                 {isPhone && periodControl}
-                {(allEntries.length > SEARCH_THRESHOLD || isSearching) && (
+                {(leaderboard.total_entries > SEARCH_THRESHOLD || allEntries.length > SEARCH_THRESHOLD || searchText.trim() !== '') && (
                   <SearchInput
                     value={searchText}
                     onChange={setSearchText}
@@ -630,13 +962,22 @@ export const RankingPage: React.FC = () => {
               </div>
               <RankingBoardList
                 board={board}
-                onOpenSeat={setOpenSeat}
+                onOpenSeat={openHeadlineSeat}
                 entries={filteredEntries}
+                totalEntries={isSearching ? undefined : leaderboard.total_entries}
+                hasMorePages={!isSearching && Boolean(hasMorePrimaryPages)}
+                isLoadingMore={isSearching ? (!fullLeaderboardQuery.data && fullLeaderboardQuery.isFetching) : isFetchingMorePrimary}
+                isLoadMoreError={!isSearching && isPrimaryNextPageError}
+                isRefreshing={!isSearching && isPrimaryPagingPaused}
+                onLoadMore={isSearching ? undefined : handleLoadMorePrimary}
                 isSelfListed={isSelfListed}
+                isSearching={isSearching}
                 leaderMetric={allEntries[0]?.metric}
                 myClientId={myClientId}
                 myEntry={myEntry}
                 emptyText={isSearching ? t('ranking.table.filter_empty_title') : t('ranking.table.empty_title')}
+                resetKey={`${board}|${period}|${trimmedSearch}`}
+                listRef={boardListRef}
               />
             </div>
             {!isSearching && (
@@ -652,16 +993,23 @@ export const RankingPage: React.FC = () => {
       <RankingSeatDrawer
         entry={openSeat}
         board={board}
+        isEntryFromCurrentBoard={Boolean(
+          openSeatState
+          && seatAnchor
+          && openSeatState.sourceBoard === board
+          && openSeatState.sourcePeriod === seatAnchor.period
+          && openSeatState.sourceStart !== null
+          && openSeatState.sourceStart === seatAnchor.start
+          && openSeatState.sourceEnd === (seatAnchor.end ?? null),
+        )}
         readings={readings}
         failedBoards={failedBoards}
-        periodLabel={boardWindow
-          ? `${t(PERIOD_LABEL_KEYS[shownPeriod])} (${t(boardWindow.key, boardWindow.params)})`
-          : t(PERIOD_LABEL_KEYS[shownPeriod])}
+        periodLabel={seatPeriodLabel || liveSeatPeriodLabel}
         myClientId={myClientId}
         withdraw={status && !isReadOnly && canWithdrawRanking(status) ? withdraw : undefined}
         onOpenBoard={openBoardFromSeat}
-        onClose={() => setOpenSeat(null)}
-        onWithdrawn={(clientId) => setOpenSeat((current) => (current?.client_id === clientId ? null : current))}
+        onClose={handleCloseSeat}
+        onWithdrawn={handleWithdrawnSeat}
       />
 
       <RankingSpecialtyModal
@@ -669,11 +1017,9 @@ export const RankingPage: React.FC = () => {
         period={period}
         periodLabel={t(PERIOD_LABEL_KEYS[period])}
         myClientId={myClientId}
-        onOpenSeat={(entry) => {
-          setParam('specialty', null, null);
-          setOpenSeat(entry);
-        }}
-        onClose={() => setParam('specialty', null, null)}
+        isRefreshPending={refreshAllMutation.isPending}
+        onOpenSeat={handleOpenSpecialtySeat}
+        onClose={handleCloseSpecialty}
       />
 
       {status && !isReadOnly && (
