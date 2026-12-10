@@ -1,0 +1,83 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Scope: what the fork pins itself that a bot can finish. Workflow actions, the Node line (.node-version, the Dockerfile, release.yml) and the runtime Alpine image. npm and Go modules are updated by hand in one combined PR, because every upstream sync rewrites package.json, go.mod and the lockfile. Go, pnpm and Playwright pins live in scripts/verify/tools-versions.json with checksums Renovate cannot compute, so they also move by hand.",
+  "extends": [
+    "config:recommended",
+    "helpers:pinGitHubActionDigestsToSemver",
+    ":semanticCommits",
+    ":semanticCommitTypeAll(chore)"
+  ],
+  "enabledManagers": [
+    "github-actions",
+    "dockerfile",
+    "nodenv"
+  ],
+  "timezone": "America/New_York",
+  "schedule": [
+    "before 7am on monday"
+  ],
+  "minimumReleaseAge": "3 days",
+  "vulnerabilityAlerts": {
+    "enabled": false
+  },
+  "labels": [
+    "chore"
+  ],
+  "prHourlyLimit": 3,
+  "prConcurrentLimit": 5,
+  "packageRules": [
+    {
+      "description": "Workflow actions: one PR, each pinned to a full commit SHA with its version in a comment (pnpm verify:workflow:lint refuses anything else).",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchDatasources": [
+        "github-tags"
+      ],
+      "groupName": "GitHub Actions"
+    },
+    {
+      "description": "Node is one version in .node-version, the Dockerfile, release.yml, package.json engines and scripts/verify/tools-versions.json (with checksums). The PR moves the first three, and verify:toolchain in CI's static-repo job fails until the other two agree (scripts/verify/toolchain-pins.mjs). The datasource behind .node-version answers with a v prefix (v22.24.0), hence v? in the pattern.",
+      "matchDepNames": [
+        "node"
+      ],
+      "groupName": "Node.js",
+      "allowedVersions": "/^v?22\\./",
+      "prBodyNotes": [
+        "Finish by hand before merging: set `engines.node` in `package.json` and the `node` entry of `scripts/verify/tools-versions.json` (version, URLs, and each sha256 from that release's `SHASUMS256.txt` on nodejs.org) to the same version. `verify:toolchain` fails until every pin agrees. Wait until `.node-version`, the Dockerfile and `release.yml` all carry the new version before editing, because Renovate stops updating a branch someone else has pushed to."
+      ]
+    },
+    {
+      "description": "Docker Hub drops release dates for heavily tagged images (renovatebot/renovate#46925), which with minimumReleaseAge would hold the Dockerfile bumps forever. The image tags are not age-checked; .node-version and release.yml still are, so a Node PR can open with the Dockerfile alone and gain the other two files days later; verify:toolchain stays red meanwhile.",
+      "matchDatasources": [
+        "docker"
+      ],
+      "minimumReleaseAgeBehaviour": "timestamp-optional"
+    },
+    {
+      "description": "Go moves by hand: tools-versions.json holds its checksums and demo_export_test.go pins go_version to it.",
+      "matchDepNames": [
+        "go",
+        "golang"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "Out of scope in the Dockerfile: the syntax directive.",
+      "matchManagers": [
+        "dockerfile"
+      ],
+      "matchDepNames": [
+        "docker/dockerfile"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "Runner labels move by hand after a trial run (all jobs use ubuntu-24.04).",
+      "matchDatasources": [
+        "github-runners"
+      ],
+      "enabled": false
+    }
+  ]
+}
