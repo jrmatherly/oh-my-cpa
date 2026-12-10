@@ -1077,3 +1077,20 @@ describe('RankingPage workflows', () => {
     }
   });
 });
+
+// Fork: OMCPA_RANKING_ENABLED unset means the server never builds the ranking service.
+describe('RankingPage with ranking turned off', () => {
+  it('says ranking is off instead of offering boards or a retry', async () => {
+    let statusReads = 0;
+    api.on('GET', '/management/ranking/status', () => {
+      statusReads += 1;
+      return json({ error: 'ranking is turned off', code: 'ranking_disabled' }, 503);
+    });
+    api.on('GET', '/management/ranking/leaderboard', () => json({ error: 'ranking is turned off', code: 'ranking_disabled' }, 503));
+
+    mount('/ranking');
+    await screen.findByTestId('ranking-disabled-notice');
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    expect(statusReads).toBe(1);
+  });
+});
