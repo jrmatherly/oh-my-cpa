@@ -663,7 +663,7 @@ var demoExportMeasuredKeys = map[string]bool{
 // (which the Dockerfile's builder image also pins) and the release image's default
 // platform. `TestDemoExportHostKeysFollowThePinnedToolchain` keeps the version in step.
 var demoExportHostKeys = map[string]string{
-	"go_version": "go1.27.3",
+	"go_version": "go1.27.5",
 	"os_arch":    "linux/amd64",
 }
 

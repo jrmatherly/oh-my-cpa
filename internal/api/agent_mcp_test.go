@@ -53,6 +53,18 @@ func TestRemoteMCPServesTheRegistryToAManagementKeyHolder(t *testing.T) {
 	if status, _ := post(&http.Client{}, "Bearer incorrect"); status != 401 {
 		t.Fatalf("wrong key accepted: %d", status)
 	}
+	// The endpoint is stateless, so there is no session for a DELETE to end.
+	closeRequest, _ := http.NewRequestWithContext(ctx, "DELETE", endpoint, nil)
+	closeRequest.Header.Set("Authorization", "Bearer management-secret-value")
+	closeRequest.Header.Set("Mcp-Session-Id", "any")
+	closeResponse, err := http.DefaultClient.Do(closeRequest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	closeResponse.Body.Close()
+	if closeResponse.StatusCode != http.StatusMethodNotAllowed || closeResponse.Header.Get("Allow") != "POST" {
+		t.Fatalf("session close: %d Allow=%q", closeResponse.StatusCode, closeResponse.Header.Get("Allow"))
+	}
 
 	client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil)
 	session, err := client.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: endpoint, HTTPClient: &http.Client{Transport: bearerTransport{key: "management-secret-value"}}, DisableStandaloneSSE: true}, nil)
