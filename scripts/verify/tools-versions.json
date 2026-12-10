@@ -1,64 +1,64 @@
 {
   "go": {
-    "version": "1.27.3",
+    "version": "1.27.5",
     "archives": {
       "darwin-amd64": {
-        "url": "https://go.dev/dl/go1.27.3.darwin-amd64.tar.gz",
-        "sha256": "b6f8e931e4ab497fcde6da8ae4499a58f9d258e55c8a80824a516eae5950a750"
+        "url": "https://go.dev/dl/go1.27.5.darwin-amd64.tar.gz",
+        "sha256": "830cfc7aa9cac957f03908131bee2a0e0e5d5b22f1596e2b5dcdd8740e1ee597"
       },
       "darwin-arm64": {
-        "url": "https://go.dev/dl/go1.27.3.darwin-arm64.tar.gz",
-        "sha256": "dd3908cf20959d798c1e06ebe5b72213f0505ce01373b40ce3110975a6cd99c2"
+        "url": "https://go.dev/dl/go1.27.5.darwin-arm64.tar.gz",
+        "sha256": "fc3e42ad253316ca380b8c79650e5949a2070035240bcba14020400eef19d2b0"
       },
       "linux-amd64": {
-        "url": "https://go.dev/dl/go1.27.3.linux-amd64.tar.gz",
-        "sha256": "65efbc80fdc1fa2cd2631cad5b481777a68e8725f34e89f50fc6ac714e379b40"
+        "url": "https://go.dev/dl/go1.27.5.linux-amd64.tar.gz",
+        "sha256": "174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91"
       },
       "linux-arm64": {
-        "url": "https://go.dev/dl/go1.27.3.linux-arm64.tar.gz",
-        "sha256": "a06e99309dbcbdca1a8ccd2282c3ee146e55930886e26b4f1193269587165f49"
+        "url": "https://go.dev/dl/go1.27.5.linux-arm64.tar.gz",
+        "sha256": "6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb"
       },
       "windows-amd64": {
-        "url": "https://go.dev/dl/go1.27.3.windows-amd64.zip",
-        "sha256": "f26081f438319757f8a1b46d7d0b2c5ec7583d4038e485e0aa725cfde7885fff"
+        "url": "https://go.dev/dl/go1.27.5.windows-amd64.zip",
+        "sha256": "d32fac0b088b92c35df5c230fd5e8a71f3b68c5196c5c53dd349cbcb989e1847"
       }
     }
   },
   "node": {
-    "version": "22.23.4",
+    "version": "22.24.0",
     "archives": {
       "darwin-amd64": {
-        "url": "https://nodejs.org/dist/v22.23.4/node-v22.23.4-darwin-x64.tar.xz",
-        "sha256": "f42abca7aaac61efc57d49fb42ea84fc53bbeba9a749cb03a291ce6e4e7a69c1"
+        "url": "https://nodejs.org/dist/v22.24.0/node-v22.24.0-darwin-x64.tar.xz",
+        "sha256": "69056ebc84cffca68420333923a49f5add99040b42d3245d72d55f21b0f09322"
       },
       "darwin-arm64": {
-        "url": "https://nodejs.org/dist/v22.23.4/node-v22.23.4-darwin-arm64.tar.xz",
-        "sha256": "037650d0839f457747396f052073fb48333d31bf5abd3c98b74da20d89ebb1ad"
+        "url": "https://nodejs.org/dist/v22.24.0/node-v22.24.0-darwin-arm64.tar.xz",
+        "sha256": "f9ae3f7a1f6b2824904a30a5c9bb0b9cd9ef0d8fbc1f1c9545adaa5bc8f071b8"
       },
       "linux-amd64": {
-        "url": "https://nodejs.org/dist/v22.23.4/node-v22.23.4-linux-x64.tar.xz",
-        "sha256": "1805bcd35e6815559bd2eb97db438d3fdb0eb3a5e6a977b7c1badca76337e9ce"
+        "url": "https://nodejs.org/dist/v22.24.0/node-v22.24.0-linux-x64.tar.xz",
+        "sha256": "d97f6cf3dcda8aac8401ffc168b0e6b6debb387a10816752e40e4bc88de33fa2"
       },
       "linux-arm64": {
-        "url": "https://nodejs.org/dist/v22.23.4/node-v22.23.4-linux-arm64.tar.xz",
-        "sha256": "6287aa46b6c375d816e63ae66d024fbbfd70404825aabdfdf898a970871d2f4b"
+        "url": "https://nodejs.org/dist/v22.24.0/node-v22.24.0-linux-arm64.tar.xz",
+        "sha256": "2c80687029b236cb3db838be270e061391b6cee0bf32ac9aa303a3f15c405152"
       },
       "windows-amd64": {
-        "url": "https://nodejs.org/dist/v22.23.4/node-v22.23.4-win-x64.zip",
-        "sha256": "cbc74b5e0982c9dbb41525fd8fb5dcd32fbee237863f7829072f4639a1ce5f20"
+        "url": "https://nodejs.org/dist/v22.24.0/node-v22.24.0-win-x64.zip",
+        "sha256": "4263b6f719b291ceec663d4416100e745429f3981e76eb97d362409e635e3366"
       }
     }
   },
   "pnpm": {
-    "version": "11.19.0",
-    "url": "https://registry.npmjs.org/pnpm/-/pnpm-11.19.0.tgz",
-    "sha256": "b9e49603540d04107b98e93917a30e6114970d403c23e40309a44ea9c2bca7fd"
+    "version": "11.29.0",
+    "url": "https://registry.npmjs.org/pnpm/-/pnpm-11.29.0.tgz",
+    "sha256": "2910b640d6504f682a11b4b3bca9668ff812d41dd7a23cd1596944c44214db71"
   },
   "playwrightCore": {
-    "version": "1.62.1",
-    "url": "https://registry.npmjs.org/playwright-core/-/playwright-core-1.62.1.tgz",
-    "chromiumRevision": "1234",
-    "chromiumVersion": "151.0.7922.34"
+    "version": "1.65.2",
+    "url": "https://registry.npmjs.org/playwright-core/-/playwright-core-1.65.2.tgz",
+    "chromiumRevision": "1255",
+    "chromiumVersion": "159.0.8154.6"
   },
   "gitleaks": {
     "version": "8.24.3",

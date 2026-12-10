@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-FROM --platform=$BUILDPLATFORM node:22.23.4-alpine AS web
+FROM --platform=$BUILDPLATFORM node:22.24.0-alpine AS web
 WORKDIR /src
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/web/package.json ./apps/web/package.json
@@ -11,7 +11,7 @@ COPY apps/web/ ./apps/web/
 COPY scripts/ ./scripts/
 RUN pnpm --dir apps/web run build
 
-FROM --platform=$BUILDPLATFORM golang:1.27.3-alpine AS server
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine AS server
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
@@ -31,13 +31,13 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
 
 # Certificates, timezone data and account files are architecture-independent. Preparing
 # them natively keeps cross-platform builds from needing privileged QEMU registration.
-FROM --platform=$BUILDPLATFORM alpine:3.21 AS runtime-data
+FROM --platform=$BUILDPLATFORM alpine:3.25 AS runtime-data
 RUN apk add --no-cache ca-certificates tzdata \
     && addgroup -g 10001 -S omc \
     && adduser -u 10001 -S omc -G omc \
     && mkdir -p /data && chown omc:omc /data && chmod 700 /data
 
-FROM alpine:3.21
+FROM alpine:3.25
 ARG VERSION=v0.1.0-dev
 ARG REVISION=unknown
 LABEL org.opencontainers.image.title="Oh My CPA" \

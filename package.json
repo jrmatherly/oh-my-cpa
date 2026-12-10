@@ -4,7 +4,7 @@
   "private": true,
   "version": "1.4.0",
   "type": "module",
-  "packageManager": "pnpm@11.19.0",
+  "packageManager": "pnpm@11.29.0",
   "scripts": {
     "build": "pnpm --dir apps/web build && node scripts/build/sync-web-dist.mjs",
     "build:api-reference": "node scripts/build/build-site.mjs --api-reference-only",
@@ -68,18 +68,18 @@
     "verify:workflow:lint": "node scripts/verify/lint-workflows.mjs"
   },
   "devDependencies": {
-    "@playwright/test": "1.62.1",
-    "@scalar/api-reference": "1.78.1",
-    "@types/node": "22.20.1",
-    "playwright-core": "1.62.1",
+    "@playwright/test": "1.65.2",
+    "@scalar/api-reference": "1.87.1",
+    "@types/node": "22.20.7",
+    "playwright-core": "1.65.2",
     "tsx": "4.23.15",
     "typescript": "5.9.3",
-    "vitest": "5.0.3",
-    "wrangler": "4.144.0",
-    "yaml": "2.9.0"
+    "vitest": "5.1.2",
+    "wrangler": "4.172.1",
+    "yaml": "2.9.1"
   },
   "engines": {
-    "node": "22.23.4",
-    "pnpm": "11.19.0"
+    "node": "22.24.0",
+    "pnpm": "11.29.0"
   }
 }

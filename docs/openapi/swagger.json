@@ -387,7 +387,7 @@
             "BearerAuth": []
           }
         ],
-        "description": "Terminate a Streamable HTTP MCP session when an Mcp-Session-Id header is provided (no-op 204 in stateless mode).",
+        "description": "The endpoint is stateless and keeps no session, so an authenticated DELETE is answered with 405 Method Not Allowed (Allow: POST), which MCP clients read as a server that does not end sessions.",
         "produces": [
           "application/json"
         ],
@@ -398,29 +398,22 @@
         "parameters": [
           {
             "type": "string",
-            "description": "MCP session identifier",
+            "description": "MCP session identifier; ignored",
             "name": "Mcp-Session-Id",
-            "in": "header",
-            "required": true
+            "in": "header"
           }
         ],
         "responses": {
-          "204": {
-            "description": "Session closed",
-            "schema": {
-              "type": "string"
-            }
-          },
-          "400": {
-            "description": "Missing Mcp-Session-Id header",
-            "schema": {
-              "type": "string"
-            }
-          },
           "401": {
             "description": "Unauthorized",
             "schema": {
               "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "405": {
+            "description": "No session to close",
+            "schema": {
+              "type": "string"
             }
           },
           "429": {
