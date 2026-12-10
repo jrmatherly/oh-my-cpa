@@ -4,6 +4,7 @@
   "extends": [
     "config:recommended",
     "helpers:pinGitHubActionDigestsToSemver",
+    ":semanticCommits",
     ":semanticCommitTypeAll(chore)"
   ],
   "enabledManagers": [
@@ -16,7 +17,6 @@
     "before 7am on monday"
   ],
   "minimumReleaseAge": "3 days",
-  "internalChecksFilter": "strict",
   "vulnerabilityAlerts": {
     "enabled": false
   },
@@ -37,15 +37,18 @@
       "groupName": "GitHub Actions"
     },
     {
-      "description": "Node is one version in .node-version, the Dockerfile, release.yml, package.json engines and scripts/verify/tools-versions.json (with checksums). The PR moves the first three; finish engines and tools-versions.json by hand in the same PR, or verify:toolchain stays red.",
+      "description": "Node is one version in .node-version, the Dockerfile, release.yml, package.json engines and scripts/verify/tools-versions.json (with checksums). The PR moves the first three. CI installs Node from package.json engines, so it stays green while the PR is half done, and the gap surfaces later as a failed verify:toolchain:strict in release.yml. The datasource behind .node-version answers with a v prefix (v22.24.0), hence v? in the pattern.",
       "matchDepNames": [
         "node"
       ],
       "groupName": "Node.js",
-      "allowedVersions": "/^22\\./"
+      "allowedVersions": "/^v?22\\./",
+      "prBodyNotes": [
+        "Finish by hand before merging: set `engines.node` in `package.json` and the `node` entry of `scripts/verify/tools-versions.json` (version, URLs, and each sha256 from that release's `SHASUMS256.txt` on nodejs.org) to the same version. CI stays green without them; the release workflow does not. Wait until `.node-version`, the Dockerfile and `release.yml` all carry the new version before editing, because Renovate stops updating a branch someone else has pushed to."
+      ]
     },
     {
-      "description": "Docker Hub drops release dates for heavily tagged images (renovatebot/renovate#46925), which with minimumReleaseAge would hold the Dockerfile bumps forever. The image tags are not age-checked; .node-version and release.yml still are, and the Node PR cannot pass CI until every place agrees.",
+      "description": "Docker Hub drops release dates for heavily tagged images (renovatebot/renovate#46925), which with minimumReleaseAge would hold the Dockerfile bumps forever. The image tags are not age-checked; .node-version and release.yml still are, so a Node PR can open with the Dockerfile alone and gain the other two files days later.",
       "matchDatasources": [
         "docker"
       ],
