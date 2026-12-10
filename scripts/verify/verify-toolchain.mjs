@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { findPinDisagreements } from './toolchain-pins.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const versions = JSON.parse(fs.readFileSync(path.join(root, 'scripts', 'verify', 'tools-versions.json'), 'utf8'));
@@ -49,6 +50,12 @@ const browsers = JSON.parse(fs.readFileSync(path.join(root, 'node_modules', 'pla
 const chromium = browsers.browsers.find((browser) => browser.name === 'chromium');
 check('Playwright Chromium revision', chromium?.revision ?? 'missing', versions.playwrightCore.chromiumRevision);
 check('Playwright Chromium version', chromium?.browserVersion ?? 'missing', versions.playwrightCore.chromiumVersion);
+
+// Unlike a local runtime that differs, files that disagree are a defect in the repository.
+for (const problem of findPinDisagreements(root, versions)) {
+  failures.push(problem);
+  console.error(`FAIL  ${problem}`);
+}
 
 if (warnings.length > 0) {
   console.warn('Local toolchain differs from the reproducible CI matrix; this run is compatibility-only.');

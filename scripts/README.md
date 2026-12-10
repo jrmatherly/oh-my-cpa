@@ -18,7 +18,7 @@ Every script under `scripts/` lives in a purpose-scoped subdirectory. No loose s
 | CI scope router | `node scripts/verify/ci-scope.mjs` | Maps changed files to `go`, `frontend`, `browser`, `docker`, `docs` and `full` lanes | CI `changes` job on every PR, `main` push, merge group, schedule and manual dispatch |
 | Fast local check | `pnpm test:fast` (`scripts/verify/run-gates.mjs fast`) | Concurrent `gofmt`, `web` + tooling TypeScript type-check, Vitest `logic` suite and `go test -short ./...` | Local routine development |
 | Workflow lint | `pnpm verify:workflow:lint` (`scripts/verify/lint-workflows.mjs`) | Runs `actionlint` plus SHA-pin and `persist-credentials: false` checks on `.github/workflows/` and `.github/actions/` | CI `static-repo`, Release `static-frontend`, local `pnpm verify:workflow:lint` |
-| Toolchain pin | `pnpm verify:toolchain[:strict]` (`scripts/verify/verify-toolchain.mjs`) | Verifies Node.js, Go, pnpm and Playwright Chromium versions against `scripts/verify/tools-versions.json` | CI `static-repo`, Release `static-frontend` & `browser`, local `pnpm verify` |
+| Toolchain pin | `pnpm verify:toolchain[:strict]` (`scripts/verify/verify-toolchain.mjs`) | Verifies Node.js, Go, pnpm and Playwright Chromium versions against `scripts/verify/tools-versions.json`, and fails when any other file pins a different Node, Go or pnpm version | CI `static-repo`, Release `static-frontend` & `browser`, local `pnpm verify` |
 | Documentation links | `pnpm check-docs` (`scripts/verify/check-docs.mjs`) | Offline `lychee` link and anchor check across `*.md`, `docs/**/*.md`, `scripts/README.md` and `apps/web/src/shared/i18n/*.md` | CI `static-repo`, Maintenance `native-runtime`, Release `static-frontend`, local `pnpm verify` & `pnpm verify:docs` |
 | Secret scan | `pnpm verify:secrets[:worktree\|staged\|history]` (`scripts/verify/secret-scan.mjs`) | Runs pinned `gitleaks` against the worktree, staged diff or git history | CI `static-repo`, Release `static-frontend`, local `pnpm verify` |
 | Go formatting | `pnpm check:gofmt` (`scripts/verify/run-gates.mjs gofmt`) | Ensures every tracked or untracked Go file matches `gofmt` | Local `pnpm test:fast` & `pnpm verify:static:go` |
@@ -73,6 +73,7 @@ Every script under `scripts/` lives in a purpose-scoped subdirectory. No loose s
 - `secret-scan.mjs`: Runs pinned `gitleaks` against `--worktree`, `--staged` or `--history`.
 - `tools-versions.json`: Single version and SHA-256 manifest for Go, Node.js, pnpm, Playwright Chromium, `gitleaks` and `lychee`.
 - `verify-toolchain.mjs`: Checks local/CI runtime and Playwright versions against `tools-versions.json`.
+- `toolchain-pins.mjs`: Lists the Node, Go and pnpm pins in `.node-version`, `package.json`, the `Dockerfile` and `release.yml` that disagree with `tools-versions.json`.
 
 ### `scripts/build/`
 
