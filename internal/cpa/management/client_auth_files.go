@@ -3,11 +3,15 @@ package management
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"maps"
 	"mime/multipart"
 	"net/http"
 	"net/url"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -41,6 +45,27 @@ func (c *Client) ResetQuota(ctx context.Context, authIndex string) error {
 // HTTP caller. For a credential that lives in the configuration file CPA saves
 // that file in the v8 layout, so the stored one is kept first.
 func (c *Client) PatchAuthFileStatus(ctx context.Context, name, authIndex string, disabled bool) (map[string]any, error) {
+	return c.PatchAuthFileStatusWithAdmission(ctx, name, authIndex, disabled, nil)
+}
+
+// writeMayHaveMutatedCPA reports whether a failed write after dispatch could
+// still have been applied by CPA (for example a connection drop before headers,
+// a timeout, a 5xx failure, or an undecodable 2xx body). Explicit 4xx refusals
+// mean CPA rejected the request before mutating state.
+func writeMayHaveMutatedCPA(err error) bool {
+	if err == nil {
+		return true
+	}
+	var httpErr *HTTPError
+	if errors.As(err, &httpErr) && httpErr.StatusCode >= 400 && httpErr.StatusCode < 500 {
+		return false
+	}
+	return true
+}
+
+// PatchAuthFileStatusWithAdmission runs an optional final check after the
+// backup, just before dispatch. A refused check does not send the PATCH.
+func (c *Client) PatchAuthFileStatusWithAdmission(ctx context.Context, name, authIndex string, disabled bool, admit func() error) (map[string]any, error) {
 	if _, err := c.keepStoredConfig(WithBackupReason(ctx, BackupReasonCredentialStatus)); err != nil {
 		return nil, err
 	}
@@ -49,10 +74,33 @@ func (c *Client) PatchAuthFileStatus(ctx context.Context, name, authIndex string
 		"auth_index": strings.TrimSpace(authIndex),
 		"disabled":   disabled,
 	}
-	var response map[string]any
-	if err := c.doJSONBody(ctx, http.MethodPatch, "/credentials/status", payload, &response); err != nil {
+	data, err := json.Marshal(payload)
+	if err != nil {
 		return nil, err
 	}
+	request, err := c.newRequest(ctx, http.MethodPatch, "/credentials/status", bytes.NewReader(data), "application/json")
+	if err != nil {
+		return nil, err
+	}
+	refusedByAdmit := false
+	wrappedAdmit := admit
+	if admit != nil {
+		wrappedAdmit = func() error {
+			if err := admit(); err != nil {
+				refusedByAdmit = true
+				return err
+			}
+			return nil
+		}
+	}
+	var response map[string]any
+	if _, err := c.doWithAdmission(request, &response, wrappedAdmit); err != nil {
+		if !refusedByAdmit && writeMayHaveMutatedCPA(err) {
+			c.invalidateCredentialCache(name)
+		}
+		return nil, err
+	}
+	c.invalidateCredentialCache(name)
 	return response, nil
 }
 
@@ -60,14 +108,20 @@ func (c *Client) PatchAuthFileStatus(ctx context.Context, name, authIndex string
 // fields to CPA's fixed fields endpoint.
 func (c *Client) PatchAuthFileFields(ctx context.Context, name string, fields map[string]any) (map[string]any, error) {
 	payload := make(map[string]any, len(fields)+1)
-	payload["name"] = strings.TrimSpace(name)
 	for key, value := range fields {
 		payload[key] = value
 	}
+	// Keep the explicit name argument authoritative for both the wire payload
+	// and cache invalidation even if a caller passes a "name" key in fields.
+	payload["name"] = strings.TrimSpace(name)
 	var response map[string]any
 	if err := c.doJSONBody(ctx, http.MethodPatch, "/credentials/fields", payload, &response); err != nil {
+		if writeMayHaveMutatedCPA(err) {
+			c.invalidateCredentialCache(name)
+		}
 		return nil, err
 	}
+	c.invalidateCredentialCache(name)
 	return response, nil
 }
 
@@ -79,7 +133,14 @@ func (c *Client) RefreshAuthFile(ctx context.Context, name, authIndex string) er
 		"name":       strings.TrimSpace(name),
 		"auth_index": strings.TrimSpace(authIndex),
 	}
-	return c.doJSONBody(ctx, http.MethodPost, "/credentials/refresh", payload, nil)
+	if err := c.doJSONBody(ctx, http.MethodPost, "/credentials/refresh", payload, nil); err != nil {
+		if writeMayHaveMutatedCPA(err) {
+			c.invalidateCredentialCache(name)
+		}
+		return err
+	}
+	c.invalidateCredentialCache(name)
+	return nil
 }
 
 // UploadAuthFile uses CPA's documented raw-JSON upload form. The filename is
@@ -90,8 +151,12 @@ func (c *Client) UploadAuthFile(ctx context.Context, name string, data []byte) (
 	query.Set("name", strings.TrimSpace(name))
 	var response map[string]any
 	if err := c.doBody(ctx, http.MethodPost, "/credentials?"+query.Encode(), data, "application/json", &response); err != nil {
+		if writeMayHaveMutatedCPA(err) {
+			c.invalidateCredentialCache(name)
+		}
 		return nil, err
 	}
+	c.invalidateCredentialCache(name)
 	return response, nil
 }
 
@@ -100,8 +165,12 @@ func (c *Client) DeleteAuthFiles(ctx context.Context, names []string) (map[strin
 	payload := map[string]any{"names": names}
 	var response map[string]any
 	if err := c.doJSONBody(ctx, http.MethodDelete, "/credentials", payload, &response); err != nil {
+		if writeMayHaveMutatedCPA(err) {
+			c.invalidateCredentialCache(names...)
+		}
 		return nil, err
 	}
+	c.invalidateCredentialCache(names...)
 	return response, nil
 }
 
@@ -180,20 +249,26 @@ type AuthFile struct {
 	// OAuthProvider is the login entry that issued the credential, for a plugin
 	// that declares several (Harbor and Harbor CN share the type "harbor"). Gateways
 	// that do not report it leave it empty.
-	OAuthProvider    string `json:"oauth_provider,omitempty"`
-	Label            string `json:"label"`
-	Status           string `json:"status"`
-	StatusMessage    string `json:"status_message"`
-	TOSAppealURL     string `json:"tos_appeal_url,omitempty"`
-	TOSAppealURLText string `json:"tos_appeal_url_text,omitempty"`
-	Disabled         bool   `json:"disabled"`
-	Unavailable      bool   `json:"unavailable"`
-	RuntimeOnly      bool   `json:"runtime_only"`
-	Source           string `json:"source"`
-	Email            string `json:"email"`
-	ProjectID        string `json:"project_id"`
-	AccountType      string `json:"account_type"`
-	Account          string `json:"account"`
+	OAuthProvider string `json:"oauth_provider,omitempty"`
+	// Optional Claude OAuth snapshot fields on CPA v8.1.12+ credential lists.
+	OrganizationType         string `json:"organization_type,omitempty"`
+	RateLimitTier            string `json:"rate_limit_tier,omitempty"`
+	Label                    string `json:"label"`
+	Status                   string `json:"status"`
+	StatusMessage            string `json:"status_message"`
+	TOSAppealURL             string `json:"tos_appeal_url,omitempty"`
+	TOSAppealURLText         string `json:"tos_appeal_url_text,omitempty"`
+	Disabled                 bool   `json:"disabled"`
+	Unavailable              bool   `json:"unavailable"`
+	unavailableOmitted       bool
+	NextRetryAfter           string `json:"next_retry_after,omitempty"`
+	hasInvalidNextRetryAfter bool
+	RuntimeOnly              bool   `json:"runtime_only"`
+	Source                   string `json:"source"`
+	Email                    string `json:"email"`
+	ProjectID                string `json:"project_id"`
+	AccountType              string `json:"account_type"`
+	Account                  string `json:"account"`
 	// IDToken carries CPA-projected identity claims (e.g. Codex
 	// chatgpt_account_id). It is non-secret metadata used to scope
 	// upstream quota queries, never a credential.
@@ -222,7 +297,187 @@ type AuthFile struct {
 	Note        string          `json:"note"`
 	CreatedAt   json.RawMessage `json:"created_at"`
 	UpdatedAt   json.RawMessage `json:"updated_at"`
+	ModTime     json.RawMessage `json:"modtime,omitempty"`
 	LastRefresh json.RawMessage `json:"last_refresh"`
+}
+
+// Clone returns an isolated deep copy of f without JSON round-tripping,
+// preserving both exported fields and unexported decode flags.
+func (f AuthFile) Clone() AuthFile {
+	out := f
+	if f.RequiresSignIn != nil {
+		v := *f.RequiresSignIn
+		out.RequiresSignIn = &v
+	}
+	if f.Adopted != nil {
+		v := *f.Adopted
+		out.Adopted = &v
+	}
+	if f.InferenceVerified != nil {
+		v := *f.InferenceVerified
+		out.InferenceVerified = &v
+	}
+	if f.RenewalVerified != nil {
+		v := *f.RenewalVerified
+		out.RenewalVerified = &v
+	}
+	if f.RefreshError != nil {
+		v := *f.RefreshError
+		out.RefreshError = &v
+	}
+	if f.Weight != nil {
+		v := *f.Weight
+		out.Weight = &v
+	}
+	out.IDToken = slices.Clone(f.IDToken)
+	out.QuotaProbe = slices.Clone(f.QuotaProbe)
+	out.CreatedAt = slices.Clone(f.CreatedAt)
+	out.UpdatedAt = slices.Clone(f.UpdatedAt)
+	out.ModTime = slices.Clone(f.ModTime)
+	out.LastRefresh = slices.Clone(f.LastRefresh)
+	out.RecentRequests = slices.Clone(f.RecentRequests)
+	out.Models = slices.Clone(f.Models)
+	if f.Quota != nil {
+		out.Quota = cloneAnyMap(f.Quota)
+	}
+	if f.ModelQuotas != nil {
+		out.ModelQuotas = make(map[string]map[string]any, len(f.ModelQuotas))
+		for k, v := range f.ModelQuotas {
+			out.ModelQuotas[k] = cloneAnyMap(v)
+		}
+	}
+	return out
+}
+
+// CloneAuthFiles returns an isolated deep copy of files.
+func CloneAuthFiles(files []AuthFile) []AuthFile {
+	if files == nil {
+		return nil
+	}
+	out := make([]AuthFile, len(files))
+	for i := range files {
+		out[i] = files[i].Clone()
+	}
+	return out
+}
+
+func cloneAnyMap(src map[string]any) map[string]any {
+	if src == nil {
+		return nil
+	}
+	dst := make(map[string]any, len(src))
+	for k, v := range src {
+		dst[k] = cloneAnyValue(v)
+	}
+	return dst
+}
+
+func cloneAnyValue(v any) any {
+	switch typed := v.(type) {
+	case map[string]any:
+		return cloneAnyMap(typed)
+	case []any:
+		out := make([]any, len(typed))
+		for i, item := range typed {
+			out[i] = cloneAnyValue(item)
+		}
+		return out
+	case map[string]string:
+		return maps.Clone(typed)
+	case []string:
+		return slices.Clone(typed)
+	case json.RawMessage:
+		return slices.Clone(typed)
+	default:
+		return v
+	}
+}
+
+// UnmarshalJSON distinguishes an explicit JSON `"unavailable": false` from an
+// omitted or null field so sparse payloads cannot falsely claim availability,
+// and decodes `next_retry_after` tolerantly so non-string representations never
+// fail the entire credential list.
+func (f *AuthFile) UnmarshalJSON(data []byte) error {
+	type authFileAlias AuthFile
+	var decoded struct {
+		authFileAlias
+		RawOrganizationType json.RawMessage `json:"organization_type"`
+		RawRateLimitTier    json.RawMessage `json:"rate_limit_tier"`
+		RawUnavailable      *bool           `json:"unavailable"`
+		RawNextRetryAfter   json.RawMessage `json:"next_retry_after"`
+	}
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	result := AuthFile(decoded.authFileAlias)
+	// An invalid optional plan hint must not invalidate the credential list.
+	if len(decoded.RawOrganizationType) > 0 {
+		_ = json.Unmarshal(decoded.RawOrganizationType, &result.OrganizationType)
+	}
+	if len(decoded.RawRateLimitTier) > 0 {
+		_ = json.Unmarshal(decoded.RawRateLimitTier, &result.RateLimitTier)
+	}
+	if decoded.RawUnavailable != nil {
+		result.Unavailable = *decoded.RawUnavailable
+		result.unavailableOmitted = false
+	} else {
+		result.Unavailable = false
+		result.unavailableOmitted = true
+	}
+	if raw := bytes.TrimSpace(decoded.RawNextRetryAfter); len(raw) > 0 && !bytes.Equal(raw, []byte("null")) {
+		var text string
+		if err := json.Unmarshal(raw, &text); err == nil {
+			result.NextRetryAfter = strings.TrimSpace(text)
+		} else {
+			decoder := json.NewDecoder(bytes.NewReader(raw))
+			decoder.UseNumber()
+			var value any
+			if err := decoder.Decode(&value); err == nil {
+				if num, ok := value.(json.Number); ok {
+					if ms, ok := idTokenInstantToMS(num); ok {
+						result.NextRetryAfter = time.UnixMilli(ms).UTC().Format(time.RFC3339Nano)
+					} else {
+						result.hasInvalidNextRetryAfter = true
+					}
+				} else {
+					result.hasInvalidNextRetryAfter = true
+				}
+			} else {
+				result.hasInvalidNextRetryAfter = true
+			}
+		}
+	}
+	*f = result
+	return nil
+}
+
+// HasClearedCredentialCooldown reports whether CPA's live auth-file projection
+// affirmatively shows that this credential is not under an active
+// credential-level cooldown. CPA's reconcileAuthFileCooldownState always sets
+// status="error" and unavailable=true (with next_retry_after for timed blocks)
+// while any credential-level cooldown is active, and restores status="active"
+// with unavailable=false and no future next_retry_after once it is lifted
+// (even when an independent per-model cooldown still remains).
+//
+// Sparse payloads that omit status or unavailable, or credentials marked
+// disabled or requiring sign-in, do not make this claim and return false.
+func (f AuthFile) HasClearedCredentialCooldown(now time.Time) bool {
+	if f.Disabled || f.Unavailable || f.unavailableOmitted || f.hasInvalidNextRetryAfter {
+		return false
+	}
+	if f.RequiresSignIn != nil && *f.RequiresSignIn {
+		return false
+	}
+	if !strings.EqualFold(strings.TrimSpace(f.Status), "active") {
+		return false
+	}
+	if raw := strings.TrimSpace(f.NextRetryAfter); raw != "" {
+		retryAt, err := time.Parse(time.RFC3339Nano, raw)
+		if err != nil || retryAt.After(now) {
+			return false
+		}
+	}
+	return true
 }
 
 func (f AuthFile) idTokenClaims() map[string]any {
@@ -232,15 +487,55 @@ func (f AuthFile) idTokenClaims() map[string]any {
 	var claims map[string]any
 	decoder := json.NewDecoder(bytes.NewReader(f.IDToken))
 	decoder.UseNumber()
+	if err := decoder.Decode(&claims); err == nil && len(claims) > 0 {
+		return flattenIDTokenClaims(claims)
+	}
+	var rawJWT string
+	if err := json.Unmarshal(f.IDToken, &rawJWT); err != nil {
+		return nil
+	}
+	return decodeJWTClaims(rawJWT)
+}
+
+func decodeJWTClaims(rawJWT string) map[string]any {
+	parts := strings.Split(strings.TrimSpace(rawJWT), ".")
+	if len(parts) != 3 || parts[1] == "" {
+		return nil
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(parts[1], "="))
+	if err != nil || len(payload) == 0 {
+		return nil
+	}
+	var claims map[string]any
+	decoder := json.NewDecoder(bytes.NewReader(payload))
+	decoder.UseNumber()
 	if err := decoder.Decode(&claims); err != nil || len(claims) == 0 {
 		return nil
 	}
-	return claims
+	return flattenIDTokenClaims(claims)
+}
+
+// flattenIDTokenClaims lifts OpenAI's nested auth claim object onto the top-level
+// map so callers read the same claim names whether CPA projected flat fields or
+// forwarded the raw JWT payload.
+func flattenIDTokenClaims(claims map[string]any) map[string]any {
+	nested, ok := claims["https://api.openai.com/auth"].(map[string]any)
+	if !ok || len(nested) == 0 {
+		return claims
+	}
+	merged := make(map[string]any, len(claims)+len(nested))
+	for k, v := range claims {
+		merged[k] = v
+	}
+	for k, v := range nested {
+		merged[k] = v
+	}
+	return merged
 }
 
 // CodexChatgptAccountID extracts the ChatGPT account id from CPA-projected
-// id_token claims. CPA returns decoded JSON claims (never the raw JWT), and
-// older builds omit the field entirely, so every shape degrades to "".
+// id_token claims or a raw JWT string. Older builds omit the field entirely, so
+// every unrecognized shape degrades to "".
 func (f AuthFile) CodexChatgptAccountID() string {
 	claims := f.idTokenClaims()
 	if claims == nil {
@@ -254,6 +549,30 @@ func (f AuthFile) CodexChatgptAccountID() string {
 	return ""
 }
 
+// SafeClaudePlanMetadata accepts only known values from the built-in Claude
+// provider (disk fallback reports type rather than provider). Do not forward
+// opaque values or suffixes from credential metadata to the console.
+func (f AuthFile) SafeClaudePlanMetadata() (orgType, rateLimitTier string) {
+	provider := strings.TrimSpace(f.Provider)
+	if provider == "" {
+		provider = strings.TrimSpace(f.Type)
+	}
+	if !strings.EqualFold(provider, "claude") {
+		return "", ""
+	}
+	switch value := strings.ToLower(strings.TrimSpace(f.OrganizationType)); value {
+	case "claude_pro", "claude_max", "claude_ultra", "claude_team", "claude_enterprise":
+		orgType = value
+	}
+	switch value := strings.ToLower(strings.TrimSpace(f.RateLimitTier)); value {
+	case "default_claude_ai", "default_claude_pro", "default_claude_pro_5x",
+		"default_claude_max_5x", "default_claude_max_20x", "default_claude_ultra",
+		"default_raven", "default_raven_enterprise", "enterprise_usage_based":
+		rateLimitTier = value
+	}
+	return orgType, rateLimitTier
+}
+
 // CodexPlanType extracts the plan type from CPA-projected id_token claims
 // (e.g. "plus"). Empty when the build does not project the claim.
 func (f AuthFile) CodexPlanType() string {
@@ -261,7 +580,7 @@ func (f AuthFile) CodexPlanType() string {
 	if claims == nil {
 		return ""
 	}
-	for _, key := range []string{"plan_type", "planType"} {
+	for _, key := range []string{"plan_type", "planType", "chatgpt_plan_type"} {
 		if value, ok := claims[key].(string); ok && strings.TrimSpace(value) != "" {
 			return strings.ToLower(strings.TrimSpace(value))
 		}
@@ -415,7 +734,15 @@ func (c *Client) ImportVertexCredential(ctx context.Context, serviceAccount []by
 	}
 	var result VertexImportResult
 	if err = c.doBody(ctx, http.MethodPost, "/oauth/import?provider=vertex", body.Bytes(), form.FormDataContentType(), &result); err != nil {
+		if writeMayHaveMutatedCPA(err) {
+			c.invalidateAllCredentialCache()
+		}
 		return VertexImportResult{}, err
+	}
+	if name := strings.TrimSpace(filepath.Base(result.AuthFile)); name != "" && name != "." && name != "/" {
+		c.invalidateCredentialCache(name)
+	} else {
+		c.invalidateAllCredentialCache()
 	}
 	return result, nil
 }

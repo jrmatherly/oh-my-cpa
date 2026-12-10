@@ -2,11 +2,11 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
 	"net/http"
+	"os"
 	"slices"
 	"sort"
 	"strconv"
@@ -16,6 +16,7 @@ import (
 
 	"github.com/oh-my-cpa/oh-my-cpa/internal/cpa/configyaml"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/cpa/management"
+	"github.com/oh-my-cpa/oh-my-cpa/internal/operations"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/repository"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/statecoord"
 )
@@ -29,13 +30,176 @@ const (
 	stateDomainOAuthExclusionsPrefix                      = "oauth_exclusions:"
 	stateDomainOAuthErrorRulesPrefix                      = "oauth_error_rules:"
 	stateDomainAuthFileStatusPrefix                       = "auth_file_status:"
+
+	// envStateConditionalRefresh controls whether periodic state reconciliation uses
+	// lightweight ETag probes instead of full ConfigYAML + RuntimeConfigRevision fetches.
+	// Set to "false" or "0" to force the legacy full two-request check.
+	envStateConditionalRefresh = "OMCPA_STATE_CONDITIONAL_REFRESH"
+
+	// delayedRuntimeReloadMaxChecks bounds how many fast 5s ticks poll RuntimeConfigRevision
+	// alongside ETag checks after a stored-config change before returning to single-request cadence.
+	delayedRuntimeReloadMaxChecks = 6
+
+	// steadyRuntimeAuditEveryTicks schedules one runtime-only fingerprint check every N
+	// steady-state ticks (default 12 = 60s at 5s cadence) instead of an ETag check on that
+	// tick, keeping every steady tick at <=1 CPA call and 0 YAML bytes while ensuring late
+	// runtime-only hot reloads cannot remain hidden indefinitely behind an unchanged ETag.
+	steadyRuntimeAuditEveryTicks = 12
 )
 
 // StateCoordinatorOptions allows tests to tune worker timing while production uses defaults.
 type StateCoordinatorOptions struct {
-	DebounceWindow  time.Duration
-	MaxBatchWait    time.Duration
-	RefreshInterval time.Duration
+	DebounceWindow            time.Duration
+	MaxBatchWait              time.Duration
+	RefreshInterval           time.Duration
+	DisableConditionalRefresh bool
+}
+
+func isConditionalStateRefreshEnabled(opts StateCoordinatorOptions) bool {
+	if opts.DisableConditionalRefresh {
+		return false
+	}
+	raw := strings.TrimSpace(os.Getenv(envStateConditionalRefresh))
+	if raw == "" {
+		return true
+	}
+	enabled, err := strconv.ParseBool(raw)
+	if err != nil {
+		return true
+	}
+	return enabled
+}
+
+type stateRefreshProbe struct {
+	revision        string
+	runtimeRevision string
+	storedETag      string
+	needsReload     bool
+}
+
+func extractStateRefreshProbe(state projectedConfigState) stateRefreshProbe {
+	return stateRefreshProbe{
+		revision:        state.Revision,
+		runtimeRevision: state.RuntimeRevision,
+		storedETag:      state.StoredETag,
+		needsReload: state.RuntimeRevision == "" ||
+			state.ProviderSliceFailed ||
+			state.OAuthAliasesUnavailable ||
+			state.OAuthExcludedUnavailable ||
+			state.OAuthErrorRulesUnavailable ||
+			state.AuthFilesUnavailable,
+	}
+}
+
+type runtimeCheckMode uint8
+
+const (
+	// runtimeCheckModeETagOnly issues only the 1-byte ETag probe (steady-state fast tick).
+	runtimeCheckModeETagOnly runtimeCheckMode = iota
+	// runtimeCheckModeFastWatch issues the ETag probe plus RuntimeConfigRevision during
+	// the bounded post-save transition window.
+	runtimeCheckModeFastWatch
+	// runtimeCheckModeSlowAudit issues only RuntimeConfigRevision on the slower periodic
+	// cadence, avoiding full projection loads when unchanged while keeping every steady
+	// tick at <=1 CPA request and 0 YAML bytes.
+	runtimeCheckModeSlowAudit
+)
+
+// runtimeReloadWatch tracks whether a persisted config change may still be awaiting
+// CPA's asynchronous runtime hot reload and schedules a slower runtime-only audit tick
+// in steady state so neither fast nor late runtime hot reloads remain hidden behind an
+// unchanged stored-file ETag.
+type runtimeReloadWatch struct {
+	mu                  sync.Mutex
+	initialized         bool
+	hasPolled           bool
+	seededVersion       uint64
+	lastRevision        string
+	lastStoredETag      string
+	lastRuntimeRevision string
+	remainingChecks     int
+	steadyETagTicks     int
+}
+
+func newRuntimeReloadWatch() *runtimeReloadWatch {
+	return &runtimeReloadWatch{}
+}
+
+func (w *runtimeReloadWatch) seedInitial(state projectedConfigState, version uint64) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	// Seed only before the first refresh poll, preferring the earliest committed version
+	// if concurrent OnCommit callbacks arrive out of order.
+	if w.hasPolled || (w.initialized && version >= w.seededVersion) {
+		return
+	}
+	w.initialized = true
+	w.seededVersion = version
+	w.lastRevision = state.Revision
+	w.lastStoredETag = state.StoredETag
+	w.lastRuntimeRevision = state.RuntimeRevision
+	w.remainingChecks = 0
+	w.steadyETagTicks = 0
+}
+
+func (w *runtimeReloadWatch) nextCheckMode(probe stateRefreshProbe) runtimeCheckMode {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.hasPolled = true
+	if !w.initialized {
+		w.initialized = true
+		w.lastRevision = probe.revision
+		w.lastStoredETag = probe.storedETag
+		w.lastRuntimeRevision = probe.runtimeRevision
+		w.remainingChecks = 0
+		w.steadyETagTicks = 0
+		return runtimeCheckModeETagOnly
+	}
+	fileChanged := probe.revision != w.lastRevision || probe.storedETag != w.lastStoredETag
+	runtimeChanged := probe.runtimeRevision != w.lastRuntimeRevision
+	if fileChanged {
+		// Arm the fast watch whenever the stored file changes, even if RuntimeRevision
+		// also changed: the observed runtime revision may correspond to an earlier save
+		// while the newest file is still hot-reloading asynchronously.
+		w.lastRevision = probe.revision
+		w.lastStoredETag = probe.storedETag
+		w.lastRuntimeRevision = probe.runtimeRevision
+		w.remainingChecks = delayedRuntimeReloadMaxChecks
+		w.steadyETagTicks = 0
+	} else if runtimeChanged {
+		// A runtime-only advance against the same file identity confirms the reload settled.
+		w.lastRuntimeRevision = probe.runtimeRevision
+		w.remainingChecks = 0
+		w.steadyETagTicks = 0
+	}
+	if w.remainingChecks > 0 {
+		return runtimeCheckModeFastWatch
+	}
+	if w.steadyETagTicks >= steadyRuntimeAuditEveryTicks-1 {
+		return runtimeCheckModeSlowAudit
+	}
+	return runtimeCheckModeETagOnly
+}
+
+func (w *runtimeReloadWatch) recordUnchanged(probe stateRefreshProbe, mode runtimeCheckMode) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.lastRevision != probe.revision ||
+		w.lastStoredETag != probe.storedETag ||
+		w.lastRuntimeRevision != probe.runtimeRevision {
+		return
+	}
+	switch mode {
+	case runtimeCheckModeFastWatch:
+		if w.remainingChecks > 0 {
+			w.remainingChecks--
+		}
+		w.steadyETagTicks = 0
+	case runtimeCheckModeSlowAudit:
+		w.steadyETagTicks = 0
+	case runtimeCheckModeETagOnly:
+		w.steadyETagTicks++
+	}
 }
 
 // Configuration changes can affect every projection derived from CPA, including
@@ -92,8 +256,24 @@ type projectedConfigState struct {
 }
 
 type pendingProviderToggle struct {
-	Disabled bool   `json:"disabled"`
-	Seq      uint64 `json:"seq"`
+	Disabled                    bool     `json:"disabled"`
+	Seq                         uint64   `json:"seq"`
+	ExpectedMembers             []string `json:"expected_members,omitempty"`
+	ExpectedKeyFingerprints     []string `json:"expected_key_fingerprints,omitempty"`
+	ExpectedEndpointFingerprint string   `json:"expected_endpoint_fingerprint,omitempty"`
+}
+
+func clonePendingProviderToggles(src map[string]pendingProviderToggle) map[string]pendingProviderToggle {
+	if src == nil {
+		return nil
+	}
+	dst := make(map[string]pendingProviderToggle, len(src))
+	for k, v := range src {
+		v.ExpectedMembers = slices.Clone(v.ExpectedMembers)
+		v.ExpectedKeyFingerprints = slices.Clone(v.ExpectedKeyFingerprints)
+		dst[k] = v
+	}
+	return dst
 }
 
 type pendingAuthFileStatus struct {
@@ -111,9 +291,10 @@ func encodeAuthFileSelector(name, authIndex string) string {
 
 // SafeProviderStatusDTO exposes non-secret enablement state for reconciliation payloads.
 type SafeProviderStatusDTO struct {
-	ID       string `json:"id"`
-	Family   string `json:"family"`
-	Disabled bool   `json:"disabled"`
+	ID        string `json:"id"`
+	Family    string `json:"family"`
+	Disabled  bool   `json:"disabled"`
+	AuthIndex string `json:"auth_index,omitempty"`
 }
 
 // SafeAuthFileStatusDTO exposes non-secret OAuth credential enablement state for reconciliation payloads.
@@ -138,38 +319,12 @@ type SafeProjectedStateDTO struct {
 	OAuthRequestScopedErrors map[string][]ProviderErrorRuleDTO      `json:"oauth_request_scoped_errors"`
 }
 
-// cloneViaJSON preserves unexported wireExtras on management.ConfigAPIKey and
-// management.OpenAICompatibility through their custom MarshalJSON/UnmarshalJSON methods.
-func cloneViaJSON[T any](value T) T {
-	encoded, err := json.Marshal(value)
-	if err != nil {
-		return value
-	}
-	var cloned T
-	if err := json.Unmarshal(encoded, &cloned); err != nil {
-		return value
-	}
-	return cloned
-}
-
 func cloneConfigAPIKeys(src []management.ConfigAPIKey) []management.ConfigAPIKey {
-	cloned := cloneViaJSON(src)
-	if len(cloned) == len(src) {
-		for i := range cloned {
-			cloned[i].CopyRuntimeMetadataFrom(src[i])
-		}
-	}
-	return cloned
+	return management.CloneConfigAPIKeys(src)
 }
 
 func cloneOpenAICompatEntries(src []management.OpenAICompatibility) []management.OpenAICompatibility {
-	cloned := cloneViaJSON(src)
-	if len(cloned) == len(src) {
-		for i := range cloned {
-			cloned[i].CopyRuntimeMetadataFrom(src[i])
-		}
-	}
-	return cloned
+	return management.CloneOpenAICompatibility(src)
 }
 
 func cloneProjectedConfigState(src projectedConfigState) projectedConfigState {
@@ -196,7 +351,7 @@ func cloneProjectedConfigState(src projectedConfigState) projectedConfigState {
 	errorRules := cloneOAuthErrorRulesMap(src.OAuthErrorRules)
 	familyToggles := make(map[management.ConfigKeyFamily]map[string]pendingProviderToggle, len(src.PendingFamilyToggles))
 	for fam, m := range src.PendingFamilyToggles {
-		familyToggles[fam] = maps.Clone(m)
+		familyToggles[fam] = clonePendingProviderToggles(m)
 	}
 	return projectedConfigState{
 		Scalars:                    src.Scalars,
@@ -224,11 +379,11 @@ func cloneProjectedConfigState(src projectedConfigState) projectedConfigState {
 		OAuthExcludedUnavailable:   src.OAuthExcludedUnavailable,
 		OAuthErrorRules:            errorRules,
 		OAuthErrorRulesUnavailable: src.OAuthErrorRulesUnavailable,
-		AuthFiles:                  cloneViaJSON(src.AuthFiles),
+		AuthFiles:                  management.CloneAuthFiles(src.AuthFiles),
 		AuthFilesUnavailable:       src.AuthFilesUnavailable,
 		PendingAuthStatus:          maps.Clone(src.PendingAuthStatus),
 		AuthStatusSeq:              src.AuthStatusSeq,
-		PendingOpenAIToggles:       maps.Clone(src.PendingOpenAIToggles),
+		PendingOpenAIToggles:       clonePendingProviderToggles(src.PendingOpenAIToggles),
 		PendingFamilyToggles:       familyToggles,
 		ProviderToggleSeq:          src.ProviderToggleSeq,
 	}
@@ -239,9 +394,10 @@ func buildSafeProjectedStateDTO(state projectedConfigState) SafeProjectedStateDT
 	for _, spec := range providerConfigFamilies {
 		for index, entry := range state.ConfigFamilies[spec.Family] {
 			statuses = append(statuses, SafeProviderStatusDTO{
-				ID:       fmt.Sprintf("%s%d", spec.IDPrefix, index),
-				Family:   string(spec.Family),
-				Disabled: management.IsExcludedAll(entry.ExcludedModels),
+				ID:        fmt.Sprintf("%s%d", spec.IDPrefix, index),
+				Family:    string(spec.Family),
+				Disabled:  management.IsExcludedAll(entry.ExcludedModels),
+				AuthIndex: entry.AuthIndex,
 			})
 		}
 	}
@@ -306,8 +462,26 @@ func (h *Handler) EnableStateCoordinator(ctx context.Context, opts StateCoordina
 		return nil
 	}
 	var stateSecretsMu sync.Mutex
+	var lastSecretVersion uint64
 	var lastViewYAML string
 	var knownSecrets []string
+	conditionalRefresh := isConditionalStateRefreshEnabled(opts)
+	reloadWatch := newRuntimeReloadWatch()
+
+	fullConfigCheck := func(ctx context.Context, client *management.Client, probe stateRefreshProbe) (bool, error) {
+		yamlDoc, err := client.ConfigYAML(ctx)
+		if err != nil {
+			return false, err
+		}
+		runtimeRevision, err := client.RuntimeConfigRevision(ctx)
+		if err != nil {
+			return false, err
+		}
+		return configyaml.ComputeRevision(yamlDoc) != probe.revision ||
+			runtimeRevision != probe.runtimeRevision ||
+			runtimeRevision == "" ||
+			probe.needsReload, nil
+	}
 
 	collectSecrets := func(s projectedConfigState) []string {
 		seen := make(map[string]struct{})
@@ -365,15 +539,18 @@ func (h *Handler) EnableStateCoordinator(ctx context.Context, opts StateCoordina
 		RefreshScopes:   slices.Clone(stateConfigScopes),
 		Logger:          h.logger,
 		Load: func(loadCtx context.Context) (projectedConfigState, error) {
-			loaded, err := h.loadUpstreamProjectedState(loadCtx)
-			if err == nil {
-				secrets := collectSecrets(loaded)
-				stateSecretsMu.Lock()
-				lastViewYAML = loaded.ViewYAML
+			return h.loadUpstreamProjectedState(loadCtx)
+		},
+		OnCommit: func(committed projectedConfigState, version uint64) {
+			reloadWatch.seedInitial(committed, version)
+			secrets := collectSecrets(committed)
+			stateSecretsMu.Lock()
+			if version >= lastSecretVersion {
+				lastSecretVersion = version
+				lastViewYAML = committed.ViewYAML
 				knownSecrets = secrets
-				stateSecretsMu.Unlock()
 			}
-			return loaded, err
+			stateSecretsMu.Unlock()
 		},
 		Clone: cloneProjectedConfigState,
 		ProjectSafe: func(state projectedConfigState, _ uint64) any {
@@ -418,6 +595,9 @@ func (h *Handler) EnableStateCoordinator(ctx context.Context, opts StateCoordina
 			defer h.configMu.Unlock()
 			return fn(h.trackCoordinatorWrites(gateCtx))
 		},
+		IsWriteActive: func() bool {
+			return len(h.providerWrites.permits) > 0
+		},
 		OnDomainOutcome: func(rec statecoord.PendingAuditRecord, flushErr error, _ projectedConfigState) {
 			h.recordDeferredDomainAudit(rec, flushErr)
 		},
@@ -447,23 +627,70 @@ func (h *Handler) EnableStateCoordinator(ctx context.Context, opts StateCoordina
 			h.afterConfigWriteSideEffects()
 			h.refreshCoordinatorBaseline(ctx)
 		},
-		HasChanged: func(ctx context.Context, snapshot projectedConfigState) (bool, error) {
-			client, err := h.capabilityClient(ctx)
-			if err != nil {
-				return false, err
+		PrepareHasChanged: func(state projectedConfigState) func(context.Context) (bool, error) {
+			probe := extractStateRefreshProbe(state)
+			if !conditionalRefresh {
+				return func(ctx context.Context) (bool, error) {
+					client, err := h.capabilityClient(ctx)
+					if err != nil {
+						return false, err
+					}
+					return fullConfigCheck(ctx, client, probe)
+				}
 			}
-			yaml, err := client.ConfigYAML(ctx)
-			if err != nil {
-				return false, err
+			checkMode := reloadWatch.nextCheckMode(probe)
+			return func(ctx context.Context) (bool, error) {
+				if probe.needsReload {
+					return true, nil
+				}
+				client, err := h.capabilityClient(ctx)
+				if err != nil {
+					return false, err
+				}
+				if !management.IsStrongETag(probe.storedETag) {
+					changed, checkErr := fullConfigCheck(ctx, client, probe)
+					if checkErr == nil && !changed {
+						reloadWatch.recordUnchanged(probe, checkMode)
+					}
+					return changed, checkErr
+				}
+				if checkMode == runtimeCheckModeSlowAudit {
+					runtimeRevision, err := client.RuntimeConfigRevision(ctx)
+					if err != nil {
+						return false, err
+					}
+					if runtimeRevision == "" || runtimeRevision != probe.runtimeRevision {
+						return true, nil
+					}
+					reloadWatch.recordUnchanged(probe, checkMode)
+					return false, nil
+				}
+				etagResult, err := client.ConfigETagCheck(ctx, probe.storedETag)
+				if err != nil {
+					return false, err
+				}
+				if !etagResult.Reliable {
+					changed, checkErr := fullConfigCheck(ctx, client, probe)
+					if checkErr == nil && !changed {
+						reloadWatch.recordUnchanged(probe, checkMode)
+					}
+					return changed, checkErr
+				}
+				if etagResult.Changed {
+					return true, nil
+				}
+				if checkMode == runtimeCheckModeFastWatch {
+					runtimeRevision, err := client.RuntimeConfigRevision(ctx)
+					if err != nil {
+						return false, err
+					}
+					if runtimeRevision == "" || runtimeRevision != probe.runtimeRevision {
+						return true, nil
+					}
+				}
+				reloadWatch.recordUnchanged(probe, checkMode)
+				return false, nil
 			}
-			runtimeRevision, err := client.RuntimeConfigRevision(ctx)
-			if err != nil {
-				return false, err
-			}
-			return configyaml.ComputeRevision(yaml) != snapshot.Revision || runtimeRevision != snapshot.RuntimeRevision ||
-				runtimeRevision == "" || snapshot.ProviderSliceFailed ||
-				snapshot.OAuthAliasesUnavailable || snapshot.OAuthExcludedUnavailable ||
-				snapshot.OAuthErrorRulesUnavailable || snapshot.AuthFilesUnavailable, nil
 		},
 		AfterRefresh: h.afterConfigWriteSideEffects,
 	})
@@ -562,6 +789,9 @@ func (h *Handler) registerCoordinatorDomains(coord *statecoord.Coordinator[proje
 			if err != nil {
 				return err
 			}
+			if err := h.reconcilePendingConnectionRemapsLocked(ctx, openAICompatibilityFamily); err != nil {
+				return err
+			}
 			liveEntries, err := client.EditableOpenAICompatibility(ctx)
 			if err != nil {
 				return err
@@ -578,6 +808,23 @@ func (h *Handler) registerCoordinatorDomains(coord *statecoord.Coordinator[proje
 				}
 				if matches != 1 {
 					return management.ErrConfigChanged
+				}
+				if len(toggle.ExpectedMembers) > 0 || toggle.ExpectedEndpointFingerprint != "" {
+					liveEndpointFP := providerEndpointFingerprint(h.cipher, management.ConfigKeyFamily(openAICompatibilityFamily), liveEntries[matchedIdx].BaseURL)
+					if liveEndpointFP != toggle.ExpectedEndpointFingerprint {
+						return newProviderWriteErrorWithCode(http.StatusConflict, "provider endpoint changed before toggle was applied", providerStaleIdentityCode)
+					}
+				}
+				if len(toggle.ExpectedMembers) > 0 {
+					actualTokens := h.openAICompatMemberTokens(liveEntries[matchedIdx])
+					if err := verifyConnectionMembership(actualTokens, "", toggle.ExpectedMembers, false); err != nil {
+						liveFPs := h.openAICompatStoredKeyFingerprints(liveEntries[matchedIdx])
+						if len(toggle.ExpectedKeyFingerprints) == 0 ||
+							!slices.Equal(liveFPs, toggle.ExpectedKeyFingerprints) ||
+							!isSelfToggleTokenTransition(actualTokens, toggle.ExpectedMembers) {
+							return err
+						}
+					}
 				}
 				liveEntries[matchedIdx].Disabled = toggle.Disabled
 			}
@@ -610,6 +857,9 @@ func (h *Handler) registerCoordinatorDomains(coord *statecoord.Coordinator[proje
 			}
 			client, err := h.capabilityClient(ctx)
 			if err != nil {
+				return err
+			}
+			if err := h.reconcilePendingConnectionRemapsLocked(ctx, string(family)); err != nil {
 				return err
 			}
 			liveEntries, err := client.EditableConfigAPIKeys(ctx, family)
@@ -763,8 +1013,8 @@ func (h *Handler) registerCoordinatorDomains(coord *statecoord.Coordinator[proje
 			h.stateCoord.UpdateBaseline(func(state *projectedConfigState, _ []statecoord.DomainKey) {
 				state.CommittedETag = ""
 			})
-			_, err = client.PatchAuthFileStatus(ctx, pending.Name, pending.AuthIndex, pending.Disabled)
-			return err
+			return h.operationsService().SetManualCredentialStatusUnderGate(ctx, client,
+				operations.CredentialTarget{Name: pending.Name, AuthIndex: pending.AuthIndex}, pending.Disabled, "")
 		},
 		CleanPending: func(state *projectedConfigState, key statecoord.DomainKey, flushed projectedConfigState) {
 			selector := strings.TrimPrefix(string(key), stateDomainAuthFileStatusPrefix)
@@ -839,7 +1089,7 @@ func rebaseProjectedConfigState(fresh, pending projectedConfigState, dirty []sta
 		case domain == stateDomainClientKeys:
 			fresh.ClientKeys = slices.Clone(pending.ClientKeys)
 		case domain == stateDomainOpenAICompat:
-			fresh.PendingOpenAIToggles = maps.Clone(pending.PendingOpenAIToggles)
+			fresh.PendingOpenAIToggles = clonePendingProviderToggles(pending.PendingOpenAIToggles)
 			for idx := range fresh.OpenAICompat {
 				entry := &fresh.OpenAICompat[idx]
 				if toggle, ok := fresh.PendingOpenAIToggles[openAIToggleSelector(idx, entry.Name)]; ok {
@@ -917,17 +1167,17 @@ func (h *Handler) loadUpstreamProjectedState(ctx context.Context) (projectedConf
 	if err != nil {
 		return projectedConfigState{}, err
 	}
-	scalars, err := client.ConfigScalars(ctx)
+	configView, _, err := client.ConfigView(ctx)
 	if err != nil {
 		return projectedConfigState{}, err
 	}
+	scalars := management.ConfigScalarsFromView(configView)
+	clientKeys := management.ClientAPIKeysFromView(configView)
 
 	var (
 		wg                         sync.WaitGroup
 		viewYAML                   = baselineYAML
 		storedLayout               = storedConfigLayoutUnknown
-		clientKeys                 []string
-		keysErr                    error
 		openAICompat               []management.OpenAICompatibility
 		openAIRuntime              bool
 		openAIFailed               bool
@@ -951,10 +1201,6 @@ func (h *Handler) loadUpstreamProjectedState(ctx context.Context) (projectedConf
 				storedLayout = storedConfigLayoutV8
 			}
 		}
-	})
-
-	wg.Go(func() {
-		clientKeys, keysErr = client.ClientAPIKeys(ctx)
 	})
 
 	wg.Go(func() {
@@ -1072,9 +1318,6 @@ func (h *Handler) loadUpstreamProjectedState(ctx context.Context) (projectedConf
 	}
 	if currentRuntimeRevision != runtimeRevision {
 		return projectedConfigState{}, management.ErrConfigChanged
-	}
-	if keysErr != nil && !management.IsMissingCapability(keysErr) {
-		return projectedConfigState{}, keysErr
 	}
 
 	configFamilies := make(map[management.ConfigKeyFamily][]management.ConfigAPIKey, len(providerConfigFamilies))
@@ -1304,14 +1547,36 @@ func (h *Handler) mutateCoordinatorWithAudit(
 	details map[string]any,
 	mutateFn func(state *projectedConfigState) error,
 ) (uint64, error) {
+	return h.mutateCoordinatorWithAuditAndFlushCheck(request, domain, action, targetType, targetID, details, nil, mutateFn)
+}
+
+func (h *Handler) mutateCoordinatorWithAuditAndFlushCheck(
+	request *http.Request,
+	domain statecoord.DomainKey,
+	action, targetType, targetID string,
+	details map[string]any,
+	shouldFlushUnderGate func(context.Context) (bool, error),
+	mutateFn func(state *projectedConfigState) error,
+) (uint64, error) {
+	ctx := request.Context()
 	rec := h.buildPendingAuditRecord(request, action, targetType, targetID, details)
-	if !isSyncWriteRequested(request) {
-		return h.stateCoord.MutateWithAudit(request.Context(), domain, &rec, mutateFn)
+	isSync := isSyncWriteRequested(request)
+	if !isSync && shouldFlushUnderGate == nil {
+		return h.stateCoord.MutateWithAudit(ctx, domain, &rec, mutateFn)
 	}
-	if err := h.providerWrites.acquire(request.Context()); err != nil {
+	if err := h.providerWrites.acquire(ctx); err != nil {
 		return 0, err
 	}
 	defer h.providerWrites.release()
+	if !isSync {
+		shouldFlush, err := shouldFlushUnderGate(ctx)
+		if err != nil {
+			return 0, err
+		}
+		if !shouldFlush {
+			return h.stateCoord.MutateWithAudit(ctx, domain, &rec, mutateFn)
+		}
+	}
 	h.configMu.Lock()
 	defer h.configMu.Unlock()
 	// Drain any pre-existing dirty domains before publishing this synchronous mutation so
@@ -1383,8 +1648,11 @@ func projectProviderItemsFromRaw(
 		for ki, k := range entry.APIKeyEntries {
 			authIndexes = append(authIndexes, nonEmptyStrings(k.AuthIndex)...)
 			runtimeKeys = append(runtimeKeys, providerRuntimeKey{
-				authIndex: k.AuthIndex,
-				apiKey:    k.APIKey,
+				authIndex:     k.AuthIndex,
+				liveAuthIndex: k.AuthIndex,
+				apiKey:        k.APIKey,
+				proxyURL:      k.ProxyURL,
+				weight:        k.Weight,
 			})
 			keyEntries = append(keyEntries, ProviderKeyEntryDTO{
 				ConnectionPool:          providerPoolSettingsDTO(k.ConnectionPool),

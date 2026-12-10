@@ -42,13 +42,32 @@ These are read by the supplied Compose files, not by OMC itself.
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `OMCPA_VERSION` | embedded stable tag; `v0.1.0-dev` for untagged source builds | Optional display/User-Agent version override; does not change the installed build |
-| `OMCPA_LISTEN_ADDR` | `:8080` | Process listen address (`deploy/native.env.example` sets `127.0.0.1:8080`; Docker bridge deployments change the host port with `OMCPA_BIND` instead, see [Changing the port](../operate/ports-storage.md#changing-the-port)) |
+| `OMCPA_LISTEN_ADDR` | `:8080` | Process listen address (`deploy/native/native.env.example` sets `127.0.0.1:8080`; Docker bridge deployments change the host port with `OMCPA_BIND` instead, see [Changing the port](../operate/ports-storage.md#changing-the-port)) |
 | `OMCPA_BASE_PATH` | `/` | URL prefix. The default serves the console at the root; a configured sub-path is normalised without a trailing slash |
 | `OMCPA_DEFAULT_LANGUAGE` | unset | The console reads English for every visitor. `en` and `auto` are accepted and change nothing. `zh`, `zh-Hant` and `ms` are accepted from older deployments, logged as a warning and read as unset. Any other value stops start-up |
 | `OMCPA_DATA_DIR` | `/data` (image) / `./data` (binary) | Directory holding `oh-my-cpa.db`. Local disk only |
+| `OMCPA_SQLITE_CACHE_SIZE_MB` | `32` | Per-connection SQLite page cache ceiling in MiB (`2`–`1024`). SQLite allocates cache pages lazily up to this limit |
+| `OMCPA_SQLITE_MMAP_SIZE_MB` | `0` | Optional SQLite memory-mapped I/O ceiling in MiB (`0`–`2047`). Disabled by default so disk I/O errors return `SQLITE_IOERR` rather than `SIGBUS` |
 | `OMCPA_PUBLIC_URL` | unset | The address browsers use. An `https://` value marks the session cookie `Secure` |
 | `OMCPA_TRUSTED_PROXY_CIDRS` | unset | Comma-separated CIDRs of reverse proxies whose forwarding headers may be trusted for login throttling |
 | `TZ` | system zone | Server calendar; see [Time zone](../operate/time-zone.md) |
+
+## CPA Usage Ranking
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `OMCPA_RANKING_SERVICE_URL` | `https://ranking.router-for.ai` | Ranking endpoint read at startup. Unset and blank values use the default. Use HTTPS for public endpoints; HTTP is supported on loopback and private networks, over a direct connection that the outbound proxy's exclusions must allow. |
+
+Set the variable in the process environment, the native `.env` file, or the
+OMC service's Compose `environment:` block. The supplied Compose files also
+forward it from the Compose project’s `.env`. A native deployment applies a
+change on restart; a Compose deployment applies it when the OMC container is
+recreated (`docker compose up -d`).
+
+The leaderboard uses the new address immediately after restart. An existing seat
+stays bound to its original address, so reporting pauses on a mismatch. To join
+the new service, reset the local binding in Participation & Sync and join again.
+To keep the old seat, restore the original address instead.
 
 ## Gateway connection
 
@@ -68,6 +87,19 @@ These are read by the supplied Compose files, not by OMC itself.
 | `OMCPA_USAGE_BATCH_SIZE` | `1000` | Records read per poll (1–10000) |
 | `OMCPA_USAGE_RETENTION_DAYS` | `90` | Days of request records (the request list and its detail) kept, `0` to keep them all. Ninety matches the request list's longest preset. Dashboard statistics do not depend on it: they are kept permanently as usage facts. A retention saved in OMC Settings → Data retention replaces it without a restart |
 | `OMCPA_USAGE_INBOX_RETENTION_DAYS` | `7` | Days a captured payload is kept after it was decoded into a request record, `0` to keep it as long as the record. Payloads are the largest part of the database and nothing reads them once decoded except a re-decode after a decoder fix. |
+| `OMCPA_ANALYTICS_CACHE` | `true` | Server-side in-memory cache and conditional ETag (`304 Not Modified`) revalidation for dashboard, insights, and usage/telemetry trend endpoints. Set to `0` or `false` (`off`, `no`, `disabled`) in the OMC process environment (including container `environment:`) to disable caching and restore `Cache-Control: no-store` |
+
+## Model catalog and pricing refresh
+
+OMC refreshes model provenance and pricing catalogs on startup and on debounced
+CPA configuration or credential change signals. These variables tune the
+background fallback intervals and shared rate-limit cooldown.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `OMCPA_MODEL_PROVENANCE_INTERVAL` | `15m` | Fallback interval between background model-provenance sweeps. Set to `0` to disable the periodic timer (updates still run at startup and on change signals, while a failed sweep waits for the next change signal or manual refresh) |
+| `OMCPA_PRICING_CATALOG_INTERVAL` | `30m` | Fallback interval between background pricing-catalog reconciliation sweeps. Set to `0` to disable the periodic timer (manual sync and change-driven syncs still run) |
+| `OMCPA_CATALOG_REFRESH_COOLDOWN` | `30s` | Minimum cooldown between consecutive change-triggered provenance or pricing sweeps. Explicit manual syncs bypass this cooldown; set to `0` to disable cooldown throttling |
 
 ## Update checks and demo
 

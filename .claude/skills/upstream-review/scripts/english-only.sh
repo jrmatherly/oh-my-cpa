@@ -14,7 +14,7 @@
 #   3. removes the Chinese number style's label from en/settings.ts.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
-LOCALES=web/src/i18n/locales
+LOCALES=apps/web/src/shared/i18n/locales
 [ -d "$LOCALES/en" ] || { echo "ERROR: $LOCALES/en not found; upstream moved the catalogs, update this script" >&2; exit 1; }
 
 # Every language directory but English goes, so a language upstream adds later goes too.

@@ -164,7 +164,9 @@ type Config struct {
 	DatabasePath   string
 	CPA            CPAConfig
 	MasterKey      string
+	SQLite         SQLiteConfig
 	Usage          UsageConfig
+	Catalog        CatalogRefreshConfig
 	PublicURL      string
 	Version        string
 	RequestTimeout time.Duration
@@ -175,13 +177,15 @@ type Config struct {
 	// families from (OMCPA_GOOGLE_FONTS_URL); a compatible mirror serves a deployment
 	// that cannot reach Google. Validated when the installer is built.
 	GoogleFontsURL string
+	// RankingServiceURL selects the ranking endpoint at startup (OMCPA_RANKING_SERVICE_URL).
+	RankingServiceURL string
 	// TrustedProxyCIDRs are the direct peer networks whose forwarding headers
 	// may be used for per-client login throttling. Empty means trust none.
 	TrustedProxyCIDRs []string
 	// DefaultLanguage pins the console's reading language for every visitor
 	// (OMCPA_DEFAULT_LANGUAGE). Empty follows each visitor's browser, which is what a
 	// deployment that configures nothing gets. The console's own registry
-	// (web/src/i18n/language.ts) owns the set; a value outside it fails the boot rather
+	// (apps/web/src/shared/i18n/language.ts) owns the set; a value outside it fails the boot rather
 	// than leaving every visitor in a language the operator did not ask for.
 	DefaultLanguage string
 	// IsDemoMode turns this process into the public demonstration build: the
@@ -256,14 +260,14 @@ const DemoModeEnv = "OMCPA_DEMO_MODE"
 const DefaultLanguageEnv = "OMCPA_DEFAULT_LANGUAGE"
 
 // ConsoleLanguages are the reading languages the console registers, in the order its
-// language menu lists them. The console's registry (web/src/i18n/language.ts) is the
+// language menu lists them. The console's registry (apps/web/src/shared/i18n/language.ts) is the
 // source of truth; a test reads it so this list cannot drift out of it and reject a
 // language the console already reads.
 var ConsoleLanguages = []string{"en"}
 
 // retiredConsoleLanguages are the languages upstream reads and this fork dropped. A
 // deployment that pinned one before the fork went English-only must still start.
-var retiredConsoleLanguages = []string{"zh", "zh-Hant", "ms"}
+var retiredConsoleLanguages = []string{"zh", "zh-Hant", "ms", "vi"}
 
 // loadDefaultLanguage returns the language the operator pinned, or "" when the console
 // follows each visitor's browser.
@@ -284,6 +288,117 @@ func loadDefaultLanguage() (string, error) {
 		}
 	}
 	return "", fmt.Errorf("%s must be auto or one of %s: %q", DefaultLanguageEnv, strings.Join(ConsoleLanguages, ", "), raw)
+}
+
+// SQLiteConfig controls optional SQLite connection memory settings.
+//
+// CacheSizeMB sets SQLite's per-connection page cache limit (negative KiB
+// PRAGMA cache_size), which is allocated lazily up to the active working set.
+// MmapSizeMB defaults to 0 (disabled) so container deployments never risk
+// SIGBUS crashes on storage errors unless an operator explicitly opts in.
+type SQLiteConfig struct {
+	CacheSizeMB int
+	MmapSizeMB  int
+}
+
+const (
+	DefaultSQLiteCacheSizeMB = 32
+	MinSQLiteCacheSizeMB     = 2
+	MaxSQLiteCacheSizeMB     = 1024
+	DefaultSQLiteMmapSizeMB  = 0
+	MaxSQLiteMmapSizeMB      = 2047
+)
+
+func loadSQLiteConfig() (SQLiteConfig, error) {
+	cacheSizeMB := DefaultSQLiteCacheSizeMB
+	if raw := strings.TrimSpace(os.Getenv("OMCPA_SQLITE_CACHE_SIZE_MB")); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil {
+			return SQLiteConfig{}, fmt.Errorf("parse OMCPA_SQLITE_CACHE_SIZE_MB %q: %w", raw, err)
+		}
+		if parsed < MinSQLiteCacheSizeMB || parsed > MaxSQLiteCacheSizeMB {
+			return SQLiteConfig{}, fmt.Errorf("OMCPA_SQLITE_CACHE_SIZE_MB must be between %d and %d: %q", MinSQLiteCacheSizeMB, MaxSQLiteCacheSizeMB, raw)
+		}
+		cacheSizeMB = parsed
+	}
+	mmapSizeMB := DefaultSQLiteMmapSizeMB
+	if raw := strings.TrimSpace(os.Getenv("OMCPA_SQLITE_MMAP_SIZE_MB")); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil {
+			return SQLiteConfig{}, fmt.Errorf("parse OMCPA_SQLITE_MMAP_SIZE_MB %q: %w", raw, err)
+		}
+		if parsed < 0 || parsed > MaxSQLiteMmapSizeMB {
+			return SQLiteConfig{}, fmt.Errorf("OMCPA_SQLITE_MMAP_SIZE_MB must be between 0 and %d: %q", MaxSQLiteMmapSizeMB, raw)
+		}
+		mmapSizeMB = parsed
+	}
+	return SQLiteConfig{
+		CacheSizeMB: cacheSizeMB,
+		MmapSizeMB:  mmapSizeMB,
+	}, nil
+}
+
+// CatalogRefreshConfig governs background CPA model-catalog and provenance
+// discovery sweeps. Defaults keep idle fleets quiet while coalescing bursts
+// of credential/configuration mutations.
+type CatalogRefreshConfig struct {
+	// ModelProvenanceInterval is the periodic fallback interval for Model Square
+	// provenance sweeps (OMCPA_MODEL_PROVENANCE_INTERVAL). 0 disables periodic
+	// sweeps while keeping startup and change-triggered refreshes active.
+	ModelProvenanceInterval time.Duration
+	// PricingCatalogInterval is the periodic fallback interval for pricing model
+	// catalog reconciliation (OMCPA_PRICING_CATALOG_INTERVAL). 0 disables the
+	// periodic fallback while keeping startup, change triggers, and daily sync.
+	PricingCatalogInterval time.Duration
+	// RefreshCooldown is the minimum interval between consecutive change-triggered
+	// catalog/provenance sweeps (OMCPA_CATALOG_REFRESH_COOLDOWN).
+	RefreshCooldown time.Duration
+	// IsConfigured distinguishes an explicit Load() result (where zero values mean
+	// disabled) from a zero-valued Config literal in tests.
+	IsConfigured bool
+}
+
+const (
+	DefaultModelProvenanceInterval = 15 * time.Minute
+	DefaultPricingCatalogInterval  = 30 * time.Minute
+	DefaultCatalogRefreshCooldown  = 30 * time.Second
+	DefaultCatalogRefreshDebounce  = 2 * time.Second
+)
+
+func loadCatalogRefreshConfig() (CatalogRefreshConfig, error) {
+	provenanceInterval, err := parseOptionalDurationEnv("OMCPA_MODEL_PROVENANCE_INTERVAL", DefaultModelProvenanceInterval)
+	if err != nil {
+		return CatalogRefreshConfig{}, err
+	}
+	pricingCatalogInterval, err := parseOptionalDurationEnv("OMCPA_PRICING_CATALOG_INTERVAL", DefaultPricingCatalogInterval)
+	if err != nil {
+		return CatalogRefreshConfig{}, err
+	}
+	refreshCooldown, err := parseOptionalDurationEnv("OMCPA_CATALOG_REFRESH_COOLDOWN", DefaultCatalogRefreshCooldown)
+	if err != nil {
+		return CatalogRefreshConfig{}, err
+	}
+	return CatalogRefreshConfig{
+		ModelProvenanceInterval: provenanceInterval,
+		PricingCatalogInterval:  pricingCatalogInterval,
+		RefreshCooldown:         refreshCooldown,
+		IsConfigured:            true,
+	}, nil
+}
+
+func parseOptionalDurationEnv(name string, fallback time.Duration) (time.Duration, error) {
+	raw := strings.TrimSpace(os.Getenv(name))
+	if raw == "" {
+		return fallback, nil
+	}
+	if raw == "0" {
+		return 0, nil
+	}
+	parsed, err := time.ParseDuration(raw)
+	if err != nil || parsed < 0 {
+		return 0, fmt.Errorf("%s must be a non-negative duration: %q", name, raw)
+	}
+	return parsed, nil
 }
 
 // UsageConfig controls the request-record pipeline that backs the dashboard and
@@ -331,8 +446,13 @@ func NormalizeBasePath(raw string) (string, error) {
 	if !strings.HasPrefix(raw, "/") {
 		raw = "/" + raw
 	}
-	if strings.ContainsAny(raw, "?#") {
-		return "", fmt.Errorf("base path must not contain query or fragment")
+	if strings.ContainsAny(raw, "?#\\") {
+		return "", fmt.Errorf("base path must not contain query, fragment, or backslash")
+	}
+	for _, r := range raw {
+		if r < 0x20 || r == 0x7f {
+			return "", fmt.Errorf("base path must not contain control characters")
+		}
 	}
 	for _, segment := range strings.Split(raw, "/") {
 		if segment == ".." {
@@ -419,7 +539,15 @@ func Load() (Config, error) {
 		// wants; a deployment sets it.
 	}
 
+	sqliteConfig, err := loadSQLiteConfig()
+	if err != nil {
+		return Config{}, err
+	}
 	usage, err := loadUsageConfig()
+	if err != nil {
+		return Config{}, err
+	}
+	catalogRefresh, err := loadCatalogRefreshConfig()
 	if err != nil {
 		return Config{}, err
 	}
@@ -466,7 +594,9 @@ func Load() (Config, error) {
 
 	return Config{
 		ListenAddr:        listenAddr,
+		SQLite:            sqliteConfig,
 		Usage:             usage,
+		Catalog:           catalogRefresh,
 		BasePath:          basePath,
 		DataDir:           dataDir,
 		DatabasePath:      databasePath,
@@ -479,6 +609,7 @@ func Load() (Config, error) {
 		Release:           releaseConfig,
 		Updater:           updaterConfig,
 		GoogleFontsURL:    strings.TrimSpace(os.Getenv("OMCPA_GOOGLE_FONTS_URL")),
+		RankingServiceURL: strings.TrimSpace(os.Getenv("OMCPA_RANKING_SERVICE_URL")),
 		DefaultLanguage:   defaultLanguage,
 		CPA:               cpa,
 		IsDemoMode:        demoMode,

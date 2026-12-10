@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"path/filepath"
@@ -78,6 +79,11 @@ type managementAuthFileResponse struct {
 	// CPA rather than CPA; DisplayNameVersion is what a rename must quote back.
 	DisplayName        string `json:"display_name,omitempty"`
 	DisplayNameVersion int64  `json:"display_name_version,omitempty"`
+
+	// Known Claude organization type from CPA's credential snapshot.
+	OrganizationType string `json:"organization_type,omitempty"`
+	// Known Claude rate-limit tier from CPA's credential snapshot.
+	RateLimitTier string `json:"rate_limit_tier,omitempty"`
 }
 
 type managementCredentialRefreshError struct {
@@ -214,11 +220,16 @@ func (h *Handler) listManagementAuthFiles(writer http.ResponseWriter, request *h
 	if files, err := client.AuthFiles(request.Context()); err == nil {
 		rawFiles = files.Files
 		if h.stateCoord != nil {
-			if envelope, coordErr := h.stateCoord.Read(request.Context()); coordErr == nil {
+			if envelope, coordErr := statecoord.ProjectTyped(request.Context(), h.stateCoord, func(state projectedConfigState, _ uint64) (map[string]pendingAuthFileStatus, error) {
+				if len(state.PendingAuthStatus) == 0 {
+					return nil, nil
+				}
+				return maps.Clone(state.PendingAuthStatus), nil
+			}); coordErr == nil {
 				stateVersion = envelope.Version
-				if len(envelope.Data.PendingAuthStatus) > 0 {
+				if len(envelope.Data) > 0 {
 					for idx := range rawFiles {
-						for _, pending := range envelope.Data.PendingAuthStatus {
+						for _, pending := range envelope.Data {
 							if rawFiles[idx].Name != pending.Name && rawFiles[idx].ID != pending.Name {
 								continue
 							}
@@ -237,8 +248,13 @@ func (h *Handler) listManagementAuthFiles(writer http.ResponseWriter, request *h
 			}
 		}
 	} else if h.stateCoord != nil {
-		if envelope, coordErr := h.stateCoord.Read(request.Context()); coordErr == nil && !envelope.Data.AuthFilesUnavailable {
-			rawFiles = envelope.Data.AuthFiles
+		if envelope, coordErr := statecoord.ProjectTyped(request.Context(), h.stateCoord, func(state projectedConfigState, _ uint64) ([]management.AuthFile, error) {
+			if state.AuthFilesUnavailable {
+				return nil, errStateSliceUnavailable
+			}
+			return management.CloneAuthFiles(state.AuthFiles), nil
+		}); coordErr == nil {
+			rawFiles = envelope.Data
 			stateVersion = envelope.Version
 		} else {
 			writeCPAFacadeError(writer, err)
@@ -288,12 +304,13 @@ func (h *Handler) listManagementAuthFiles(writer http.ResponseWriter, request *h
 }
 
 // @Summary Enable or disable a credential auth file
-// @Description Toggle the disabled state of a CPA credential auth file and return the updated state version.
+// @Description Set the disabled state of a uniquely resolved CPA credential. Disabling an auto-paused credential waits for CPA. Other writes may be accepted for later flush unless X-OMC-Sync is 1.
 // @Tags AuthFiles
 // @Accept json
 // @Produce json
 // @Security CookieAuth
 // @Param body body AuthFileStatusPatchRequestDTO true "Auth file status update"
+// @Param X-OMC-Sync header string false "Set to 1 to wait for CPA"
 // @Success 200 {object} AuthFileStatusPatchResponseDTO
 // @Failure 400 {object} ErrorResponseDTO
 // @Failure 401 {object} ErrorResponseDTO
@@ -330,10 +347,10 @@ func (h *Handler) patchManagementAuthFileStatus(writer http.ResponseWriter, requ
 	trimmedAuthIndex := strings.TrimSpace(payload.AuthIndex)
 	if h.stateCoord != nil {
 		var useFallback bool
-		var canonicalSelector string
-		if env, readErr := statecoord.ProjectTyped(request.Context(), h.stateCoord, func(state projectedConfigState, _ uint64) (string, error) {
+		var target operations.CredentialTarget
+		if env, readErr := statecoord.ProjectTyped(request.Context(), h.stateCoord, func(state projectedConfigState, _ uint64) (operations.CredentialTarget, error) {
 			if state.AuthFilesUnavailable {
-				return "", errStateSliceUnavailable
+				return operations.CredentialTarget{}, errStateSliceUnavailable
 			}
 			matches := 0
 			var matched management.AuthFile
@@ -349,25 +366,35 @@ func (h *Handler) patchManagementAuthFileStatus(writer http.ResponseWriter, requ
 				matches++
 			}
 			if matches != 1 {
-				return "", errStateSliceUnavailable
+				return operations.CredentialTarget{}, errStateSliceUnavailable
 			}
-			canonicalName := firstNonEmpty(matched.Name, matched.ID)
-			return encodeAuthFileSelector(canonicalName, strings.TrimSpace(matched.AuthIndex)), nil
+			return operations.CredentialTarget{Name: firstNonEmpty(matched.Name, matched.ID), AuthIndex: strings.TrimSpace(matched.AuthIndex)}, nil
 		}); readErr == nil {
-			canonicalSelector = env.Data
+			target = env.Data
 		} else {
 			useFallback = true
 		}
 
 		if !useFallback {
+			var shouldFlush func(context.Context) (bool, error)
+			if *payload.Disabled && !h.cfg.IsDemoMode && h.repo != nil && target.AuthIndex != "" {
+				// An acknowledged manual disable must outlive a restart. Check ownership
+				// under the same gate that creates it and serializes the CPA write.
+				shouldFlush = func(ctx context.Context) (bool, error) {
+					pause, err := h.repo.GetQuotaAutoPause(ctx, target.AuthIndex)
+					return pause != nil && pause.PausedAtMS != nil, err
+				}
+			}
+			canonicalSelector := encodeAuthFileSelector(target.Name, target.AuthIndex)
 			domain := statecoord.DomainKey(stateDomainAuthFileStatusPrefix + canonicalSelector)
-			version, mutErr := h.mutateCoordinatorWithAudit(
+			version, mutErr := h.mutateCoordinatorWithAuditAndFlushCheck(
 				request,
 				domain,
 				"auth_file.status_update",
 				"auth_file",
 				name,
 				map[string]any{"disabled": *payload.Disabled},
+				shouldFlush,
 				func(state *projectedConfigState) error {
 					if state.AuthFilesUnavailable {
 						useFallback = true
@@ -429,6 +456,10 @@ func (h *Handler) patchManagementAuthFileStatus(writer http.ResponseWriter, requ
 	}
 	if err := h.operationsService().SetCredentialStatus(request.Context(), operations.CredentialTarget{Name: name, AuthIndex: trimmedAuthIndex}, *payload.Disabled, ""); err != nil {
 		_ = h.recordAudit(request, "auth_file.status_update", "auth_file", name, "failure", map[string]any{"error": publicCPAErrorMessage(err)})
+		if err.Error() == "resource_conflict" {
+			writeJSON(writer, http.StatusConflict, map[string]string{"code": "resource_conflict", "error": "credential identity not found or ambiguous"})
+			return
+		}
 		writeCPAFacadeError(writer, err)
 		return
 	}

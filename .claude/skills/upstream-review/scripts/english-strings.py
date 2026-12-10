@@ -74,6 +74,14 @@ PHRASES = {
     "上游未发布配额窗口，读取本身已成功": "The upstream publishes no quota windows; the read itself succeeded.",
     "暂无实时配额数据，可点击刷新获取上游最新额度": "No live quota data yet. Refresh to fetch the latest from upstream.",
     "配额已耗尽": "Quota exhausted",
+    # Partial exhaustion reasons (internal/quota/recommendation.go); the Go source writes 20% as 20%%.
+    "部分模型组配额已耗尽（": "Some model groups are out of quota (",
+    "部分模型组配额已耗尽": "Some model groups are out of quota",
+    "），检测到有可用重置积分储备": "); a reset credit is in reserve",
+    "），其余可用模型组余量不足 20%%": "); the other usable groups have under 20%% left",
+    "），其余可用模型组余量不足 20%": "); the other usable groups have under 20% left",
+    "），其余模型组余量未知": "); the other groups' remaining quota is unknown",
+    "），其余模型组仍可正常使用": "); the other groups are still usable",
 }
 
 # Composed phrases, applied in order: labels first, then the durations they contain.
@@ -106,7 +114,7 @@ def rewrite(text: str) -> str:
 
 # The demonstration's recordings write each sentence once per language, as {"zh": ..., "en": ...}
 # with one string per line. This fork replays English only, so the Chinese line goes.
-RECORDINGS = ["web/src/demo/agentRecording.json", "web/src/demo/playgroundRecording.json"]
+RECORDINGS = ["apps/web/src/features/demo/agentRecording.json", "apps/web/src/features/demo/playgroundRecording.json"]
 RECORDED_CHINESE = re.compile(r'^[ \t]*"zh": ".*",\n(?=[ \t]*"en": ")', re.M)
 
 
@@ -140,6 +148,7 @@ EXPECTED = {
     "X 45分钟配额": "X 45-minute limit",
     "Sonnet 每周用量": "Sonnet weekly usage",
     "每周用量上限 (Weekly)": "Weekly usage limit",
+    "部分模型组配额已耗尽（5-hour），其余模型组余量未知": "Some model groups are out of quota (5-hour); the other groups' remaining quota is unknown",
 }
 
 

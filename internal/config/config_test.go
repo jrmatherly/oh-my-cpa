@@ -2,12 +2,14 @@ package config
 
 import (
 	"bytes"
+	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"regexp"
 	"runtime/debug"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -44,6 +46,14 @@ func TestLoadReadsAuthenticationConfiguration(t *testing.T) {
 	t.Setenv("OMCPA_MASTER_KEY", "01234567890123456789012345678901")
 	t.Setenv("OMCPA_PUBLIC_URL", "https://example.test/omc")
 	for _, name := range []string{"OMCPA_DATA_DIR", "OMCPA_LISTEN_ADDR", "OMCPA_CPA_BASE_URL", "OMCPA_CPA_USAGE_ADDR", "OMCPA_REQUEST_TIMEOUT", "OMCPA_CPA_TLS_SKIP_VERIFY", "OMCPA_CPA_MANAGEMENT_KEY", "OMCPA_VERSION"} {
+		prev, had := os.LookupEnv(name)
+		t.Cleanup(func() {
+			if had {
+				_ = os.Setenv(name, prev)
+			} else {
+				_ = os.Unsetenv(name)
+			}
+		})
 		_ = os.Unsetenv(name)
 	}
 	cfg, err := Load()
@@ -75,6 +85,8 @@ func clearConfigEnv(t *testing.T) {
 		"OMCPA_PUBLIC_URL", "OMCPA_VERSION", "OMCPA_CPA_BASE_URL", "OMCPA_CPA_USAGE_ADDR",
 		"OMCPA_CPA_MANAGEMENT_KEY", "OMCPA_TRUSTED_PROXY_CIDRS", DemoModeEnv, "PORT",
 		"OMCPA_UPDATE_CHECK_ENABLED", "OMCPA_OMC_REPO", "OMCPA_CPA_REPO", DefaultLanguageEnv,
+		"OMCPA_RANKING_SERVICE_URL", "OMCPA_SQLITE_CACHE_SIZE_MB", "OMCPA_SQLITE_MMAP_SIZE_MB",
+		"OMCPA_MODEL_PROVENANCE_INTERVAL", "OMCPA_PRICING_CATALOG_INTERVAL", "OMCPA_CATALOG_REFRESH_COOLDOWN",
 	} {
 		t.Setenv(name, "")
 	}
@@ -109,6 +121,53 @@ func TestLoadLeavesSelfHostDefaultsAlone(t *testing.T) {
 	}
 	if len(cfg.TrustedProxyCIDRs) != 0 {
 		t.Fatalf("trusted proxies defaulted to %v, want none", cfg.TrustedProxyCIDRs)
+	}
+	if cfg.SQLite.CacheSizeMB != DefaultSQLiteCacheSizeMB || cfg.SQLite.MmapSizeMB != DefaultSQLiteMmapSizeMB {
+		t.Fatalf("sqlite defaults = %+v, want cache=%d mmap=%d", cfg.SQLite, DefaultSQLiteCacheSizeMB, DefaultSQLiteMmapSizeMB)
+	}
+}
+
+func TestLoadSQLiteConfig(t *testing.T) {
+	clearConfigEnv(t)
+	t.Setenv("OMCPA_SQLITE_CACHE_SIZE_MB", "64")
+	t.Setenv("OMCPA_SQLITE_MMAP_SIZE_MB", "256")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("load valid sqlite config: %v", err)
+	}
+	if cfg.SQLite.CacheSizeMB != 64 || cfg.SQLite.MmapSizeMB != 256 {
+		t.Fatalf("sqlite config = %+v, want cache=64 mmap=256", cfg.SQLite)
+	}
+
+	for _, invalid := range []struct {
+		env, value string
+		wantErr    error
+	}{
+		{"OMCPA_SQLITE_CACHE_SIZE_MB", "1", nil},
+		{"OMCPA_SQLITE_CACHE_SIZE_MB", "2048", nil},
+		{"OMCPA_SQLITE_CACHE_SIZE_MB", "abc", strconv.ErrSyntax},
+		{"OMCPA_SQLITE_MMAP_SIZE_MB", "-1", nil},
+		{"OMCPA_SQLITE_MMAP_SIZE_MB", "4096", nil},
+		{"OMCPA_SQLITE_MMAP_SIZE_MB", "64m", strconv.ErrSyntax},
+	} {
+		clearConfigEnv(t)
+		t.Setenv(invalid.env, invalid.value)
+		_, err := Load()
+		if err == nil || !strings.Contains(err.Error(), invalid.env) {
+			t.Fatalf("%s=%q error = %v, want error naming %s", invalid.env, invalid.value, err, invalid.env)
+		}
+		if invalid.wantErr != nil && !errors.Is(err, invalid.wantErr) {
+			t.Fatalf("%s=%q error = %v, want errors.Is(_, %v)", invalid.env, invalid.value, err, invalid.wantErr)
+		}
+	}
+}
+
+func TestLoadRankingServiceURL(t *testing.T) {
+	clearConfigEnv(t)
+	t.Setenv("OMCPA_RANKING_SERVICE_URL", " https://ranking.example/ ")
+	cfg, err := Load()
+	if err != nil || cfg.RankingServiceURL != "https://ranking.example/" {
+		t.Fatalf("ranking endpoint = %q, err = %v", cfg.RankingServiceURL, err)
 	}
 }
 
@@ -361,7 +420,7 @@ func TestLoadReadsTheConsoleDefaultLanguage(t *testing.T) {
 	previous := slog.Default()
 	slog.SetDefault(slog.New(slog.NewTextHandler(&warnings, nil)))
 	t.Cleanup(func() { slog.SetDefault(previous) })
-	for _, retired := range []string{"zh", "zh-Hant", "ms"} {
+	for _, retired := range []string{"zh", "zh-Hant", "ms", "vi"} {
 		t.Setenv(DefaultLanguageEnv, retired)
 		warnings.Reset()
 		cfg, err = Load()
@@ -395,7 +454,7 @@ func TestLoadRejectsAnUnknownConsoleDefaultLanguage(t *testing.T) {
 // this list that could be checked from its own side. An operator may configure any language the
 // console reads, so this list has to move with the registry instead of rejecting a new one at boot.
 func TestConsoleLanguagesMatchTheConsoleRegistry(t *testing.T) {
-	source, err := os.ReadFile("../../web/src/i18n/language.ts")
+	source, err := os.ReadFile("../../apps/web/src/shared/i18n/language.ts")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -478,5 +537,37 @@ func TestResolveBuildInfo(t *testing.T) {
 	multiline := resolveBuildInfo("v1.0.0\r\ninjected\x1b[31m", "7df56074", "2026-11-17T02:10:49Z", noBuildInfo)
 	if want := `Oh My CPA Version: v1.0.0\r\ninjected[31m, Commit: 7df56074, BuiltAt: 2026-11-17T02:10:49Z`; multiline.Banner() != want {
 		t.Fatalf("multiline Banner() = %q, want %q", multiline.Banner(), want)
+	}
+}
+
+func TestLoadCatalogRefreshConfig(t *testing.T) {
+	clearConfigEnv(t)
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.Catalog.IsConfigured ||
+		cfg.Catalog.ModelProvenanceInterval != DefaultModelProvenanceInterval ||
+		cfg.Catalog.PricingCatalogInterval != DefaultPricingCatalogInterval ||
+		cfg.Catalog.RefreshCooldown != DefaultCatalogRefreshCooldown {
+		t.Fatalf("defaults = %+v", cfg.Catalog)
+	}
+
+	t.Setenv("OMCPA_MODEL_PROVENANCE_INTERVAL", "0")
+	t.Setenv("OMCPA_PRICING_CATALOG_INTERVAL", "45m")
+	t.Setenv("OMCPA_CATALOG_REFRESH_COOLDOWN", "1m")
+	cfg, err = Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Catalog.ModelProvenanceInterval != 0 ||
+		cfg.Catalog.PricingCatalogInterval != 45*time.Minute ||
+		cfg.Catalog.RefreshCooldown != time.Minute {
+		t.Fatalf("overrides = %+v", cfg.Catalog)
+	}
+
+	t.Setenv("OMCPA_CATALOG_REFRESH_COOLDOWN", "-5s")
+	if _, err := Load(); err == nil {
+		t.Fatal("negative cooldown unexpectedly accepted")
 	}
 }

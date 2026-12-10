@@ -45,13 +45,14 @@ func testTiming() Timing {
 
 // proxyRegistryFixture serves a multi-platform image solely through an authenticated forward proxy.
 type proxyRegistryFixture struct {
-	repository       string
-	directRepository string
-	digest           string
-	proxyURL         string
-	images           map[string]v1.Image
-	requests         atomic.Int64
-	corruptLayer     bool
+	repository         string
+	directRepository   string
+	digest             string
+	proxyURL           string
+	images             map[string]v1.Image
+	requests           atomic.Int64
+	corruptLayerServed atomic.Int64
+	corruptLayer       bool
 
 	corruptManifest bool
 	// vouchedManifest answers the signed digest with content the registry only vouches for in a header.
@@ -149,6 +150,7 @@ func newProxyRegistry(t *testing.T) *proxyRegistryFixture {
 		// Keep the configuration valid so corruption is detected while streaming a layer. The layer
 		// keeps its length and loses one byte's value, so only the checksum can tell it is wrong.
 		if fixture.corruptLayer && !isConfig && strings.Contains(request.URL.Path, "/blobs/") {
+			fixture.corruptLayerServed.Add(1)
 			recorder := httptest.NewRecorder()
 			registryHandler.ServeHTTP(recorder, request)
 			body := recorder.Body.Bytes()
@@ -428,9 +430,10 @@ func TestProxyDownloadsRejectCorruptContent(t *testing.T) {
 			// daemon's handler goroutine has run to count the request. A refused manifest never
 			// starts an upload, so its count is final as soon as the pull returns.
 			loads := 0
+			loadedImageID := ""
 			for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
 				daemon.mu.Lock()
-				loads = daemon.loads
+				loads, loadedImageID = daemon.loads, daemon.loadedImageID
 				daemon.mu.Unlock()
 				if loads == test.loads || time.Now().After(deadline) {
 					break
@@ -439,6 +442,16 @@ func TestProxyDownloadsRejectCorruptContent(t *testing.T) {
 
 			if loads != test.loads {
 				t.Fatalf("archive imports = %d, want %d", loads, test.loads)
+			}
+			wantCorruptLayers := int64(0)
+			if registry.corruptLayer {
+				wantCorruptLayers = 1
+			}
+			if corruptLayers := registry.corruptLayerServed.Load(); corruptLayers != wantCorruptLayers {
+				t.Fatalf("corrupt layers served = %d, want %d", corruptLayers, wantCorruptLayers)
+			}
+			if loadedImageID != "" {
+				t.Fatalf("corrupted content imported an image: %q", loadedImageID)
 			}
 		})
 	}
@@ -668,7 +681,7 @@ func TestVerifyManifest(t *testing.T) {
 }
 
 // The release workflow signs with Node and the updater verifies with Go; this vector
-// was produced by scripts/sign-release-manifest.mjs.
+// was produced by scripts/release/sign-release-manifest.mjs.
 func TestVerifyManifestAcceptsTheReleaseScriptsSignature(t *testing.T) {
 	publicKey := "tnEjBVLjIWZZqc5M7Au8EHXqH2pRDHM/r6dTl2zArvE="
 	manifest := "{\n  \"schema\": 1,\n  \"version\": \"v1.2.3\",\n  \"image\": {\n    \"repository\": \"wiziscool/oh-my-cpa\",\n    \"digest\": \"sha256:abababababababababababababababababababababababababababababababab\"\n  }\n}\n"

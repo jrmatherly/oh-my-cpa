@@ -93,12 +93,22 @@ type usageEventResponse struct {
 		CacheCreation int64 `json:"cache_creation"`
 		Total         int64 `json:"total"`
 	} `json:"tokens"`
-	ResourceID     *string  `json:"resource_id,omitempty"`
-	ResourceName   *string  `json:"resource_name,omitempty"`
-	HasRequestLog  bool     `json:"has_request_log"`
-	CostUSD        *float64 `json:"cost_usd,omitempty"`
-	PricingStatus  string   `json:"pricing_status"`
-	PriceVersionID *int64   `json:"price_version_id,omitempty"`
+	ResourceID     *string              `json:"resource_id,omitempty"`
+	ResourceName   *string              `json:"resource_name,omitempty"`
+	HasRequestLog  bool                 `json:"has_request_log"`
+	CostUSD        *float64             `json:"cost_usd,omitempty"`
+	PluginUsage    *pluginUsageResponse `json:"plugin_usage,omitempty"`
+	PricingStatus  string               `json:"pricing_status"`
+	PriceVersionID *int64               `json:"price_version_id,omitempty"`
+}
+
+// pluginUsageResponse is the primary meter of a supported execution. A missing
+// value means CPA did not report it; it is distinct from an observed zero.
+type pluginUsageResponse struct {
+	PluginID string   `json:"plugin_id"`
+	Name     string   `json:"name"`
+	Unit     string   `json:"unit"`
+	Value    *float64 `json:"value,omitempty"`
 }
 
 func projectUsageEvent(row repository.UsageEventRow) usageEventResponse {
@@ -147,6 +157,9 @@ func projectUsageEvent(row repository.UsageEventRow) usageEventResponse {
 	item.ResourceName = row.ResourceName
 	item.HasRequestLog = row.HasRequestLog
 	item.CostUSD = row.CostUSD
+	if p := row.PluginUsage; p != nil {
+		item.PluginUsage = &pluginUsageResponse{PluginID: p.PluginID, Name: p.Measurement.Name, Unit: p.Measurement.Unit, Value: p.Measurement.Value}
+	}
 	item.PricingStatus = row.PricingStatus
 	item.PriceVersionID = row.PriceVersionID
 	item.Tokens = usageEventTokens(row)
@@ -466,10 +479,15 @@ type UsageEventListResponseDTO struct {
 // UsageEventDetailDTO documents the single-record detail projection returned by GET /v1/usage/events/{id}.
 type UsageEventDetailDTO struct {
 	usageEventResponse
-	FailBody        string                          `json:"fail_body"`
-	ResponseHeaders []usage.ResponseHeader          `json:"response_headers"`
-	AccessProvider  string                          `json:"access_provider"`
-	IsNativeKey     bool                            `json:"is_native_key"`
+	FailBody        string                 `json:"fail_body"`
+	ResponseHeaders []usage.ResponseHeader `json:"response_headers"`
+	AccessProvider  string                 `json:"access_provider"`
+	IsNativeKey     bool                   `json:"is_native_key"`
+	// ClientIP is the address that names the caller, not the peer that delivered the
+	// request: it is the address CPA resolved from the forwarded headers when it
+	// publishes one, and otherwise the stored peer, except that a record holding only
+	// the tunnel connector's loopback is read as the last valid hop of an untruncated
+	// forwarded chain (see usage.ClientAddress).
 	ClientIP        string                          `json:"client_ip"`
 	XForwardedFor   string                          `json:"x_forwarded_for"`
 	FailCode        string                          `json:"fail_code,omitempty"`
@@ -575,7 +593,8 @@ func (h *Handler) listUsageEvents(writer http.ResponseWriter, request *http.Requ
 		}
 		filter.SinceID = since
 	}
-	if h.repo != nil {
+	if h.repo != nil && (len(filter.APIGroupKeys) > 0 || len(filter.Models) > 0 || len(filter.ResponseModels) > 0 ||
+		len(filter.ModelAliases) > 0 || len(filter.Providers) > 0 || len(filter.AuthIndexes) > 0 || len(filter.ClientAgents) > 0) {
 		dimFilters := map[repository.UsageDimension][]string{
 			repository.UsageDimensionKey:           filter.APIGroupKeys,
 			repository.UsageDimensionModel:         filter.Models,
@@ -597,7 +616,7 @@ func (h *Handler) listUsageEvents(writer http.ResponseWriter, request *http.Requ
 		filter.AuthIndexes = dimFilters[repository.UsageDimensionCredential]
 		filter.ClientAgents = resolvedAgents
 	}
-	page, err := h.repo.ListUsageEvents(request.Context(), filter)
+	page, err := h.repo.ListUsageEventsWithPluginUsage(request.Context(), filter)
 	if err != nil {
 		// A filter the repository refuses is still a malformed request. Its own
 		// message names internal columns, so the response stays generic.
@@ -748,6 +767,16 @@ func (h *Handler) getUsageEvent(writer http.ResponseWriter, request *http.Reques
 // already enriched the way the list enriches it, plus the endpoint and client
 // metadata the list view deliberately omits.
 func projectUsageEventDetail(row repository.UsageEventRow, item usageEventResponse) map[string]any {
+	var clientIP *string
+	if row.ClientIP != nil {
+		forwardedFor := ""
+		if row.XForwardedFor != nil {
+			forwardedFor = *row.XForwardedFor
+		}
+		if resolved := usage.ClientAddress(*row.ClientIP, forwardedFor); resolved != "" {
+			clientIP = &resolved
+		}
+	}
 	detail := map[string]any{
 		"id":                           item.ID,
 		"event_key":                    item.EventKey,
@@ -791,7 +820,7 @@ func projectUsageEventDetail(row repository.UsageEventRow, item usageEventRespon
 		"cost_usd":                     row.CostUSD,
 		"pricing_status":               row.PricingStatus,
 		"price_version_id":             row.PriceVersionID,
-		"client_ip":                    row.ClientIP,
+		"client_ip":                    clientIP,
 		"x_forwarded_for":              row.XForwardedFor,
 		"user_agent":                   row.UserAgent,
 	}
@@ -801,6 +830,9 @@ func projectUsageEventDetail(row repository.UsageEventRow, item usageEventRespon
 	}
 	if item.APIKeyAlias != "" {
 		detail["api_key_alias"] = item.APIKeyAlias
+	}
+	if item.PluginUsage != nil {
+		detail["plugin_usage"] = item.PluginUsage
 	}
 	if code := usage.NormalizeFailureCode(row.FailCode); row.Failed && code != "" {
 		detail["fail_code"] = code
