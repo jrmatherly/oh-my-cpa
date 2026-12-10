@@ -1093,4 +1093,17 @@ describe('RankingPage with ranking turned off', () => {
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
     expect(statusReads).toBe(1);
   });
+
+  it('still retries a status read that failed for another reason', async () => {
+    let statusReads = 0;
+    api.on('GET', '/management/ranking/status', () => {
+      statusReads += 1;
+      return statusReads === 1 ? json({ error: 'cache warming up', code: 'ranking_unavailable' }, 503) : ACTIVE_STATUS;
+    });
+    api.on('GET', '/management/ranking/leaderboard', ({ query }) => ({ ...LEADERBOARD_COST, board: query.get('board') as RankingLeaderboardResponse['board'] }));
+
+    mount('/ranking');
+    await waitFor(() => expect(statusReads).toBe(2), { timeout: 4000 });
+    expect(screen.queryByTestId('ranking-disabled-notice')).toBeNull();
+  });
 });

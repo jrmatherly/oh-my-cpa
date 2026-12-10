@@ -96,8 +96,9 @@ func (h *Handler) rankingReady(writer http.ResponseWriter) bool {
 	return true
 }
 
-// writeRankingUnavailable tells a console the fork turned ranking off apart from a service
-// that failed to start, so the page can say so instead of offering a retry.
+// writeRankingUnavailable tells a console whose OMCPA_RANKING_ENABLED is off apart from one whose
+// service is missing for another reason, so the page can say ranking is off instead of offering
+// a retry. Demo mode builds no service either and answers its reads from fixtures first.
 func (h *Handler) writeRankingUnavailable(writer http.ResponseWriter) {
 	if !h.cfg.RankingEnabled {
 		writeErrorCode(writer, http.StatusServiceUnavailable, "ranking_disabled", "ranking is turned off")

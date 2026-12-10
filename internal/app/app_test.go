@@ -108,3 +108,28 @@ func TestNewReportsUnwritableDataDirectoryWithProcessIdentity(t *testing.T) {
 		t.Fatalf("permission error must name directory %q and %q, got: %v", readOnlyDir, wantIdentity, err)
 	}
 }
+
+// Fork: the usage ranking reports to a third-party service, so a console builds it only when
+// OMCPA_RANKING_ENABLED asks; without the service nothing can reach the ranking host.
+func TestRankingServiceIsBuiltOnlyWhenEnabled(t *testing.T) {
+	for _, enabled := range []bool{false, true} {
+		t.Setenv("OMCPA_MASTER_KEY", "app-test-master-key-0123456789abcdef")
+		t.Setenv("OMCPA_DATA_DIR", t.TempDir())
+		t.Setenv("OMCPA_USAGE_INGEST_MODE", "off")
+		t.Setenv("OMCPA_UPDATE_CHECK_ENABLED", "false")
+		t.Setenv("OMCPA_RANKING_ENABLED", fmt.Sprint(enabled))
+		cfg, err := config.Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg.DatabasePath = filepath.Join(cfg.DataDir, "app.db")
+		application, err := New(context.Background(), cfg, slog.New(slog.NewTextHandler(io.Discard, nil)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if built := application.ranking != nil; built != enabled {
+			t.Errorf("OMCPA_RANKING_ENABLED=%v built the ranking service: %v", enabled, built)
+		}
+		_ = application.Close()
+	}
+}
