@@ -869,7 +869,7 @@ export const RankingPage: React.FC = () => {
             <RefreshButton
               onRefresh={() => {
                 // One refresh at a time: a later one could otherwise land first and lose to the earlier one's guard.
-                if (!refreshAllMutation.isPending) {
+                if (!refreshAllMutation.isPending && canReadBoards) {
                   refreshAllMutation.mutate({
                     period,
                     startedAt: Date.now(),
@@ -1013,7 +1013,7 @@ export const RankingPage: React.FC = () => {
       />
 
       <RankingSpecialtyModal
-        board={openSpecialty}
+        board={canReadBoards ? openSpecialty : null}
         period={period}
         periodLabel={t(PERIOD_LABEL_KEYS[period])}
         myClientId={myClientId}

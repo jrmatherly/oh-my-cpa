@@ -1267,7 +1267,8 @@ describe('RankingPage with ranking turned off', () => {
     });
     api.on('GET', '/management/ranking/leaderboard', () => json({ error: 'ranking is turned off', code: 'ranking_disabled' }, 503));
 
-    mount('/ranking');
+    // A specialty deep link opens its modal over the page; it must wait for the status too.
+    mount('/ranking?specialty=cache');
     await screen.findByTestId('ranking-disabled-notice');
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
     expect(statusReads).toBe(1);
@@ -1285,5 +1286,13 @@ describe('RankingPage with ranking turned off', () => {
     mount('/ranking');
     await waitFor(() => expect(statusReads).toBe(2), { timeout: 4000 });
     expect(screen.queryByTestId('ranking-disabled-notice')).toBeNull();
+  });
+
+  it('opens a specialty deep link once the status says ranking is on', async () => {
+    api.on('GET', '/management/ranking/status', () => ACTIVE_STATUS);
+    api.on('GET', '/management/ranking/leaderboard', ({ query }) => ({ ...LEADERBOARD_COST, board: query.get('board') as RankingLeaderboardResponse['board'] }));
+
+    mount('/ranking?specialty=ttft');
+    expect(await screen.findByRole('dialog', { name: 'First-token latency' })).toBeTruthy();
   });
 });
