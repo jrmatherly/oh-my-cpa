@@ -50,6 +50,7 @@ func recordedCPARequests(recorder *cpaRecorder) []recordedCPARequest {
 }
 
 func TestManagementOAuthExcludedModelsRoundTrip(t *testing.T) {
+	t.Parallel()
 	state := map[string][]string{
 		"Codex":          {" GPT-5-Mini ", "gpt-5-mini", "gpt-4*"},
 		"claude":         {"claude-3-5-sonnet"},
@@ -125,6 +126,7 @@ func TestManagementOAuthExcludedModelsRoundTrip(t *testing.T) {
 }
 
 func TestManagementOAuthExcludedModelsRequireReadback(t *testing.T) {
+	t.Parallel()
 	handler := func(writer http.ResponseWriter, request *http.Request) {
 		writer.Header().Set("Content-Type", "application/json")
 		if request.Method == http.MethodGet && request.URL.Path == "/v8/management/config" {
@@ -144,6 +146,7 @@ func TestManagementOAuthExcludedModelsRequireReadback(t *testing.T) {
 }
 
 func TestManagementOAuthExcludedModelsGuardrails(t *testing.T) {
+	t.Parallel()
 	client, baseURL, recorder := startAuthFilesTestServer(t, "management-secret-value", oauthExcludedModelsUpstream(t, map[string][]string{}))
 	base := baseURL + "/omc/api/v1/management/auth-files/excluded-models"
 	tooMany := make([]string, 0, managementOAuthExcludedModelRuleLimit+1)
@@ -173,6 +176,7 @@ func TestManagementOAuthExcludedModelsGuardrails(t *testing.T) {
 }
 
 func TestManagementOAuthProviderModels(t *testing.T) {
+	t.Parallel()
 	handler := func(writer http.ResponseWriter, request *http.Request) {
 		writer.Header().Set("Content-Type", "application/json")
 		switch request.URL.Path {
@@ -255,6 +259,7 @@ func TestManagementOAuthProviderModels(t *testing.T) {
 }
 
 func TestManagementOAuthProviderModelsPreserveUpstreamFailure(t *testing.T) {
+	t.Parallel()
 	client, baseURL, _ := startAuthFilesTestServer(t, "management-secret-value", func(writer http.ResponseWriter, request *http.Request) {
 		if request.URL.Path == "/v8/management/routing/model-definitions/codex" {
 			writer.WriteHeader(http.StatusServiceUnavailable)
@@ -270,6 +275,7 @@ func TestManagementOAuthProviderModelsPreserveUpstreamFailure(t *testing.T) {
 }
 
 func TestManagementOAuthProviderModelsCopilotPrefix(t *testing.T) {
+	t.Parallel()
 	client, baseURL, _ := startAuthFilesTestServer(t, "management-secret-value", func(writer http.ResponseWriter, request *http.Request) {
 		writer.Header().Set("Content-Type", "application/json")
 		if request.URL.Path == "/v8/management/routing/model-definitions/copilot" {
@@ -295,6 +301,7 @@ func TestManagementOAuthProviderModelsCopilotPrefix(t *testing.T) {
 }
 
 func TestManagementOAuthExcludedModelsAuditFailure(t *testing.T) {
+	t.Parallel()
 	for _, outcome := range []string{"attempt", "success"} {
 		t.Run(outcome, func(t *testing.T) {
 			state := map[string][]string{"codex": {"original-model"}, "claude": {"claude-*"}}

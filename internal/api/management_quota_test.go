@@ -8,7 +8,9 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -21,7 +23,16 @@ import (
 )
 
 func TestManagementQuotaEndpoints(t *testing.T) {
+	t.Parallel()
 	const managementKey = "management-secret"
+
+	// Derive credit expiries from a single test-start instant so credit-1 stays
+	// eligible and earlier than credit-2 regardless of the calendar date.
+	now := time.Now().UTC().Truncate(time.Second)
+	creditGrantedAt := now.Add(-24 * time.Hour).Unix()
+	credit1ExpiresAt := now.Add(24 * time.Hour).Unix()
+	credit2ExpiresAt := now.Add(48 * time.Hour).Unix()
+	credit3ExpiresAt := now.Add(12 * time.Hour).Unix()
 
 	var cpaResetCalledWith string
 	var shouldFailReset bool
@@ -101,7 +112,7 @@ func TestManagementQuotaEndpoints(t *testing.T) {
 					"body": {"code": "reset"}
 				}`))
 			} else if strings.Contains(payload.URL, "rate-limit-reset-credits") {
-				_, _ = writer.Write([]byte(`{
+				_, _ = fmt.Fprintf(writer, `{
 					"status_code": 200,
 					"body": {
 						"available_count": 2,
@@ -110,26 +121,26 @@ func TestManagementQuotaEndpoints(t *testing.T) {
 								"id": "credit-1",
 								"status": "available",
 								"reset_type": "codex_rate_limits",
-								"granted_at": "1790000000",
-								"expires_at": "1810000000"
+								"granted_at": "%d",
+								"expires_at": "%d"
 							},
 							{
 								"id": "credit-2",
 								"status": "available",
 								"reset_type": "codex_rate_limits",
-								"granted_at": "1790000000",
-								"expires_at": "1820000000"
+								"granted_at": "%d",
+								"expires_at": "%d"
 							},
 							{
 								"id": "credit-3",
 								"status": "used",
 								"reset_type": "codex_rate_limits",
-								"granted_at": "1790000000",
-								"expires_at": "1805000000"
+								"granted_at": "%d",
+								"expires_at": "%d"
 							}
 						]
 					}
-				}`))
+				}`, creditGrantedAt, credit1ExpiresAt, creditGrantedAt, credit2ExpiresAt, creditGrantedAt, credit3ExpiresAt)
 			} else if strings.Contains(payload.URL, "backend-api/wham/usage") {
 				_, _ = writer.Write([]byte(`{
 					"status_code": 200,
@@ -171,7 +182,6 @@ func TestManagementQuotaEndpoints(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	now := time.Now().UTC().Truncate(time.Second)
 	if err := handler.repo.UpsertInstance(context.Background(), domain.CPAInstance{
 		ID:                      "default",
 		Name:                    "Default",
@@ -300,13 +310,14 @@ func TestManagementQuotaEndpoints(t *testing.T) {
 	}
 	var redeemResult struct {
 		Status          string `json:"status"`
+		CreditID        string `json:"credit_id"`
 		CooldownCleared bool   `json:"cooldown_cleared"`
 	}
 	if err := json.NewDecoder(redeemResp.Body).Decode(&redeemResult); err != nil {
 		t.Fatalf("decode redeem result failed: %v", err)
 	}
-	if redeemResult.Status != "ok" || !redeemResult.CooldownCleared {
-		t.Errorf("redeem result = %+v, want status ok with cooldown cleared", redeemResult)
+	if redeemResult.Status != "ok" || redeemResult.CreditID != "credit-1" || !redeemResult.CooldownCleared {
+		t.Errorf("redeem result = %+v, want status ok, credit_id credit-1, cooldown cleared", redeemResult)
 	}
 	if cpaResetCalledWith != "codex-idx-1" {
 		t.Errorf("redeem cpaResetCalledWith = %q, want codex-idx-1", cpaResetCalledWith)
@@ -322,6 +333,41 @@ func TestManagementQuotaEndpoints(t *testing.T) {
 	}
 	if !strings.Contains(cpaConsumeBody, "redeem_request_id") {
 		t.Errorf("consume body = %q, want a redeem_request_id", cpaConsumeBody)
+	}
+	var selectedCredit struct {
+		CreditID string `json:"credit_id"`
+	}
+	if err := json.Unmarshal([]byte(cpaConsumeBody), &selectedCredit); err != nil {
+		t.Fatal(err)
+	}
+	if selectedCredit.CreditID != "credit-1" {
+		t.Errorf("consume credit_id = %q, want the earliest-expiring available credit", selectedCredit.CreditID)
+	}
+
+	// Explicit credit_id spends the requested card instead of the earliest one.
+	explicitResp, err := client.Post(appServer.URL+"/api/v1/management/quota/redeem-credit", "application/json", bytes.NewBufferString(`{"auth_index":"codex-idx-1","credit_id":"credit-2"}`))
+	if err != nil {
+		t.Fatalf("POST /redeem-credit with explicit credit_id failed: %v", err)
+	}
+	defer explicitResp.Body.Close()
+	if explicitResp.StatusCode != http.StatusOK {
+		t.Fatalf("explicit redeem status = %d, want 200", explicitResp.StatusCode)
+	}
+	var explicitResult struct {
+		Status   string `json:"status"`
+		CreditID string `json:"credit_id"`
+	}
+	if err := json.NewDecoder(explicitResp.Body).Decode(&explicitResult); err != nil {
+		t.Fatalf("decode explicit redeem result failed: %v", err)
+	}
+	if explicitResult.Status != "ok" || explicitResult.CreditID != "credit-2" {
+		t.Errorf("explicit redeem result = %+v, want status ok and credit_id credit-2", explicitResult)
+	}
+	if err := json.Unmarshal([]byte(cpaConsumeBody), &selectedCredit); err != nil {
+		t.Fatal(err)
+	}
+	if selectedCredit.CreditID != "credit-2" {
+		t.Errorf("explicit consume credit_id = %q, want credit-2", selectedCredit.CreditID)
 	}
 
 	// Redemption remains successful when the separate gateway clear fails, but
@@ -380,6 +426,7 @@ func TestManagementQuotaEndpoints(t *testing.T) {
 }
 
 func TestQuotaSnapshotRoundTripsResetGrants(t *testing.T) {
+	t.Parallel()
 	handler := capacityTestHandler(t)
 	ctx := context.Background()
 	nowMS := time.Now().UnixMilli()
@@ -406,6 +453,7 @@ func TestQuotaSnapshotRoundTripsResetGrants(t *testing.T) {
 }
 
 func TestQuotaOverviewAdvertisesPluginRefresh(t *testing.T) {
+	t.Parallel()
 	const managementKey = "management-secret"
 	cpaServer := newFakeCPA(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		if request.Header.Get("Authorization") != "Bearer "+managementKey {
@@ -471,6 +519,7 @@ func TestQuotaOverviewAdvertisesPluginRefresh(t *testing.T) {
 }
 
 func TestQuotaSnapshotRoundTripsPlanLabelsWithoutRewritingHistory(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct{ provider, planType, label, tier string }{
 		{"kimi", "standard", "Kimi For Coding", "standard"},
 		{"codex", "pro_max", "Pro 500", "elite"},
@@ -502,6 +551,7 @@ func TestQuotaSnapshotRoundTripsPlanLabelsWithoutRewritingHistory(t *testing.T) 
 }
 
 func TestBatchQuotaRefreshPreservesEmptyQuotasAndTotal(t *testing.T) {
+	t.Parallel()
 	fakeCPA := newFakeCPA(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		writer.Header().Set("Content-Type", "application/json")
 		if strings.HasPrefix(request.URL.Path, "/v8/management/credentials") {
@@ -512,7 +562,7 @@ func TestBatchQuotaRefreshPreservesEmptyQuotasAndTotal(t *testing.T) {
 	}))
 	t.Cleanup(fakeCPA.Close)
 
-	db, err := repository.Open(context.Background(), fmt.Sprintf("file:mem_quota_empty_batch_%d?mode=memory&cache=shared", time.Now().UnixNano()))
+	db, err := repository.Open(context.Background(), apiMemoryDSN())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -562,5 +612,509 @@ func TestBatchQuotaRefreshPreservesEmptyQuotasAndTotal(t *testing.T) {
 	const want = `{"status":"ok","quotas":[],"total":0}`
 	if strings.TrimSpace(rawBody.String()) != want {
 		t.Fatalf("body = %s, want %s", strings.TrimSpace(rawBody.String()), want)
+	}
+}
+
+// Preflight refusals happen before POST /consume and carry stable error codes so
+// clients can separate "no credit was touched" from an uncertain consume outcome.
+func TestRedeemQuotaCreditDistinguishesPreflightRefusalsFromUnknownConsumeOutcome(t *testing.T) {
+	t.Parallel()
+	const managementKey = "management-secret"
+	now := time.Now().UTC().Truncate(time.Second)
+	validExpiry := now.Add(24 * time.Hour).Unix()
+
+	for _, tc := range []struct {
+		name             string
+		requestBody      string
+		bankStatus       int
+		bankBody         string
+		consumeBody      string
+		wantHTTPStatus   int
+		wantCode         string
+		wantConsumeCalls int
+	}{
+		{
+			name:             "unreadable credit bank refuses without consuming",
+			requestBody:      `{"auth_index":"codex-idx-1"}`,
+			bankStatus:       http.StatusServiceUnavailable,
+			bankBody:         `{}`,
+			wantHTTPStatus:   http.StatusBadGateway,
+			wantCode:         quotaResetCreditBankUnreadableCode,
+			wantConsumeCalls: 0,
+		},
+		{
+			name:             "no eligible credit refuses without consuming",
+			requestBody:      `{"auth_index":"codex-idx-1"}`,
+			bankStatus:       http.StatusOK,
+			bankBody:         `{"available_count":0,"credits":[]}`,
+			wantHTTPStatus:   http.StatusConflict,
+			wantCode:         quotaResetCreditUnavailableCode,
+			wantConsumeCalls: 0,
+		},
+		{
+			name:             "unavailable explicit credit refuses without falling back to another card",
+			requestBody:      `{"auth_index":"codex-idx-1","credit_id":"credit-gone"}`,
+			bankStatus:       http.StatusOK,
+			bankBody:         fmt.Sprintf(`{"available_count":1,"credits":[{"id":"credit-1","status":"available","reset_type":"codex_rate_limits","expires_at":"%d"}]}`, validExpiry),
+			wantHTTPStatus:   http.StatusConflict,
+			wantCode:         quotaResetCreditNotAvailableCode,
+			wantConsumeCalls: 0,
+		},
+		{
+			name:             "unconfirmed consume response remains an unknown outcome without preflight code",
+			requestBody:      `{"auth_index":"codex-idx-1"}`,
+			bankStatus:       http.StatusOK,
+			bankBody:         fmt.Sprintf(`{"available_count":1,"credits":[{"id":"credit-1","status":"available","reset_type":"codex_rate_limits","expires_at":"%d"}]}`, validExpiry),
+			consumeBody:      `{}`,
+			wantHTTPStatus:   http.StatusBadGateway,
+			wantCode:         "",
+			wantConsumeCalls: 1,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			consumeCalls := 0
+			cpaServer := newFakeCPA(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+				if request.Header.Get("Authorization") != "Bearer "+managementKey {
+					writer.WriteHeader(http.StatusUnauthorized)
+					return
+				}
+				writer.Header().Set("Content-Type", "application/json")
+				switch request.URL.Path {
+				case "/v8/management/credentials":
+					_, _ = writer.Write([]byte(`{"files":[{"id":"file-1","name":"codex-main.json","auth_index":"codex-idx-1","type":"codex","provider":"codex","disabled":false}]}`))
+				case "/v8/management/requests/api-call":
+					var payload struct {
+						URL string `json:"url"`
+					}
+					_ = json.NewDecoder(request.Body).Decode(&payload)
+					if strings.HasSuffix(payload.URL, "/rate-limit-reset-credits/consume") {
+						consumeCalls++
+						_, _ = fmt.Fprintf(writer, `{"status_code":200,"body":%s}`, tc.consumeBody)
+						return
+					}
+					if strings.Contains(payload.URL, "rate-limit-reset-credits") {
+						_, _ = fmt.Fprintf(writer, `{"status_code":%d,"body":%s}`, tc.bankStatus, tc.bankBody)
+						return
+					}
+					_, _ = writer.Write([]byte(`{"status_code":200,"body":{}}`))
+				default:
+					writer.WriteHeader(http.StatusNotFound)
+				}
+			}))
+			defer cpaServer.Close()
+
+			handler := testHandler(t, "")
+			appServer := httptest.NewServer(handler.Router())
+			defer appServer.Close()
+
+			cipher, err := crypto.New("01234567890123456789012345678901")
+			if err != nil {
+				t.Fatal(err)
+			}
+			ciphertext, nonce, err := cipher.Encrypt([]byte(managementKey))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := handler.repo.UpsertInstance(context.Background(), domain.CPAInstance{
+				ID:                      "default",
+				Name:                    "Default",
+				BaseURL:                 cpaServer.URL,
+				UsageAddr:               strings.TrimPrefix(cpaServer.URL, "http://"),
+				ManagementKeyCiphertext: ciphertext,
+				ManagementKeyNonce:      nonce,
+				CreatedAt:               now,
+				UpdatedAt:               now,
+			}); err != nil {
+				t.Fatal(err)
+			}
+
+			client := signedInClient(t, appServer.URL+"/api/auth/login", managementKey)
+			resp, err := client.Post(appServer.URL+"/api/v1/management/quota/redeem-credit", "application/json", bytes.NewBufferString(tc.requestBody))
+			if err != nil {
+				t.Fatalf("POST /redeem-credit failed: %v", err)
+			}
+			defer resp.Body.Close()
+
+			if resp.StatusCode != tc.wantHTTPStatus {
+				t.Fatalf("status = %d, want %d", resp.StatusCode, tc.wantHTTPStatus)
+			}
+			var payload ErrorResponseDTO
+			if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+				t.Fatalf("decode error payload: %v", err)
+			}
+			if payload.Code != tc.wantCode {
+				t.Errorf("code = %q, want %q (error=%q)", payload.Code, tc.wantCode, payload.Error)
+			}
+			if payload.Error == "" {
+				t.Errorf("error message is empty, want human-readable diagnostic")
+			}
+			if consumeCalls != tc.wantConsumeCalls {
+				t.Errorf("consume calls = %d, want %d", consumeCalls, tc.wantConsumeCalls)
+			}
+		})
+	}
+}
+
+func TestQuotaOverviewAndDetailRecomputeProviderAvailability(t *testing.T) {
+	t.Parallel()
+	const managementKey = "management-secret"
+	now := time.Now().UTC().Truncate(time.Second)
+
+	cpaServer := newFakeCPA(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.Header.Get("Authorization") != "Bearer "+managementKey {
+			writer.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		writer.Header().Set("Content-Type", "application/json")
+		if request.URL.Path == "/v8/management/credentials" {
+			_, _ = writer.Write([]byte(`{"files":[
+				{"id":"ag-1","name":"student-pro.json","auth_index":"ag-partial","type":"antigravity","provider":"antigravity","disabled":false},
+				{"id":"ag-2","name":"all-spent.json","auth_index":"ag-spent","type":"antigravity","provider":"antigravity","disabled":false},
+				{"id":"wb-1","name":"workbuddy-ai.json","auth_index":"wb-extra","type":"workbuddy","provider":"workbuddy","oauth_provider":"workbuddy-ai","quota_plugin_id":"omc-workbuddy-oauth","quota_provider":"workbuddy","supports_quota":true},
+				{"id":"wb-2","name":"workbuddy.json","auth_index":"wb-legacy","type":"workbuddy","provider":"workbuddy","quota_provider":"workbuddy","supports_quota":true}
+			]}`))
+			return
+		}
+		if request.URL.Path == "/v8/management/plugins" {
+			_, _ = writer.Write([]byte(`{"plugins":[{"id":"omc-workbuddy-oauth","registered":true,"supports_quota":true,"quota_provider":"workbuddy"}]}`))
+			return
+		}
+		_, _ = writer.Write([]byte(`{}`))
+	}))
+	defer cpaServer.Close()
+
+	handler := testHandler(t, "")
+	appServer := httptest.NewServer(handler.Router())
+	defer appServer.Close()
+
+	cipher, err := crypto.New("01234567890123456789012345678901")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ciphertext, nonce, err := cipher.Encrypt([]byte(managementKey))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := handler.repo.UpsertInstance(context.Background(), domain.CPAInstance{
+		ID:                      "default",
+		Name:                    "Default",
+		BaseURL:                 cpaServer.URL,
+		UsageAddr:               strings.TrimPrefix(cpaServer.URL, "http://"),
+		ManagementKeyCiphertext: ciphertext,
+		ManagementKeyNonce:      nonce,
+		CreatedAt:               now,
+		UpdatedAt:               now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx := context.Background()
+	obsMS := now.UnixMilli()
+	rem := func(v float64) *float64 { return &v }
+	resetMS := now.Add(3 * time.Hour).UnixMilli()
+	// Persist legacy snapshots marked "exhausted" to prove read-time recomputation
+	// fixes existing Antigravity snapshots without requiring a migration or manual refresh.
+	partialWinJSON, _ := json.Marshal([]quota.QuotaWindow{
+		{ID: "ag_gem_5h", Label: "Gemini Models · 5-hour limit", Scope: "group", RemainingPercent: rem(26), ResetAtMS: &resetMS},
+		{ID: "ag_gem_7d", Label: "Gemini Models · Weekly limit", Scope: "group", RemainingPercent: rem(82), ResetAtMS: &resetMS},
+		{ID: "ag_claude_5h", Label: "Claude and GPT models · 5-hour limit", Scope: "group", RemainingPercent: rem(0), ResetAtMS: &resetMS},
+		{ID: "ag_claude_7d", Label: "Claude and GPT models · Weekly limit", Scope: "group", RemainingPercent: rem(50), ResetAtMS: &resetMS},
+	})
+	spentWinJSON, _ := json.Marshal([]quota.QuotaWindow{
+		{ID: "ag_gem_5h", Label: "Gemini Models · 5-hour limit", Scope: "group", RemainingPercent: rem(0), ResetAtMS: &resetMS},
+		{ID: "ag_claude_5h", Label: "Claude and GPT models · 5-hour limit", Scope: "group", RemainingPercent: rem(0), ResetAtMS: &resetMS},
+	})
+	workBuddyWinJSON, _ := json.Marshal([]quota.QuotaWindow{
+		{ID: "ag_WorkBuddy_bucket_0_0", Label: "WorkBuddy · Total credits", Scope: "group", RemainingPercent: rem(100.0 / 773 * 100), ResetAtMS: &resetMS},
+		{ID: "ag_WorkBuddy_bucket_0_1", Label: "WorkBuddy · Credits", Scope: "group", RemainingPercent: rem(0), ResetAtMS: &resetMS},
+		{ID: "ag_WorkBuddy_bucket_0_2", Label: "WorkBuddy · Extra credits", Scope: "group", RemainingPercent: rem(100.0 / 273 * 100)},
+	})
+	for _, snap := range []repository.QuotaSnapshotRecord{
+		{AuthIndex: "ag-partial", Provider: "antigravity", Status: "exhausted", WindowsJSON: string(partialWinJSON), ObservedAtMS: obsMS},
+		{AuthIndex: "ag-spent", Provider: "antigravity", Status: "exhausted", WindowsJSON: string(spentWinJSON), ObservedAtMS: obsMS},
+		{AuthIndex: "wb-extra", Provider: "workbuddy", Status: "exhausted", WindowsJSON: string(workBuddyWinJSON), ObservedAtMS: obsMS},
+		{AuthIndex: "wb-legacy", Provider: "workbuddy", Status: "exhausted", WindowsJSON: string(workBuddyWinJSON), ObservedAtMS: obsMS},
+	} {
+		if err := handler.repo.SaveQuotaSnapshot(ctx, snap); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	client := signedInClient(t, appServer.URL+"/api/auth/login", managementKey)
+	resp, err := client.Get(appServer.URL + "/api/v1/management/quota")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("overview status = %d", resp.StatusCode)
+	}
+	var overview struct {
+		Summary quota.QuotaOverviewSummary `json:"summary"`
+		Quotas  []QuotaItemDTO             `json:"quotas"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&overview); err != nil {
+		t.Fatal(err)
+	}
+	if overview.Summary.ExhaustedCount != 1 || overview.Summary.WarningCount != 3 {
+		t.Fatalf("summary = %+v, want exhausted_count=1 warning_count=3", overview.Summary)
+	}
+	byIndex := make(map[string]QuotaItemDTO, len(overview.Quotas))
+	for _, q := range overview.Quotas {
+		byIndex[q.AuthIndex] = q
+	}
+	partial := byIndex["ag-partial"]
+	if partial.Status != "warning" || partial.QuotaExceeded || len(partial.ExhaustedPools) != 1 || partial.ExhaustedPools[0] != "Claude and GPT models" {
+		t.Fatalf("partial item = status:%q quota_exceeded:%v exhausted_pools:%v", partial.Status, partial.QuotaExceeded, partial.ExhaustedPools)
+	}
+	spent := byIndex["ag-spent"]
+	if spent.Status != "exhausted" || !spent.QuotaExceeded || len(spent.ExhaustedPools) != 0 {
+		t.Fatalf("spent item = status:%q quota_exceeded:%v exhausted_pools:%v", spent.Status, spent.QuotaExceeded, spent.ExhaustedPools)
+	}
+
+	detailResp, err := client.Get(appServer.URL + "/api/v1/management/quota/ag-partial")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer detailResp.Body.Close()
+	if detailResp.StatusCode != http.StatusOK {
+		t.Fatalf("detail status = %d", detailResp.StatusCode)
+	}
+	var detail struct {
+		Quota quota.NormalizedQuota `json:"quota"`
+	}
+	if err := json.NewDecoder(detailResp.Body).Decode(&detail); err != nil {
+		t.Fatal(err)
+	}
+	if detail.Quota.Status != "warning" || len(detail.Quota.ExhaustedPools) != 1 || detail.Quota.ExhaustedPools[0] != "Claude and GPT models" {
+		t.Fatalf("detail quota = status:%q exhausted_pools:%v", detail.Quota.Status, detail.Quota.ExhaustedPools)
+	}
+
+	assertWorkBuddyWindows := func(windows []quota.QuotaWindow) {
+		t.Helper()
+		if len(windows) != 3 || windows[0].IsDisplayOnly || !windows[1].IsDisplayOnly || !windows[2].IsDisplayOnly {
+			t.Fatalf("WorkBuddy windows = %+v; want the full breakdown with only Total credits gating", windows)
+		}
+	}
+	for _, index := range []string{"wb-extra", "wb-legacy"} {
+		workBuddy := byIndex[index]
+		if workBuddy.Status != "warning" || workBuddy.QuotaExceeded {
+			t.Fatalf("WorkBuddy overview = %+v", workBuddy)
+		}
+		assertWorkBuddyWindows(workBuddy.Windows)
+	}
+	wbResp, err := client.Get(appServer.URL + "/api/v1/management/quota/wb-extra")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer wbResp.Body.Close()
+	var wbDetail struct {
+		Quota quota.NormalizedQuota `json:"quota"`
+	}
+	if err := json.NewDecoder(wbResp.Body).Decode(&wbDetail); err != nil {
+		t.Fatal(err)
+	}
+	if wbResp.StatusCode != http.StatusOK || wbDetail.Quota.Status != "warning" {
+		t.Fatalf("WorkBuddy detail: HTTP %d, quota = %+v", wbResp.StatusCode, wbDetail.Quota)
+	}
+	assertWorkBuddyWindows(wbDetail.Quota.Windows)
+}
+
+func TestGoogleUltraQuotaRefreshViaAPICall(t *testing.T) {
+	t.Parallel()
+	const managementKey = "management-secret"
+	const opaqueMarker = "ya29.synthetic-opaque-google-credential-marker"
+	now := time.Now().UTC().Truncate(time.Second)
+	resetTime := now.Add(14 * 24 * time.Hour).Format(time.RFC3339)
+
+	var (
+		mu                                        sync.Mutex
+		apiCallCount, refreshCount                int
+		gotURLs                                   []string
+		gotUserAgent, gotAPIClient, gotAuthHeader string
+		returnUnauthorized                        bool
+		returnOuterBadGateway                     bool
+	)
+
+	cpaServer := newFakeCPA(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.Header.Get("Authorization") != "Bearer "+managementKey {
+			writer.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		writer.Header().Set("Content-Type", "application/json")
+		switch request.URL.Path {
+		case "/v8/management/credentials":
+			_, _ = writer.Write([]byte(`{"files":[
+				{"id":"gu-1","name":"google-ultra-user@example.com.json","auth_index":"ultra-e2e-1","type":"google-ultra","provider":"google-ultra","disabled":false}
+			]}`))
+		case "/v8/management/config":
+			_, _ = writer.Write([]byte(`{"oauth":{"providers":{"google-ultra":{"client-version":"opencode/2.5.1"}}}}`))
+		case "/v8/management/routing/model-definitions/google-ultra":
+			_, _ = writer.Write([]byte(`{"channel":"google-ultra","models":[{"id":"gemini-4-hydrogen"},{"id":"gemini-4-neon"}]}`))
+		case "/v8/management/credentials/refresh":
+			mu.Lock()
+			refreshCount++
+			mu.Unlock()
+			_, _ = writer.Write([]byte(`{"ok":true}`))
+		case "/v8/management/requests/api-call":
+			var req struct {
+				AuthIndex string            `json:"auth_index"`
+				Method    string            `json:"method"`
+				URL       string            `json:"url"`
+				Header    map[string]string `json:"header"`
+			}
+			if err := json.NewDecoder(request.Body).Decode(&req); err != nil {
+				writer.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			mu.Lock()
+			apiCallCount++
+			gotURLs = append(gotURLs, req.URL)
+			gotUserAgent = req.Header["User-Agent"]
+			gotAPIClient = req.Header["x-goog-api-client"]
+			gotAuthHeader = req.Header["Authorization"]
+			fail401 := returnUnauthorized
+			failOuter502 := returnOuterBadGateway
+			mu.Unlock()
+			if failOuter502 {
+				writer.WriteHeader(http.StatusBadGateway)
+				_, _ = writer.Write([]byte(`{"error":"outer gateway body ` + opaqueMarker + `"}`))
+				return
+			}
+			if fail401 {
+				_, _ = writer.Write([]byte(`{"status_code":401,"header":{"content-type":["application/json"]},"body":{"error":{"code":401,"message":"UNAUTHENTICATED ` + opaqueMarker + `"}}}`))
+				return
+			}
+			if req.URL == quota.GoogleUltraUsageURL("gemini-4-hydrogen") {
+				_, _ = writer.Write([]byte(`{"status_code":200,"header":{"content-type":["application/json"]},"body":{"quotaItems":[{"type":"TOKENS","resetTime":"` + resetTime + `"}]}}`))
+				return
+			}
+			_, _ = writer.Write([]byte(`{"status_code":200,"header":{"content-type":["application/json"]},"body":{"quotaItems":[{"type":"TOKENS","resetTime":"` + resetTime + `","remainingPercentage":82.4}]}}`))
+		default:
+			_, _ = writer.Write([]byte(`{}`))
+		}
+	}))
+	defer cpaServer.Close()
+
+	handler := testHandler(t, "")
+	appServer := httptest.NewServer(handler.Router())
+	defer appServer.Close()
+
+	cipher, err := crypto.New("01234567890123456789012345678901")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ciphertext, nonce, err := cipher.Encrypt([]byte(managementKey))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := handler.repo.UpsertInstance(context.Background(), domain.CPAInstance{
+		ID:                      "default",
+		Name:                    "Default",
+		BaseURL:                 cpaServer.URL,
+		UsageAddr:               strings.TrimPrefix(cpaServer.URL, "http://"),
+		ManagementKeyCiphertext: ciphertext,
+		ManagementKeyNonce:      nonce,
+		CreatedAt:               now,
+		UpdatedAt:               now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	client := signedInClient(t, appServer.URL+"/api/auth/login", managementKey)
+	resp, payload := doJSON(t, client, http.MethodPost, appServer.URL+"/api/v1/management/quota/refresh", `{"auth_index":"ultra-e2e-1"}`)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("refresh status = %d, payload = %s", resp.StatusCode, string(payload))
+	}
+
+	mu.Lock()
+	gotCalls, gotRefreshes := apiCallCount, refreshCount
+	snapURLs := append([]string(nil), gotURLs...)
+	snapUA, snapClient, snapAuth := gotUserAgent, gotAPIClient, gotAuthHeader
+	mu.Unlock()
+
+	if gotCalls != 2 || gotRefreshes != 0 {
+		t.Fatalf("apiCallCount=%d refreshCount=%d, want 2 and 0", gotCalls, gotRefreshes)
+	}
+	wantURLs := []string{
+		quota.GoogleUltraUsageURL("gemini-4-hydrogen"),
+		quota.GoogleUltraUsageURL("gemini-4-neon"),
+	}
+	if !slices.Equal(snapURLs, wantURLs) {
+		t.Fatalf("urls = %v, want %v", snapURLs, wantURLs)
+	}
+	if snapAuth != "Bearer $TOKEN$" || snapUA != "opencode/2.5.1" || snapClient != "opencode/2.5.1" {
+		t.Fatalf("headers = auth:%q ua:%q api-client:%q", snapAuth, snapUA, snapClient)
+	}
+
+	var refreshed struct {
+		Quota quota.NormalizedQuota `json:"quota"`
+	}
+	if err := json.Unmarshal(payload, &refreshed); err != nil {
+		t.Fatalf("decode refresh response: %v", err)
+	}
+	// gemini-4-hydrogen is exhausted (Proto3 omitted zero) while gemini-4-neon has 82.4% remaining:
+	// independent_pools must mark the credential warning with ExhaustedPools=["gemini-4-hydrogen"].
+	if refreshed.Quota.Provider != "google-ultra" || refreshed.Quota.Status != "warning" {
+		t.Fatalf("refreshed quota = %+v", refreshed.Quota)
+	}
+	if !slices.Equal(refreshed.Quota.ExhaustedPools, []string{"gemini-4-hydrogen"}) {
+		t.Fatalf("ExhaustedPools = %v, want [gemini-4-hydrogen]", refreshed.Quota.ExhaustedPools)
+	}
+	if refreshed.Quota.Plan == nil || refreshed.Quota.Plan.PlanLabel != "Google AI Ultra" {
+		t.Fatalf("plan = %+v", refreshed.Quota.Plan)
+	}
+	if len(refreshed.Quota.Windows) != 2 || refreshed.Quota.Windows[0].Scope != "group" || refreshed.Quota.Windows[0].PeriodHours != nil || *refreshed.Quota.Windows[0].RemainingPercent != 0 || *refreshed.Quota.Windows[1].RemainingPercent != 82.4 {
+		t.Fatalf("windows = %+v", refreshed.Quota.Windows)
+	}
+	if !refreshed.Quota.Capabilities.RefreshSupported || refreshed.Quota.Capabilities.AutoPauseSupported {
+		t.Fatalf("capabilities = %+v", refreshed.Quota.Capabilities)
+	}
+
+	// An upstream 401 fails read-only without mutating credential tokens or echoing opaque upstream messages.
+	mu.Lock()
+	returnUnauthorized = true
+	mu.Unlock()
+
+	resp401, payload401 := doJSON(t, client, http.MethodPost, appServer.URL+"/api/v1/management/quota/refresh", `{"auth_index":"ultra-e2e-1"}`)
+	if resp401.StatusCode != http.StatusOK {
+		t.Fatalf("401 refresh status = %d, payload = %s", resp401.StatusCode, string(payload401))
+	}
+	if strings.Contains(string(payload401), opaqueMarker) {
+		t.Fatalf("quota refresh response leaked opaque upstream error message: %s", string(payload401))
+	}
+	mu.Lock()
+	afterRefreshes := refreshCount
+	mu.Unlock()
+	if afterRefreshes != 0 {
+		t.Fatalf("quota refresh must not invoke CPA credentials/refresh on 401; got %d calls", afterRefreshes)
+	}
+	attempts, err := handler.repo.GetQuotaRefreshAttempts(context.Background(), []string{"ultra-e2e-1"})
+	if err != nil {
+		t.Fatalf("get refresh attempts: %v", err)
+	}
+	if attempt, ok := attempts["ultra-e2e-1"]; !ok || attempt.Outcome != "failed" || strings.Contains(attempt.Error, opaqueMarker) {
+		t.Fatalf("persisted attempt missing or leaked opaque marker: ok=%v attempt=%+v", ok, attempt)
+	}
+
+	// An outer HTTP 502 from CPA /requests/api-call must not leak its response body into the response or persisted attempt.
+	mu.Lock()
+	returnUnauthorized = false
+	returnOuterBadGateway = true
+	mu.Unlock()
+
+	resp502, payload502 := doJSON(t, client, http.MethodPost, appServer.URL+"/api/v1/management/quota/refresh", `{"auth_index":"ultra-e2e-1"}`)
+	if resp502.StatusCode != http.StatusOK {
+		t.Fatalf("502 refresh status = %d, payload = %s", resp502.StatusCode, string(payload502))
+	}
+	if strings.Contains(string(payload502), opaqueMarker) {
+		t.Fatalf("outer 502 quota refresh response leaked CPA body: %s", string(payload502))
+	}
+	attempts502, err := handler.repo.GetQuotaRefreshAttempts(context.Background(), []string{"ultra-e2e-1"})
+	if err != nil {
+		t.Fatalf("get refresh attempts after 502: %v", err)
+	}
+	if attempt, ok := attempts502["ultra-e2e-1"]; !ok || attempt.Outcome != "failed" || !strings.Contains(attempt.Error, "502") || strings.Contains(attempt.Error, opaqueMarker) {
+		t.Fatalf("persisted 502 attempt invalid or leaked body: ok=%v attempt=%+v", ok, attempt)
 	}
 }

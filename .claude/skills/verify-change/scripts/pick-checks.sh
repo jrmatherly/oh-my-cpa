@@ -30,13 +30,13 @@ if [ -n "$go_files" ]; then
 fi
 changed '^migrations/' && add "go test -short ./internal/repository/..."
 
-if changed '^(web/src|web/tests|scripts/acceptance)/'; then
+if changed '^(apps/web/src|apps/web/tests|scripts/acceptance)/'; then
   add "pnpm type-check"
   add "pnpm test:logic"
-  changed '^web/tests/.*\.component\.test\.tsx$|^web/src/components/' && add "pnpm test:components"
+  changed '^apps/web/tests/.*\.component\.test\.tsx$|^apps/web/src/.*components/' && add "pnpm test:components"
   changed '\.module\.css$|\.tsx$' && add "pnpm check-css-modules"
-  changed '^web/src/.*\.tsx?$' && add "pnpm check:feedback"
-  changed '^web/src/i18n/' && add "pnpm check-i18n"
+  changed '^apps/web/src/.*\.tsx?$' && add "pnpm check:feedback"
+  changed '^apps/web/src/shared/i18n/' && add "pnpm check-i18n"
 fi
 changed '^scripts/.*\.(mjs|ts)$' && add "pnpm type-check:tooling" && add "pnpm test:self"
 changed '\.md$' && add "pnpm check-docs"

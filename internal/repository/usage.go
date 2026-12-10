@@ -95,6 +95,9 @@ func (r *Repository) AppendUsageInbox(ctx context.Context, instanceID, sourceMod
 	if err := tx.Commit(); err != nil {
 		return 0, fmt.Errorf("commit usage inbox append: %w", err)
 	}
+	if written > 0 {
+		r.bumpAnalyticsRevision()
+	}
 	return written, nil
 }
 
@@ -240,6 +243,7 @@ func (r *Repository) CommitUsageDecoded(ctx context.Context, decoded []UsageDeco
 	if len(decoded) == 0 {
 		return 0, nil
 	}
+	ctx = withUsageEventAppendContext(ctx)
 	tx, err := r.SQL().BeginTx(ctx, nil)
 	if err != nil {
 		return 0, fmt.Errorf("begin usage commit: %w", err)
@@ -283,6 +287,9 @@ func (r *Repository) CommitUsageDecoded(ctx context.Context, decoded []UsageDeco
 	if err := tx.Commit(); err != nil {
 		return 0, fmt.Errorf("commit usage events: %w", err)
 	}
+	if committed > 0 {
+		r.bumpAnalyticsRevision()
+	}
 	return committed, nil
 }
 
@@ -321,6 +328,7 @@ func (r *Repository) MarkUsageUndecodable(ctx context.Context, ids []int64, reas
 	if err := tx.Commit(); err != nil {
 		return 0, fmt.Errorf("commit undecodable inbox update: %w", err)
 	}
+	r.bumpAnalyticsRevision()
 	return len(ids), nil
 }
 
@@ -336,6 +344,7 @@ func (r *Repository) MarkUsageInboxProcessed(ctx context.Context, id int64, even
 		InboxProcessed, eventKey, time.Now().UnixMilli(), id); err != nil {
 		return fmt.Errorf("mark usage inbox processed: %w", err)
 	}
+	r.bumpAnalyticsRevision()
 	return nil
 }
 
@@ -356,6 +365,7 @@ func (r *Repository) MarkUsageInboxFailure(ctx context.Context, id int64, reason
 		security.RedactText(truncate(reason, 500)), maxInboxAttempts, InboxDiscarded, InboxPending, id); err != nil {
 		return fmt.Errorf("mark usage inbox failure: %w", err)
 	}
+	r.bumpAnalyticsRevision()
 	return nil
 }
 
@@ -468,9 +478,10 @@ const usageEventColumnCount = 54
 
 var usageEventPlaceholders = "(" + strings.TrimSuffix(strings.Repeat("?, ", usageEventColumnCount), ", ") + ")"
 
-// 50 rows * 54 columns = 2,700 bind parameters (well under SQLite's 32,766 limit),
-// dividing the 200-row inbox batch evenly while cutting per-statement step overhead.
-const usageEventInsertChunkRows = 50
+// 4 rows * 54 columns = 216 bind parameters: modernc.org/sqlite's (*conn).bind
+// scans args quadratically per parameter, so smaller chunks avoid O(N^2) bind
+// overhead while still amortizing statement parsing across multi-row inserts.
+const usageEventInsertChunkRows = 4
 
 func appendUsageEventValues(dst []any, event usage.Event, locked lockedPrice, createdMS int64) []any {
 	var accountingVal any
@@ -478,8 +489,12 @@ func appendUsageEventValues(dst []any, event usage.Event, locked lockedPrice, cr
 		accountingVal = encodeTokenAccounting(event.Accounting)
 	}
 	var structuredVal any
-	if event.StructuredUsage != nil {
-		structuredVal = structuredUsageValue{details: event.StructuredUsage}
+	if event.StructuredUsage != nil || len(event.PluginMeasurements) > 0 {
+		value := structuredUsageValue{details: event.StructuredUsage}
+		if len(event.PluginMeasurements) > 0 {
+			value.plugin = usage.ResolvePluginUsage(event.ExecutorType, event.PluginMeasurements)
+		}
+		structuredVal = value
 	}
 	return append(dst,
 		event.InstanceID, event.EventKey, event.APIGroupKey, event.APIGroupLabel, event.APIKeyMask,
@@ -550,6 +565,7 @@ func (r *Repository) InsertUsageEvents(ctx context.Context, events []usage.Event
 	if len(events) == 0 {
 		return 0, nil
 	}
+	ctx = withUsageEventAppendContext(ctx)
 	tx, err := r.SQL().BeginTx(ctx, nil)
 	if err != nil {
 		return 0, fmt.Errorf("begin usage event insert: %w", err)
@@ -568,6 +584,7 @@ func (r *Repository) InsertUsageEvents(ctx context.Context, events []usage.Event
 	if err := tx.Commit(); err != nil {
 		return 0, fmt.Errorf("commit usage event insert: %w", err)
 	}
+	r.bumpAnalyticsRevision()
 	return lastID, nil
 }
 
@@ -646,6 +663,7 @@ func (r *Repository) SetUsageCheckpoint(ctx context.Context, name string, lastEv
 	if err != nil {
 		return fmt.Errorf("advance usage checkpoint %s: %w", name, err)
 	}
+	r.bumpAnalyticsMetaRevision()
 	return nil
 }
 
@@ -699,7 +717,7 @@ func (r *Repository) sanitizeUsageEvent(event usage.Event) usage.Event {
 		event.FailCode = ""
 	}
 	event.FailBody = persistedText(event.FailBody, usage.MaxFailBodyRunes)
-	if event.ResponseHeaders != "" && !strings.HasPrefix(event.ResponseHeaders, `{"cf-cache-status":"DYNAMIC","cf-ray":"`) {
+	if event.ResponseHeaders != "" {
 		event.ResponseHeaders = usage.EncodeResponseHeaders(usage.DecodeResponseHeaders(event.ResponseHeaders))
 	}
 	event.ExecutorType = persistedText(event.ExecutorType, 128)

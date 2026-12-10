@@ -14,6 +14,7 @@ import (
 	"github.com/oh-my-cpa/oh-my-cpa/internal/cpa/configyaml"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/cpa/management"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/pluginregistry"
+	"github.com/oh-my-cpa/oh-my-cpa/internal/release"
 	"gopkg.in/yaml.v3"
 )
 
@@ -200,6 +201,7 @@ func (f *configFixtureCPA) recordedWrites() ([]string, []string) {
 }
 
 func TestOutboundProxySettingsSyncCPA(t *testing.T) {
+	t.Parallel()
 	fixture := &configFixtureCPA{}
 	client, baseURL, repo := startDashboardTestServer(t, fixture.serve)
 	endpoint := baseURL + "/omc/api/v1/management/outbound-proxy"
@@ -262,6 +264,7 @@ func TestOutboundProxySettingsSyncCPA(t *testing.T) {
 // The deployment default leaves CPA's own proxy alone: saving it withdraws only a
 // value OMC wrote earlier, so a route the operator set in CPA survives.
 func TestOutboundProxyDefaultRouteKeepsCPAProxy(t *testing.T) {
+	t.Parallel()
 	fixture := &configFixtureCPA{configData: map[string]any{
 		"requests": map[string]any{"proxy-url": "http://cpa-own-proxy:8080"},
 	}}
@@ -289,6 +292,7 @@ func TestOutboundProxyDefaultRouteKeepsCPAProxy(t *testing.T) {
 }
 
 func TestOutboundProxyRefusesUnauditedWrite(t *testing.T) {
+	t.Parallel()
 	fixture := &configFixtureCPA{}
 	client, baseURL, repo := startDashboardTestServer(t, fixture.serve)
 	endpoint := baseURL + "/omc/api/v1/management/outbound-proxy"
@@ -316,6 +320,7 @@ func TestOutboundProxyRefusesUnauditedWrite(t *testing.T) {
 }
 
 func TestOutboundProxyRefusesUnconfirmedWithdrawal(t *testing.T) {
+	t.Parallel()
 	fixture := &configFixtureCPA{keepProxyOnRemove: true}
 	client, baseURL, _ := startDashboardTestServer(t, fixture.serve)
 	endpoint := baseURL + "/omc/api/v1/management/outbound-proxy"
@@ -349,6 +354,7 @@ func TestOutboundProxyRefusesUnconfirmedWithdrawal(t *testing.T) {
 }
 
 func TestOutboundProxyRefusesUnconfirmedCPAWrite(t *testing.T) {
+	t.Parallel()
 	fixture := &configFixtureCPA{ignoreProxyWrites: true}
 	client, baseURL, repo := startDashboardTestServer(t, fixture.serve)
 	endpoint := baseURL + "/omc/api/v1/management/outbound-proxy"
@@ -369,6 +375,7 @@ func TestOutboundProxyRefusesUnconfirmedCPAWrite(t *testing.T) {
 }
 
 func TestManagementConfigGetRedactsSecrets(t *testing.T) {
+	t.Parallel()
 	fixture := &configFixtureCPA{}
 	client, baseURL, _ := startDashboardTestServer(t, fixture.serve)
 
@@ -407,6 +414,7 @@ func TestManagementConfigGetRedactsSecrets(t *testing.T) {
 }
 
 func TestManagementConfigPutScalarValidation(t *testing.T) {
+	t.Parallel()
 	fixture := &configFixtureCPA{}
 	client, baseURL, _ := startDashboardTestServer(t, fixture.serve)
 
@@ -454,6 +462,7 @@ func TestManagementConfigPutScalarValidation(t *testing.T) {
 }
 
 func TestManagementConfigPutScalarHonoursProviderWriteGate(t *testing.T) {
+	t.Parallel()
 	fixture := &configFixtureCPA{}
 	var handler *Handler
 	client, baseURL, _ := startDashboardTestServer(t, fixture.serve, func(h *Handler) {
@@ -486,6 +495,7 @@ func TestManagementConfigPutScalarHonoursProviderWriteGate(t *testing.T) {
 }
 
 func TestManagementConfigSourceGetAndPut(t *testing.T) {
+	t.Parallel()
 	fixture := &configFixtureCPA{}
 	client, baseURL, _ := startDashboardTestServer(t, fixture.serve)
 
@@ -601,6 +611,7 @@ observability:
 // CPA refuses a document it would partly ignore (a legacy field name, a wrong
 // type); the console reports CPA's reason instead of a generic failure.
 func TestManagementConfigSourcePutReportsCPARejection(t *testing.T) {
+	t.Parallel()
 	fixture := &configFixtureCPA{rejectWrites: true}
 	client, baseURL, _ := startDashboardTestServer(t, fixture.serve)
 	_, payload := getJSON(t, client, baseURL+"/omc/api/v1/management/config/source")
@@ -618,6 +629,7 @@ func TestManagementConfigSourcePutReportsCPARejection(t *testing.T) {
 }
 
 func TestManagementConfigPatchSendsOnlyTheChangedSettings(t *testing.T) {
+	t.Parallel()
 	fixture := &configFixtureCPA{}
 	client, baseURL, _ := startDashboardTestServerStoring(t, configFixtureYAML, fixture.serve)
 	_, payload := getJSON(t, client, baseURL+"/omc/api/v1/management/config")
@@ -678,6 +690,7 @@ func TestManagementConfigPatchSendsOnlyTheChangedSettings(t *testing.T) {
 }
 
 func TestManagementConfigCannotRotateTheDeploymentOwnedKey(t *testing.T) {
+	t.Parallel()
 	fixture := &configFixtureCPA{}
 	client, baseURL, _ := startDashboardTestServerStoring(t, configFixtureYAML, fixture.serve)
 
@@ -721,6 +734,7 @@ func TestManagementConfigCannotRotateTheDeploymentOwnedKey(t *testing.T) {
 }
 
 func TestManagementConfigPatchReportsCPARejection(t *testing.T) {
+	t.Parallel()
 	fixture := &configFixtureCPA{rejectWrites: true}
 	client, baseURL, _ := startDashboardTestServer(t, fixture.serve)
 	_, payload := getJSON(t, client, baseURL+"/omc/api/v1/management/config")
@@ -738,6 +752,7 @@ func TestManagementConfigPatchReportsCPARejection(t *testing.T) {
 // CPA's reason can quote the value it refused, and a save puts the stored
 // secrets back into what it sends; the reason reaches the console without them.
 func TestManagementConfigPatchRejectionDoesNotEchoRestoredSecrets(t *testing.T) {
+	t.Parallel()
 	fixture := &configFixtureCPA{rejectWrites: true, rejectMessage: `management.secret-key: "top-secret-management-key" is too short`}
 	client, baseURL, _ := startDashboardTestServerStoring(t, configFixtureYAML, fixture.serve)
 	_, payload := getJSON(t, client, baseURL+"/omc/api/v1/management/config")
@@ -757,6 +772,7 @@ func TestManagementConfigPatchRejectionDoesNotEchoRestoredSecrets(t *testing.T) 
 // The first v8 write converts a legacy file irreversibly, so the file as it was
 // is kept, encrypted, before anything is sent, and can be read back.
 func TestManagementConfigFirstSaveKeepsTheLegacyFile(t *testing.T) {
+	t.Parallel()
 	legacy := "# operator notes\nport: 8317\ndebug: false\nremote-management:\n  secret-key: legacy-secret\n"
 	fixture := &configFixtureCPA{}
 	client, baseURL, repo := startDashboardTestServerStoring(t, legacy, fixture.serve)
@@ -814,6 +830,7 @@ func TestManagementConfigFirstSaveKeepsTheLegacyFile(t *testing.T) {
 }
 
 func TestManagementConfigSourcePutRejectsOversizedBody(t *testing.T) {
+	t.Parallel()
 	fixture := &configFixtureCPA{}
 	client, baseURL, _ := startDashboardTestServer(t, fixture.serve)
 	for _, tc := range []struct {
@@ -846,6 +863,7 @@ func TestManagementConfigSourcePutRejectsOversizedBody(t *testing.T) {
 // be refused before anything is written upstream, so a reordered list can never
 // publish one entry's secret onto another entry.
 func TestManagementConfigSourcePutRefusesUnprovableSequenceRestore(t *testing.T) {
+	t.Parallel()
 	fixture := &configFixtureCPA{}
 	fixture.yamlData = `servers:
   - name: alpha
@@ -897,6 +915,7 @@ config-version: 8
 }
 
 func TestManagementConfigSaveAuditFailure(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"changes", "source"} {
 		for _, outcome := range []string{"attempt", "success"} {
 			t.Run(mode+"/"+outcome, func(t *testing.T) {
@@ -957,6 +976,7 @@ func TestManagementConfigSaveAuditFailure(t *testing.T) {
 }
 
 func TestManagementConfigPatchModelsCatalogRefreshesProvenance(t *testing.T) {
+	t.Parallel()
 	fixture := &configFixtureCPA{
 		yamlData: configFixtureYAML,
 	}
@@ -1033,6 +1053,7 @@ func TestManagementConfigPatchModelsCatalogRefreshesProvenance(t *testing.T) {
 }
 
 func TestGitHubTokenManageAndAudit(t *testing.T) {
+	t.Parallel()
 	fixture := &configFixtureCPA{}
 	var handler *Handler
 	client, baseURL, repo := startDashboardTestServer(t, fixture.serve, func(h *Handler) { handler = h })
@@ -1124,6 +1145,7 @@ func TestGitHubTokenManageAndAudit(t *testing.T) {
 }
 
 func TestGitHubTokenTestProbe(t *testing.T) {
+	t.Parallel()
 	githubStub := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		if request.URL.Path != "/rate_limit" {
 			writer.WriteHeader(http.StatusNotFound)
@@ -1212,6 +1234,7 @@ func TestGitHubTokenTestProbe(t *testing.T) {
 }
 
 func TestGitHubTokenReadbackFailureReportsUnconfirmedAndWakesExchangeRateRefresh(t *testing.T) {
+	t.Parallel()
 	fixture := &configFixtureCPA{failYAMLAfterWrite: true}
 	var woken []string
 	client, baseURL, _ := startDashboardTestServer(t, fixture.serve, func(h *Handler) {
@@ -1243,6 +1266,7 @@ func TestGitHubTokenReadbackFailureReportsUnconfirmedAndWakesExchangeRateRefresh
 }
 
 func TestManagementConfigPatchValidatesServerIDAndReturnsCPAReadback(t *testing.T) {
+	t.Parallel()
 	var currentYAML = "config-version: 8\nserver:\n  server-id: 11111111-1111-4111-8111-111111111111\n  port: 8317\n"
 	var writeCount int
 
@@ -1331,6 +1355,7 @@ func TestManagementConfigPatchValidatesServerIDAndReturnsCPAReadback(t *testing.
 }
 
 func TestManagementConfigSourceJSONEscapingHeadroomAndYAMLSizeLimit(t *testing.T) {
+	t.Parallel()
 	initialYAML := "config-version: 8\nserver:\n  port: 8317\n" + configFixtureManagedPlugins
 	var currentYAML = initialYAML
 
@@ -1405,5 +1430,79 @@ func TestManagementConfigSourceJSONEscapingHeadroomAndYAMLSizeLimit(t *testing.T
 	resp, body = doJSON(t, client, http.MethodPut, baseURL+"/omc/api/v1/management/config/source", string(tooLargeBody))
 	if resp.StatusCode != http.StatusRequestEntityTooLarge || !strings.Contains(string(body), requestTooLargeCode) {
 		t.Fatalf("oversized YAML status = %d body %s, want 413 request_too_large", resp.StatusCode, body)
+	}
+}
+
+func TestSavingGitHubTokenResetsReleaseCheckFloor(t *testing.T) {
+	t.Parallel()
+	fixture := &configFixtureCPA{}
+	feed := newStubFeed()
+	feed.fail["router-for-me/CLIProxyAPI"] = fmt.Errorf("release feed refused the configured GitHub token (server.github-token): status 403")
+
+	client, baseURL, _ := startDashboardTestServer(t, fixture.serve, func(h *Handler) {
+		releaseService, err := release.New(release.Options{
+			Repository:    h.repo,
+			OMCRepository: "WizisCool/oh-my-cpa",
+			CPARepository: "router-for-me/CLIProxyAPI",
+			Client:        feed,
+		})
+		if err != nil {
+			t.Fatalf("build release service: %v", err)
+		}
+		h.SetRelease(releaseService)
+	})
+
+	checkUpdates := func() SystemCheckUpdatesResponseDTO {
+		t.Helper()
+		resp, payload := doJSON(t, client, http.MethodPost, baseURL+"/omc/api/v1/management/system/check-updates", "")
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("check-updates = %d %s", resp.StatusCode, payload)
+		}
+		var out SystemCheckUpdatesResponseDTO
+		if err := json.Unmarshal(payload, &out); err != nil {
+			t.Fatalf("decode check-updates: %v", err)
+		}
+		return out
+	}
+
+	// First check fails for CPA and arms the 15-minute floor.
+	first := checkUpdates()
+	if first.ServedFromCache || first.CPAVersion.CheckError == "" {
+		t.Fatalf("first check = %+v, want live check with CPA failure", first)
+	}
+
+	// Immediate retry stays cached inside the floor.
+	second := checkUpdates()
+	if !second.ServedFromCache || second.CPAVersion.CheckError == "" {
+		t.Fatalf("second check = %+v, want cached failure inside floor", second)
+	}
+
+	// Updating server.github-token resets the check floor so the next check hits the feed immediately.
+	_, initPayload := getJSON(t, client, baseURL+"/omc/api/v1/management/github-token")
+	var initial GitHubTokenStatusDTO
+	if err := json.Unmarshal(initPayload, &initial); err != nil {
+		t.Fatal(err)
+	}
+	delete(feed.fail, "router-for-me/CLIProxyAPI")
+	saveResp, savePayload := doJSON(t, client, http.MethodPut, baseURL+"/omc/api/v1/management/github-token", mustJSON(map[string]any{
+		"token": "ghp_fixed_token_1234567890", "cpa_revision": initial.CPARevision,
+	}))
+	if saveResp.StatusCode != http.StatusOK {
+		t.Fatalf("save github token = %d %s", saveResp.StatusCode, savePayload)
+	}
+
+	third := checkUpdates()
+	if third.ServedFromCache || third.CPAVersion.CheckError != "" || third.CPAVersion.LatestVersion != "v7.3.7" {
+		t.Fatalf("post-token-save check = %+v, want live recovery to v7.3.7", third)
+	}
+
+	// Subsequent click is throttled again by the re-armed floor.
+	fourth := checkUpdates()
+	if !fourth.ServedFromCache {
+		t.Fatalf("fourth check = %+v, want cached after floor re-armed", fourth)
+	}
+
+	if !touchesGitHubTokenPath([]string{"server"}) || !touchesGitHubTokenPath([]string{"server.github-token"}) || touchesGitHubTokenPath([]string{"server.port"}) {
+		t.Fatal("touchesGitHubTokenPath must match server-map replacements and exact server.github-token only")
 	}
 }

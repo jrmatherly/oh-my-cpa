@@ -57,10 +57,10 @@ type RawCodexResetCredit struct {
 	Status       string `json:"status"`
 	ResetType    string `json:"reset_type"`
 	ResetTypeAlt string `json:"resetType"`
-	GrantedAt    string `json:"grantedAt"`
-	GrantedAtAlt string `json:"granted_at"`
-	ExpiresAt    string `json:"expiresAt"`
-	ExpiresAtAlt string `json:"expires_at"`
+	GrantedAt    any    `json:"granted_at"`
+	GrantedAtAlt any    `json:"grantedAt"`
+	ExpiresAt    any    `json:"expires_at"`
+	ExpiresAtAlt any    `json:"expiresAt"`
 }
 
 type RawCodexResetCreditsSummary struct {
@@ -100,15 +100,22 @@ func toFloat(value any) (float64, bool) {
 	}
 	switch v := value.(type) {
 	case float64:
+		if math.IsNaN(v) || math.IsInf(v, 0) {
+			return 0, false
+		}
 		return v, true
 	case float32:
-		return float64(v), true
+		f := float64(v)
+		if math.IsNaN(f) || math.IsInf(f, 0) {
+			return 0, false
+		}
+		return f, true
 	case int:
 		return float64(v), true
 	case int64:
 		return float64(v), true
 	case json.Number:
-		if f, err := v.Float64(); err == nil {
+		if f, err := v.Float64(); err == nil && !math.IsNaN(f) && !math.IsInf(f, 0) {
 			return f, true
 		}
 	case string:
@@ -121,6 +128,21 @@ func toFloat(value any) (float64, bool) {
 		}
 	}
 	return 0, false
+}
+
+// maxResetAfterSeconds bounds relative reset durations to 10 years so an
+// upstream float like 1e20 cannot wrap int64(seconds*1000) into negative ms.
+const maxResetAfterSeconds = 10 * 365 * 24 * 3600.0
+
+func addResetAfterSeconds(nowMS int64, seconds float64) (int64, bool) {
+	if math.IsNaN(seconds) || math.IsInf(seconds, 0) || seconds <= 0 || seconds > maxResetAfterSeconds {
+		return 0, false
+	}
+	deltaMS := int64(seconds * 1000)
+	if deltaMS <= 0 || nowMS > math.MaxInt64-deltaMS {
+		return 0, false
+	}
+	return nowMS + deltaMS, true
 }
 
 func toInt64(value any) (int64, bool) {
@@ -523,9 +545,10 @@ func ParseCodexUsage(raw []byte, nowMS int64) (*QuotaPlan, []QuotaWindow, *Codex
 			resetAtMS = &resetAtVal
 			accuracy = "exact"
 		} else if hasResetAfter && resetAfterSec > 0 {
-			calculated := nowMS + int64(resetAfterSec*1000)
-			resetAtMS = &calculated
-			accuracy = "derived"
+			if calculated, ok := addResetAfterSeconds(nowMS, resetAfterSec); ok {
+				resetAtMS = &calculated
+				accuracy = "derived"
+			}
 		}
 
 		var periodHours *float64
@@ -681,14 +704,12 @@ func ParseCodexUsage(raw []byte, nowMS int64) (*QuotaPlan, []QuotaWindow, *Codex
 // is "available", so consumed/expired credits never inflate the reset count.
 func parseCodexResetCreditsSummary(resetCreditsRaw *RawCodexResetCreditsSummary) *CodexResetCreditsInfo {
 	availVal, hasAvailableCount := toFloat(resetCreditsRaw.AvailableCount)
-	if availVal == 0 {
-		var hasAlternate bool
-		availVal, hasAlternate = toFloat(resetCreditsRaw.AvailableCountAlt)
-		hasAvailableCount = hasAvailableCount || hasAlternate
+	if !hasAvailableCount {
+		availVal, hasAvailableCount = toFloat(resetCreditsRaw.AvailableCountAlt)
 	}
 
-	appVal, _ := toFloat(resetCreditsRaw.ApplicableAvailableCount)
-	if appVal == 0 {
+	appVal, hasApplicableCount := toFloat(resetCreditsRaw.ApplicableAvailableCount)
+	if !hasApplicableCount {
 		appVal, _ = toFloat(resetCreditsRaw.ApplicableCountAlt)
 	}
 
@@ -702,7 +723,13 @@ func parseCodexResetCreditsSummary(resetCreditsRaw *RawCodexResetCreditsSummary)
 			grantedMS = &g
 		}
 		var expMS *int64
-		if e, ok := parseCreditInstantToMS(creditInstant(rc.ExpiresAt, rc.ExpiresAtAlt)); ok {
+		if rawExpires := creditInstant(rc.ExpiresAt, rc.ExpiresAtAlt); isPresentCreditInstant(rawExpires) {
+			e, ok := parseCreditInstantToMS(rawExpires)
+			if !ok {
+				// Exclude credits whose supplied expiry cannot be parsed so redemption
+				// cannot treat a malformed expiry as an undated, never-expiring credit.
+				continue
+			}
 			expMS = &e
 		}
 		credits = append(credits, CodexResetCredit{
@@ -713,9 +740,23 @@ func parseCodexResetCreditsSummary(resetCreditsRaw *RawCodexResetCreditsSummary)
 		})
 	}
 
+	clampNonNegativeCount := func(v float64) int {
+		if math.IsNaN(v) || math.IsInf(v, 0) || v <= 0 {
+			return 0
+		}
+		if v >= float64(math.MaxInt32) {
+			return math.MaxInt32
+		}
+		return int(v)
+	}
+	availableCount := clampNonNegativeCount(availVal)
+	if !hasAvailableCount && len(credits) > 0 {
+		availableCount = len(credits)
+	}
+
 	return &CodexResetCreditsInfo{
-		AvailableCount:           int(availVal),
-		ApplicableAvailableCount: int(appVal),
+		AvailableCount:           availableCount,
+		ApplicableAvailableCount: clampNonNegativeCount(appVal),
 		Credits:                  credits,
 		hasAvailableCount:        hasAvailableCount,
 	}
@@ -735,32 +776,92 @@ func isRedeemableCodexCredit(rc RawCodexResetCredit) bool {
 }
 
 // creditInstant prefers snake_case (current upstream) and falls back to the
-// legacy camelCase spelling; values are epoch seconds or milliseconds.
-func creditInstant(primary, alt string) string {
-	if strings.TrimSpace(primary) != "" {
+// legacy camelCase spelling; values are ISO-8601 strings or Unix epochs in
+// seconds or milliseconds.
+func creditInstant(primary, alt any) any {
+	if isPresentCreditInstant(primary) {
 		return primary
 	}
 	return alt
 }
 
+func isPresentCreditInstant(value any) bool {
+	if value == nil {
+		return false
+	}
+	if s, ok := value.(string); ok {
+		return strings.TrimSpace(s) != ""
+	}
+	return true
+}
+
 // parseCreditInstantToMS parses a credit timestamp the way CPAMC does: the
-// upstream field may be ISO-8601 or a Unix epoch in seconds or milliseconds,
-// disambiguated by magnitude.
-func parseCreditInstantToMS(value string) (int64, bool) {
-	trimmed := strings.TrimSpace(value)
-	if trimmed == "" {
+// upstream field may be ISO-8601 or a Unix epoch (string or number) in seconds
+// or milliseconds, disambiguated by magnitude.
+func parseCreditInstantToMS(value any) (int64, bool) {
+	if value == nil {
 		return 0, false
 	}
-	if t, err := time.Parse(time.RFC3339, trimmed); err == nil {
-		return t.UnixMilli(), true
-	}
-	if ms, ok := toInt64(trimmed); ok && ms > 0 {
-		if ms < 100000000000 {
-			ms *= 1000
+	switch v := value.(type) {
+	case string:
+		trimmed := strings.TrimSpace(v)
+		if trimmed == "" {
+			return 0, false
 		}
-		return ms, true
+		for _, layout := range []string{time.RFC3339, time.RFC3339Nano} {
+			if t, err := time.Parse(layout, trimmed); err == nil {
+				return t.UnixMilli(), true
+			}
+		}
+		if ms, err := strconv.ParseInt(trimmed, 10, 64); err == nil {
+			return normalizeEpochToMS(ms)
+		}
+		if f, err := strconv.ParseFloat(trimmed, 64); err == nil {
+			return normalizeFloatEpochToMS(f)
+		}
+		return 0, false
+	case int64:
+		return normalizeEpochToMS(v)
+	case int:
+		return normalizeEpochToMS(int64(v))
+	case float64:
+		return normalizeFloatEpochToMS(v)
+	case float32:
+		return normalizeFloatEpochToMS(float64(v))
+	case json.Number:
+		if ms, err := v.Int64(); err == nil {
+			return normalizeEpochToMS(ms)
+		}
+		if f, err := v.Float64(); err == nil {
+			return normalizeFloatEpochToMS(f)
+		}
+		return 0, false
+	default:
+		return 0, false
 	}
-	return 0, false
+}
+
+func normalizeEpochToMS(ms int64) (int64, bool) {
+	if ms <= 0 {
+		return 0, false
+	}
+	if ms < 100000000000 {
+		ms *= 1000
+	}
+	return ms, true
+}
+
+func normalizeFloatEpochToMS(value float64) (int64, bool) {
+	if math.IsNaN(value) || math.IsInf(value, 0) || value <= 0 {
+		return 0, false
+	}
+	if value < 100000000000 {
+		value *= 1000
+	}
+	if value >= maxInt64Exclusive {
+		return 0, false
+	}
+	return int64(math.Round(value)), true
 }
 
 // ParseCodexResetCreditsPayload parses the dedicated rate-limit reset credits

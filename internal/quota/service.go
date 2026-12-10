@@ -1,12 +1,14 @@
 package quota
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 	"time"
 
@@ -81,6 +83,7 @@ var AllowedURLPrefixes = []string{
 	AntigravitySubscriptionURL,
 	"https://cli-chat-proxy.grok.com/v1/user",
 	XaiSettingsURL,
+	GoogleUltraUsageURLPrefix,
 }
 
 // IsAllowedQuotaURL verifies that a target URL is in the strict quota allowlist.
@@ -101,6 +104,12 @@ func IsAllowedQuotaURL(targetURL string) bool {
 		if segment == ".." || segment == "." {
 			return false
 		}
+	}
+	// Restrict generativelanguage.googleapis.com/v1alpha/models/ strictly to
+	// :getUsagePerUserQuota reads on validated model IDs so generation endpoints
+	// under the same prefix are never admitted.
+	if strings.HasPrefix(trimmed, GoogleUltraUsageURLPrefix) {
+		return isAllowedGoogleUltraQuotaURL(parsed, trimmed)
 	}
 	for _, prefix := range AllowedURLPrefixes {
 		if !strings.HasPrefix(trimmed, prefix) {
@@ -127,18 +136,27 @@ type CPAClient interface {
 	AuthFiles(ctx context.Context) (management.AuthFilesResponse, error)
 	Plugins(ctx context.Context) ([]management.PluginItem, error)
 	FetchPluginQuota(ctx context.Context, pluginID, authIndex string) (json.RawMessage, error)
+	ConfigView(ctx context.Context) (map[string]any, management.ResponseMeta, error)
+	OAuthChannelModelDefinitions(ctx context.Context, channel string) ([]management.AuthModel, bool, error)
 }
+
+// DefaultClaudeResetGrantsDelay spaces the supplementary Claude reset-grants
+// listing after the primary usage read so Anthropic does not answer the pair as
+// a burst 429 (matching CPAMC's 2-second grant read delay).
+const DefaultClaudeResetGrantsDelay = 2 * time.Second
 
 // Service manages live upstream quota fetching, normalization, and actions.
 type Service struct {
-	client         CPAClient
-	now            func() time.Time
-	warmupEvidence *warmup.Observation
+	client                CPAClient
+	now                   func() time.Time
+	warmupEvidence        *warmup.Observation
+	claudeProfileObserved bool
+	claudeGrantsDelay     time.Duration
 }
 
 // NewService creates a quota service bound to a CPA management client.
 func NewService(client CPAClient) *Service {
-	return &Service{client: client, now: time.Now}
+	return &Service{client: client, now: time.Now, claudeGrantsDelay: DefaultClaudeResetGrantsDelay}
 }
 
 func NewServiceWithClock(client CPAClient, clock func() time.Time) *Service {
@@ -147,6 +165,19 @@ func NewServiceWithClock(client CPAClient, clock func() time.Time) *Service {
 		service.now = clock
 	}
 	return service
+}
+
+// WithClaudeResetGrantsDelay overrides the spacing before Claude's supplementary
+// reset-grants request. Negative values disable the wait.
+func (s *Service) WithClaudeResetGrantsDelay(delay time.Duration) *Service {
+	if s == nil {
+		return nil
+	}
+	if delay < 0 {
+		delay = 0
+	}
+	s.claudeGrantsDelay = delay
+	return s
 }
 
 // Now is the instant this service stamps a read with.
@@ -182,6 +213,8 @@ func DetectProvider(fileType, provider string) string {
 		return "meta"
 	case strings.Contains(t, "devin") || strings.Contains(p, "devin"):
 		return "devin"
+	case t == "google-ultra" || p == "google-ultra" || t == "google_ultra" || p == "google_ultra" || t == "google-ai-ultra" || p == "google-ai-ultra":
+		return "google-ultra"
 	default:
 		if t != "" {
 			return t
@@ -197,6 +230,11 @@ func DetectProvider(fileType, provider string) string {
 // whose quota comes from a plugin resolves through its plugin reader, so
 // the overview and detail views advertise the same refresh the refresh path
 // serves. Everything else uses the built-in provider table.
+//
+// A plugin whose provider key is spelled like a built-in ("claude-proxy") is
+// folded onto that built-in everywhere in OMC, including here, so this function
+// cannot tell them apart either. That trade-off is pre-existing quota-detection
+// behaviour, not something the auto-pause capability should out-guess.
 func CapabilitiesForFile(file management.AuthFile) QuotaCapabilities {
 	if isPluginQuotaFile(file) {
 		return pluginQuotaCapabilities()
@@ -205,6 +243,17 @@ func CapabilitiesForFile(file management.AuthFile) QuotaCapabilities {
 }
 
 // CapabilitiesForProvider returns supported operations for a provider.
+//
+// Auto-pause is offered to every provider whose quota is read as one account-wide
+// five-hour or weekly window, because then disabling the credential is a faithful
+// expression of that window: Codex, Claude, Kimi, xAI, Devin and Meta all publish it,
+// and EvaluateAutoPause decides per reading which of their windows gates -- by the kind
+// the provider declares, or by the stated length when it declares only a duration.
+// Antigravity is excluded: it publishes one pool per model group, so a threshold reached
+// by one pool says nothing about the models another pool still serves, and CPA offers no
+// per-model or per-pool scheduling write (its provider-wide `oauth.excluded-models` list
+// would hit every credential of the provider). Plugin quotas are pools in the same shape
+// and stay excluded too.
 func CapabilitiesForProvider(provider string) QuotaCapabilities {
 	p := strings.ToLower(provider)
 	switch p {
@@ -213,8 +262,16 @@ func CapabilitiesForProvider(provider string) QuotaCapabilities {
 			RefreshSupported:       true,
 			ClearCooldownSupported: true,
 			ResetCreditSupported:   true,
+			AutoPauseSupported:     true,
 		}
-	case "claude", "antigravity", "kimi", "xai", "devin", "meta":
+	case "claude", "kimi", "xai", "devin", "meta":
+		return QuotaCapabilities{
+			RefreshSupported:       true,
+			ClearCooldownSupported: true,
+			ResetCreditSupported:   false,
+			AutoPauseSupported:     true,
+		}
+	case "antigravity", "google-ultra":
 		return QuotaCapabilities{
 			RefreshSupported:       true,
 			ClearCooldownSupported: true,
@@ -288,13 +345,13 @@ func resolveAntigravityProjectID(file management.AuthFile) string {
 
 func resolveCodexAccountID(file management.AuthFile) string {
 	// Prefer the ChatGPT account id from CPA-projected id_token claims. The
-	// auth-file Account column holds the login email, which the usage
-	// endpoint ignores (but does not reject), so a wrong-looking id must
-	// never shadow the real claim.
+	// auth-file Account column usually holds the login email, which must not be
+	// sent as Chatgpt-Account-Id; non-email account identifiers remain accepted
+	// as a fallback.
 	if accountID := file.CodexChatgptAccountID(); accountID != "" {
 		return accountID
 	}
-	if acc := strings.TrimSpace(file.Account); acc != "" {
+	if acc := strings.TrimSpace(file.Account); acc != "" && !strings.Contains(acc, "@") {
 		return acc
 	}
 	if file.Quota != nil {
@@ -323,6 +380,9 @@ func newReading(file management.AuthFile, prior *NormalizedQuota, nowMS int64) *
 		result.Plan = prior.Plan
 		result.Windows = prior.Windows
 		result.ResetCredits = prior.ResetCredits
+		result.ResetGrants = prior.ResetGrants
+		result.ResetGrantsObserved = prior.ResetGrantsObserved
+		result.ResetGrantsError = prior.ResetGrantsError
 	}
 	return result
 }
@@ -341,6 +401,9 @@ func applyReadFailure(result, prior *NormalizedQuota, readErr error) {
 		result.Windows = prior.Windows
 		result.Plan = prior.Plan
 		result.ResetCredits = prior.ResetCredits
+		result.ResetGrants = prior.ResetGrants
+		result.ResetGrantsObserved = prior.ResetGrantsObserved
+		result.ResetGrantsError = prior.ResetGrantsError
 	} else {
 		result.Status = "error"
 	}
@@ -354,12 +417,13 @@ func (s *Service) RefreshCredentialQuota(ctx context.Context, file management.Au
 // already holds fresh answers for left out.
 func (s *Service) RefreshCredentialQuotaWith(ctx context.Context, file management.AuthFile, prior *NormalizedQuota, options ReadOptions) (*NormalizedQuota, error) {
 	// A service is shared by concurrent batch reads; evidence belongs to one reading.
-	s = &Service{client: s.client, now: s.now}
+	s = &Service{client: s.client, now: s.now, claudeGrantsDelay: s.claudeGrantsDelay}
 	if s.now == nil {
 		s.now = time.Now
 	}
 	nowMS := s.now().UnixMilli()
 	s.warmupEvidence = nil
+	s.claudeProfileObserved = false
 	result := newReading(file, prior, nowMS)
 	authIndex := result.AuthIndex
 	stdProvider := result.Provider
@@ -374,6 +438,7 @@ func (s *Service) RefreshCredentialQuotaWith(ctx context.Context, file managemen
 	}
 
 	var fetchErr error
+	var claudePlanOnFailure *QuotaPlan
 
 	// Plugin-provided credentials resolve through the installed plugin list
 	// rather than the built-in readers below; built-ins win even when a plugin
@@ -401,25 +466,55 @@ func (s *Service) RefreshCredentialQuotaWith(ctx context.Context, file managemen
 			}
 
 		case "claude":
-			var priorPlan *QuotaPlan
-			if options.IsClaudeProfileFresh && prior != nil {
-				priorPlan = prior.Plan
+			var freshPlan *QuotaPlan
+			fallbackPlan := CloneClaudeProfilePlan(options.ClaudeProfilePlan)
+			if options.IsClaudeProfileFresh {
+				freshPlan = fallbackPlan
+				if freshPlan == nil && !options.SuppressPriorClaudeProfile && prior != nil {
+					freshPlan = CloneClaudeProfilePlan(prior.Plan)
+				}
 			}
-			plan, windows, extraUsage, err := s.fetchClaudeQuota(ctx, file, nowMS, priorPlan)
+			plan, windows, extraUsage, err := s.fetchClaudeQuota(ctx, file, nowMS, freshPlan, fallbackPlan)
 			if err != nil {
 				fetchErr = err
+				claudePlanOnFailure = plan
+				if claudePlanOnFailure == nil {
+					claudePlanOnFailure = fallbackPlan
+				}
 			} else {
 				if plan != nil {
 					plan.ExtraUsage = extraUsage
-					result.Plan = plan
 				}
+				result.Plan = plan
+				result.ClaudeProfileObserved = s.claudeProfileObserved
 				result.Windows = windows
 				// Grant listing is supplementary: a failed, refused or malformed
-				// grants read leaves the quota itself untouched.
-				if options.IsClaudeResetGrantsFresh && prior != nil {
-					result.ResetGrants = prior.ResetGrants
+				// grants read preserves prior grants and records a short error
+				// code without failing the quota reading itself.
+				if options.IsClaudeResetGrantsFresh && options.ClaudeResetGrants != nil {
+					result.ResetGrants = CloneClaudeResetGrants(options.ClaudeResetGrants.Grants)
+					result.ResetGrantsObserved = options.ClaudeResetGrants.Observed
+					result.ResetGrantsError = options.ClaudeResetGrants.Error
+				} else if options.IsClaudeResetGrantsFresh && prior != nil {
+					result.ResetGrants = CloneClaudeResetGrants(prior.ResetGrants)
+					result.ResetGrantsObserved = prior.ResetGrantsObserved
+					result.ResetGrantsError = prior.ResetGrantsError
 				} else {
-					result.ResetGrants = s.fetchClaudeResetGrants(ctx, file)
+					grants, grantsErr := s.fetchClaudeResetGrants(ctx, file)
+					if grantsErr != "" {
+						if options.ClaudeResetGrants != nil && options.ClaudeResetGrants.Observed {
+							result.ResetGrants = CloneClaudeResetGrants(options.ClaudeResetGrants.Grants)
+							result.ResetGrantsObserved = true
+						} else if prior != nil {
+							result.ResetGrants = CloneClaudeResetGrants(prior.ResetGrants)
+							result.ResetGrantsObserved = prior.ResetGrantsObserved
+						}
+						result.ResetGrantsError = grantsErr
+					} else {
+						result.ResetGrants = grants
+						result.ResetGrantsObserved = true
+						result.ResetGrantsError = ""
+					}
 				}
 			}
 
@@ -468,13 +563,49 @@ func (s *Service) RefreshCredentialQuotaWith(ctx context.Context, file managemen
 				result.Windows = windows
 			}
 
+		case "google-ultra":
+			plan, windows, err := s.fetchGoogleUltraQuota(ctx, file, nowMS)
+			if err != nil {
+				fetchErr = err
+			} else {
+				result.Plan = plan
+				result.Windows = windows
+			}
+
 		default:
 			fetchErr = fmt.Errorf("provider %q does not support live quota refresh", stdProvider)
 		}
 	}
 
 	if fetchErr != nil {
-		applyReadFailure(result, prior, fetchErr)
+		failurePrior := prior
+		if stdProvider == "claude" && options.SuppressPriorClaudeProfile {
+			failurePrior = nil
+			result.Plan = nil
+			result.Windows = nil
+			result.ResetCredits = nil
+			result.ResetGrants = nil
+			result.ResetGrantsObserved = false
+			result.ResetGrantsError = ""
+		}
+		applyReadFailure(result, failurePrior, fetchErr)
+		if stdProvider == "claude" {
+			result.Plan = ApplyClaudeProfileIdentity(result.Plan, claudePlanOnFailure)
+			result.Plan = withClaudeSnapshotPlan(result.Plan, file)
+			result.ClaudeProfileObserved = s.claudeProfileObserved
+			if options.ClaudeResetGrants != nil {
+				// Keep grants, observed status, and error paired with the gate's last
+				// authoritative observation (even past its fetch TTL) or active failure
+				// cooldown, while preserving stale status and the prior reading's observation time.
+				if options.ClaudeResetGrants.Observed {
+					result.ResetGrants = CloneClaudeResetGrants(options.ClaudeResetGrants.Grants)
+					result.ResetGrantsObserved = true
+					result.ResetGrantsError = options.ClaudeResetGrants.Error
+				} else if options.IsClaudeResetGrantsFresh {
+					result.ResetGrantsError = options.ClaudeResetGrants.Error
+				}
+			}
+		}
 	} else if len(result.Windows) == 0 {
 		// The read succeeded and the provider published no window. Recording that separately is
 		// what keeps the console from reporting the credential as one nobody has read and asking
@@ -586,6 +717,19 @@ func (s *Service) applyCodexSubscription(ctx context.Context, file management.Au
 	}
 }
 
+func codexResetCreditsWithError(usageCredits *CodexResetCreditsInfo, errText string) *CodexResetCreditsInfo {
+	safeErr := security.RedactText(strings.TrimSpace(errText))
+	if safeErr == "" {
+		safeErr = "request failed"
+	}
+	if usageCredits != nil {
+		out := *usageCredits
+		out.Error = safeErr
+		return &out
+	}
+	return &CodexResetCreditsInfo{Error: safeErr}
+}
+
 // fetchCodexResetCredits queries the dedicated rate-limit-reset-credits
 // endpoint, which lists individual credit expiries that the usage payload
 // omits. CPAMC precedence: dedicated available_count first, usage payload as
@@ -606,15 +750,18 @@ func (s *Service) fetchCodexResetCredits(ctx context.Context, file management.Au
 
 	resp, err := s.SafeApiCall(ctx, file.AuthIndex, "GET", CodexResetCreditsURL, creditsHeaders, "")
 	if err != nil {
-		return usageCredits
+		return codexResetCreditsWithError(usageCredits, err.Error())
 	}
 	normBody, err := resp.NormalizedBody()
-	if err != nil || resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return usageCredits
+	if err != nil {
+		return codexResetCreditsWithError(usageCredits, "invalid_payload")
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return codexResetCreditsWithError(usageCredits, sanitizeError(resp.StatusCode, normBody))
 	}
 	dedicated, err := ParseCodexResetCreditsPayload(normBody)
 	if err != nil || dedicated == nil {
-		return usageCredits
+		return codexResetCreditsWithError(usageCredits, "invalid_payload")
 	}
 
 	if usageCredits == nil {
@@ -625,7 +772,6 @@ func (s *Service) fetchCodexResetCredits(ctx context.Context, file management.Au
 		AvailableCount:           usageCredits.AvailableCount,
 		ApplicableAvailableCount: usageCredits.ApplicableAvailableCount,
 		Credits:                  usageCredits.Credits,
-		Error:                    usageCredits.Error,
 	}
 	// The dedicated endpoint is the authority on the count, so a zero it states
 	// replaces a positive figure left over in the usage payload.
@@ -643,10 +789,12 @@ func (s *Service) fetchCodexResetCredits(ctx context.Context, file management.Au
 	return merged
 }
 
-// fetchClaudeQuota reads the usage windows, and the profile for the plan unless priorPlan is
+// fetchClaudeQuota reads the usage windows, and the profile for the plan unless freshPlan is
 // given: the plan changes with a subscription, not between two usage reads, and every request
-// spent on it counts against the same host-wide rate limit as the usage read.
-func (s *Service) fetchClaudeQuota(ctx context.Context, file management.AuthFile, nowMS int64, priorPlan *QuotaPlan) (*QuotaPlan, []QuotaWindow, *QuotaExtraUsage, error) {
+// spent on it counts against the same host-wide rate limit as the usage read. When a live
+// profile read fails while usage succeeds, fallbackPlan supplies the cached profile,
+// or the CPA snapshot can fill in the unknown identity.
+func (s *Service) fetchClaudeQuota(ctx context.Context, file management.AuthFile, nowMS int64, freshPlan, fallbackPlan *QuotaPlan) (*QuotaPlan, []QuotaWindow, *QuotaExtraUsage, error) {
 	headers := management.WithQuotaCredential(map[string]string{
 		"Accept":         "application/json",
 		"Content-Type":   "application/json",
@@ -654,10 +802,9 @@ func (s *Service) fetchClaudeQuota(ctx context.Context, file management.AuthFile
 	})
 
 	var plan *QuotaPlan
-	if priorPlan != nil {
-		// A copy, because balances and extra usage below are this reading's own.
-		reused := *priorPlan
-		plan = &reused
+	if freshPlan != nil {
+		// Profile-only copy, because balances and extra usage below are this reading's own.
+		plan = CloneClaudeProfilePlan(freshPlan)
 	} else {
 		profResp, profErr := s.SafeApiCall(ctx, file.AuthIndex, "GET", ClaudeProfileURL, headers, "")
 		// A 429 on the profile read means this host is being paced; the usage read sent right
@@ -669,7 +816,10 @@ func (s *Service) fetchClaudeQuota(ctx context.Context, file management.AuthFile
 		}
 		if profErr == nil && profResp.StatusCode == 200 {
 			if normProf, err := profResp.NormalizedBody(); err == nil {
-				plan = ParseClaudeProfile(normProf)
+				if parsed, parseErr := parseClaudeProfile(normProf); parseErr == nil && parsed != nil && parsed.PlanType != "" {
+					plan = parsed
+					s.claudeProfileObserved = true
+				}
 			}
 		}
 	}
@@ -695,9 +845,12 @@ func (s *Service) fetchClaudeQuota(ctx context.Context, file management.AuthFile
 	if err != nil {
 		return plan, nil, nil, err
 	}
-	// Balances and extra usage come from the usage read, so a failed profile
-	// read must not drop them: they ride on a plan whose type stays unknown.
+	// Balances and extra usage come from this usage read, even with a fallback or unknown plan.
 	balances := ParseClaudeBalances(normUsage)
+	if plan == nil {
+		plan = CloneClaudeProfilePlan(fallbackPlan)
+	}
+	plan = withClaudeSnapshotPlan(plan, file)
 	if plan == nil && (len(balances) > 0 || extraUsage != nil) {
 		plan = &QuotaPlan{Tier: "unknown"}
 	}
@@ -709,9 +862,20 @@ func (s *Service) fetchClaudeQuota(ctx context.Context, file management.AuthFile
 
 // fetchClaudeResetGrants lists Anthropic reset grants for display. It is a
 // read of the same usage endpoint with the grant program's query parameters,
-// and it never claims anything: spending an entitlement is out of scope.
-// Any failure yields no grants rather than failing the quota refresh.
-func (s *Service) fetchClaudeResetGrants(ctx context.Context, file management.AuthFile) []ClaudeResetGrant {
+// spaced after the primary usage read so Anthropic does not answer the pair as
+// a burst 429. It never claims anything: spending an entitlement is out of
+// scope. Failures return a short sanitized error code so callers can preserve
+// prior grants and distinguish an outage from zero grants.
+func (s *Service) fetchClaudeResetGrants(ctx context.Context, file management.AuthFile) ([]ClaudeResetGrant, string) {
+	if s.claudeGrantsDelay > 0 {
+		timer := time.NewTimer(s.claudeGrantsDelay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return nil, ClaudeResetGrantsErrorUpstream
+		case <-timer.C:
+		}
+	}
 	headers := management.WithQuotaCredential(map[string]string{
 		"Accept":         "application/json",
 		"Content-Type":   "application/json",
@@ -720,14 +884,34 @@ func (s *Service) fetchClaudeResetGrants(ctx context.Context, file management.Au
 		"User-Agent":     ClaudeCLIUserAgent,
 	})
 	resp, err := s.SafeApiCall(ctx, file.AuthIndex, "GET", ClaudeUsageURL+"?cedar_ember=1&skip_spend=1", headers, "")
-	if err != nil || resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil
+	if err != nil {
+		return nil, ClaudeResetGrantsErrorUpstream
+	}
+	if resp.StatusCode == http.StatusTooManyRequests {
+		return nil, ClaudeResetGrantsErrorRateLimited
+	}
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		return nil, ClaudeResetGrantsErrorAuth
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, ClaudeResetGrantsErrorUpstream
 	}
 	normBody, err := resp.NormalizedBody()
 	if err != nil {
-		return nil
+		return nil, ClaudeResetGrantsErrorInvalidPayload
 	}
-	return ParseClaudeResetGrants(normBody)
+	var envelope map[string]json.RawMessage
+	if err := json.Unmarshal(normBody, &envelope); err != nil {
+		return nil, ClaudeResetGrantsErrorInvalidPayload
+	}
+	grants := ParseClaudeResetGrants(normBody)
+	if grants == nil {
+		if rawBlock, present := envelope["cedar_ember"]; present && strings.TrimSpace(string(rawBlock)) != "null" {
+			return nil, ClaudeResetGrantsErrorInvalidPayload
+		}
+		return nil, ""
+	}
+	return grants, ""
 }
 
 func (s *Service) fetchAntigravityQuota(ctx context.Context, file management.AuthFile, nowMS int64) ([]QuotaWindow, error) {
@@ -925,20 +1109,34 @@ func (s *Service) fetchDevinQuota(ctx context.Context, file management.AuthFile,
 	return ParseDevinSeatStatus(normBody, nowMS)
 }
 
-// RedeemCodexCredit consumes an available rate limit reset credit for a Codex credential.
+// Preflight refusal errors for Codex reset credit redemption. Callers inspect
+// these with errors.Is to separate refusals before POST /consume from an
+// uncertain consume outcome.
+var (
+	ErrCodexResetCreditBankUnreadable       = errors.New("could not read available reset credits; no credit redeemed")
+	ErrNoEligibleCodexResetCredit           = errors.New("no available unexpired reset credit with an id; no credit redeemed")
+	ErrRequestedCodexResetCreditUnavailable = errors.New("selected reset credit is unavailable or expired; no credit redeemed")
+)
+
+// RedeemCodexCredit consumes an available rate limit reset credit for a Codex credential
+// and returns the redeemed credit ID.
+//
+// When requestedCreditID is non-empty, only that exact available unexpired credit may be
+// redeemed; if it is missing, used, or expired, redemption refuses rather than falling back
+// to another card. When requestedCreditID is empty, the earliest-expiring eligible credit
+// is selected automatically.
 //
 // The consume route carries the same ChatGPT account id as the read probes, so spending a
 // credit stays scoped to the credential it was read from.
-func (s *Service) RedeemCodexCredit(ctx context.Context, file management.AuthFile) error {
+func (s *Service) RedeemCodexCredit(ctx context.Context, file management.AuthFile, requestedCreditID string) (string, error) {
 	if s.client == nil {
-		return errors.New("CPA client is not configured")
+		return "", errors.New("CPA client is not configured")
 	}
 	authIndex := strings.TrimSpace(file.AuthIndex)
 	if authIndex == "" {
-		return errors.New("auth_index is required")
+		return "", errors.New("auth_index is required")
 	}
-	redeemID := uuid.New().String()
-	body := fmt.Sprintf(`{"redeem_request_id":%q}`, redeemID)
+	file.AuthIndex = authIndex
 	headers := management.WithQuotaCredential(map[string]string{
 		"Content-Type": "application/json",
 		"Accept":       "application/json",
@@ -948,16 +1146,34 @@ func (s *Service) RedeemCodexCredit(ctx context.Context, file management.AuthFil
 		headers["Chatgpt-Account-Id"] = accountID
 	}
 
-	resp, err := s.SafeApiCall(ctx, authIndex, "POST", CodexRedeemCreditURL, headers, body)
+	// Without credit_id, upstream may spend a later-expiring credit first.
+	// Read the current bank and verify the requested credit or select the soonest-expiring one.
+	credits := s.fetchCodexResetCredits(ctx, file, headers, nil)
+	if credits == nil || credits.Error != "" {
+		return "", ErrCodexResetCreditBankUnreadable
+	}
+	credit, err := selectCodexResetCredit(credits.Credits, s.Now().UnixMilli(), requestedCreditID)
 	if err != nil {
-		return fmt.Errorf("redeem codex credit: %w", err)
+		return "", err
+	}
+	body, err := json.Marshal(struct {
+		CreditID        string `json:"credit_id"`
+		RedeemRequestID string `json:"redeem_request_id"`
+	}{CreditID: credit.ID, RedeemRequestID: uuid.New().String()})
+	if err != nil {
+		return "", err
+	}
+
+	resp, err := s.SafeApiCall(ctx, authIndex, "POST", CodexRedeemCreditURL, headers, string(body))
+	if err != nil {
+		return "", fmt.Errorf("redeem codex credit: %w", err)
 	}
 	normBody, err := resp.NormalizedBody()
 	if err != nil {
-		return err
+		return "", err
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return errors.New(sanitizeError(resp.StatusCode, normBody))
+		return "", errors.New(sanitizeError(resp.StatusCode, normBody))
 	}
 	// A 2xx alone does not spend a credit: only an explicit confirmation does.
 	// Anything else is an unknown outcome, so the operator refreshes and decides
@@ -966,12 +1182,62 @@ func (s *Service) RedeemCodexCredit(ctx context.Context, file management.AuthFil
 		Code string `json:"code"`
 	}
 	if err := json.Unmarshal(normBody, &consumeOutcome); err != nil {
-		return fmt.Errorf("redeem codex credit: unexpected upstream response: %w", err)
+		return "", fmt.Errorf("redeem codex credit: unexpected upstream response: %w", err)
 	}
 	if consumeOutcome.Code != "reset" && consumeOutcome.Code != "already_redeemed" {
-		return errors.New("redeem codex credit: upstream did not confirm the reset; refresh the quota before trying again")
+		return "", errors.New("redeem codex credit: upstream did not confirm the reset; refresh the quota before trying again")
 	}
-	return nil
+	return credit.ID, nil
+}
+
+func selectCodexResetCredit(credits []CodexResetCredit, nowMS int64, requestedCreditID string) (CodexResetCredit, error) {
+	available := make([]CodexResetCredit, 0, len(credits))
+	for _, credit := range credits {
+		creditID := strings.TrimSpace(credit.ID)
+		if creditID == "" || strings.TrimSpace(credit.Status) != "available" {
+			continue
+		}
+		if credit.ExpiresAtMS != nil && *credit.ExpiresAtMS <= nowMS {
+			continue
+		}
+		credit.ID = creditID
+		available = append(available, credit)
+	}
+	if targetID := strings.TrimSpace(requestedCreditID); targetID != "" {
+		for _, credit := range available {
+			if credit.ID == targetID {
+				return credit, nil
+			}
+		}
+		return CodexResetCredit{}, ErrRequestedCodexResetCreditUnavailable
+	}
+	sort.Slice(available, func(i, j int) bool {
+		left, right := available[i], available[j]
+		if order := compareCreditInstant(left.ExpiresAtMS, right.ExpiresAtMS); order != 0 {
+			return order < 0
+		}
+		if order := compareCreditInstant(left.GrantedAtMS, right.GrantedAtMS); order != 0 {
+			return order < 0
+		}
+		return left.ID < right.ID
+	})
+	if len(available) == 0 {
+		return CodexResetCredit{}, ErrNoEligibleCodexResetCredit
+	}
+	return available[0], nil
+}
+
+func compareCreditInstant(left, right *int64) int {
+	if left == nil && right == nil {
+		return 0
+	}
+	if left == nil {
+		return 1
+	}
+	if right == nil {
+		return -1
+	}
+	return cmp.Compare(*left, *right)
 }
 
 // ClearCPACooldown resets the CPA error cooldown for an auth_index.

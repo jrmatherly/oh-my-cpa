@@ -51,6 +51,7 @@ func oauthRequestScopedErrorsUpstream(t *testing.T, state map[string][]managemen
 }
 
 func TestManagementOAuthRequestScopedErrorsRoundTrip(t *testing.T) {
+	t.Parallel()
 	state := map[string][]management.RequestScopedErrorRule{
 		"Copilot": {
 			{Status: 400, Match: []string{"  context_length  "}, MatchRegex: []string{" ^too_long$ "}, Action: " STOP "},
@@ -129,6 +130,7 @@ func TestManagementOAuthRequestScopedErrorsRoundTrip(t *testing.T) {
 }
 
 func TestManagementOAuthRequestScopedErrorsRequireReadback(t *testing.T) {
+	t.Parallel()
 	handler := func(writer http.ResponseWriter, request *http.Request) {
 		writer.Header().Set("Content-Type", "application/json")
 		if request.Method == http.MethodGet && request.URL.Path == "/v8/management/config" {
@@ -145,6 +147,7 @@ func TestManagementOAuthRequestScopedErrorsRequireReadback(t *testing.T) {
 }
 
 func TestManagementOAuthRequestScopedErrorsRejectOversizedStoredList(t *testing.T) {
+	t.Parallel()
 	oversized := make([]management.RequestScopedErrorRule, maxProviderErrorRules+1)
 	for i := range oversized {
 		oversized[i] = management.RequestScopedErrorRule{Status: 400, Match: []string{"err"}, Action: "stop"}
@@ -176,6 +179,7 @@ func TestManagementOAuthRequestScopedErrorsRejectOversizedStoredList(t *testing.
 }
 
 func TestManagementOAuthRequestScopedErrorsGuardrails(t *testing.T) {
+	t.Parallel()
 	client, baseURL, recorder := startAuthFilesTestServer(t, "management-secret-value", oauthRequestScopedErrorsUpstream(t, map[string][]management.RequestScopedErrorRule{}))
 	base := baseURL + "/omc/api/v1/management/auth-files/request-scoped-errors"
 	tooMany := make([]ProviderErrorRuleDTO, maxProviderErrorRules+1)
@@ -209,6 +213,7 @@ func TestManagementOAuthRequestScopedErrorsGuardrails(t *testing.T) {
 }
 
 func TestManagementOAuthRequestScopedErrorsAuditFailure(t *testing.T) {
+	t.Parallel()
 	for _, outcome := range []string{"attempt", "success"} {
 		t.Run(outcome, func(t *testing.T) {
 			state := map[string][]management.RequestScopedErrorRule{
@@ -263,6 +268,7 @@ func TestManagementOAuthRequestScopedErrorsAuditFailure(t *testing.T) {
 }
 
 func TestManagementOAuthRequestScopedErrorsStateCoordinatorRoundTrip(t *testing.T) {
+	t.Parallel()
 	fixture := newProviderTestFixture(t)
 	var mu sync.Mutex
 	state := map[string][]management.RequestScopedErrorRule{
@@ -342,6 +348,7 @@ func TestManagementOAuthRequestScopedErrorsStateCoordinatorRoundTrip(t *testing.
 }
 
 func TestManagementOAuthRequestScopedErrorsPreserveDistinctProviderKeys(t *testing.T) {
+	t.Parallel()
 	state := map[string][]management.RequestScopedErrorRule{
 		"grok": {{Status: 400, Match: []string{"grok_only"}, Action: "stop"}},
 		"xai":  {{Status: 429, Match: []string{"xai_only"}, Action: "continue"}},
@@ -378,6 +385,7 @@ func TestManagementOAuthRequestScopedErrorsPreserveDistinctProviderKeys(t *testi
 }
 
 func TestManagementOAuthRequestScopedErrorsWriteGateBusyReturns503(t *testing.T) {
+	t.Parallel()
 	fixture := newProviderTestFixture(t)
 	fixture.handler.providerWrites = providerWriteGate{
 		permits:        make(chan struct{}, 1),
@@ -396,6 +404,7 @@ func TestManagementOAuthRequestScopedErrorsWriteGateBusyReturns503(t *testing.T)
 }
 
 func TestBuildSafeProjectedStateDTOPreservesUnavailableOAuthErrorRules(t *testing.T) {
+	t.Parallel()
 	unavailable := buildSafeProjectedStateDTO(projectedConfigState{
 		OAuthErrorRules:            map[string][]ProviderErrorRuleDTO{},
 		OAuthErrorRulesUnavailable: true,

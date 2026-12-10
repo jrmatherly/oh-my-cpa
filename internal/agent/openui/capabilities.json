@@ -1412,6 +1412,12 @@
               "hugging_face_id": {
                 "type": "string"
               },
+              "endpoint_provider": {
+                "type": "string"
+              },
+              "endpoint_tag": {
+                "type": "string"
+              },
               "prompt_price_per_1m": {
                 "type": "number"
               },
@@ -1462,7 +1468,31 @@
                     },
                     "time_zone": {
                       "type": "string",
-                      "description": "IANA zone the window is read in, such as Asia/Shanghai; omit for UTC"
+                      "description": "IANA billing zone for the schedule, such as Asia/Shanghai; omit for UTC"
+                    },
+                    "weekdays": {
+                      "type": [
+                        "null",
+                        "array"
+                      ],
+                      "items": {
+                        "type": "integer"
+                      },
+                      "description": "ISO weekdays 1 (Mon) through 7 (Sun) on the time_zone clock; applies to whole days if utc_start and utc_end are omitted"
+                    },
+                    "holiday_calendar": {
+                      "type": "string",
+                      "description": "Built-in offline public holiday calendar whose off-days are excluded on the time_zone clock (currently cn)"
+                    },
+                    "exclude_dates": {
+                      "type": [
+                        "null",
+                        "array"
+                      ],
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Excluded civil dates (YYYY-MM-DD) or inclusive ranges (YYYY-MM-DD..YYYY-MM-DD) on the time_zone clock"
                     },
                     "prompt_price_per_1m": {
                       "type": [
@@ -1706,7 +1736,31 @@
                   },
                   "time_zone": {
                     "type": "string",
-                    "description": "IANA zone the window is read in, such as Asia/Shanghai; omit for UTC"
+                    "description": "IANA billing zone for the schedule, such as Asia/Shanghai; omit for UTC"
+                  },
+                  "weekdays": {
+                    "type": [
+                      "null",
+                      "array"
+                    ],
+                    "items": {
+                      "type": "integer"
+                    },
+                    "description": "ISO weekdays 1 (Mon) through 7 (Sun) on the time_zone clock; applies to whole days if utc_start and utc_end are omitted"
+                  },
+                  "holiday_calendar": {
+                    "type": "string",
+                    "description": "Built-in offline public holiday calendar whose off-days are excluded on the time_zone clock (currently cn)"
+                  },
+                  "exclude_dates": {
+                    "type": [
+                      "null",
+                      "array"
+                    ],
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Excluded civil dates (YYYY-MM-DD) or inclusive ranges (YYYY-MM-DD..YYYY-MM-DD) on the time_zone clock"
                   },
                   "prompt_price_per_1m": {
                     "type": [
@@ -1741,6 +1795,12 @@
               "type": "string"
             },
             "upstream_id": {
+              "type": "string"
+            },
+            "endpoint_provider": {
+              "type": "string"
+            },
+            "endpoint_tag": {
               "type": "string"
             },
             "match_kind": {
@@ -1867,6 +1927,12 @@
                 "hugging_face_id": {
                   "type": "string"
                 },
+                "endpoint_provider": {
+                  "type": "string"
+                },
+                "endpoint_tag": {
+                  "type": "string"
+                },
                 "prompt_price_per_1m": {
                   "type": "number"
                 },
@@ -1917,7 +1983,31 @@
                       },
                       "time_zone": {
                         "type": "string",
-                        "description": "IANA zone the window is read in, such as Asia/Shanghai; omit for UTC"
+                        "description": "IANA billing zone for the schedule, such as Asia/Shanghai; omit for UTC"
+                      },
+                      "weekdays": {
+                        "type": [
+                          "null",
+                          "array"
+                        ],
+                        "items": {
+                          "type": "integer"
+                        },
+                        "description": "ISO weekdays 1 (Mon) through 7 (Sun) on the time_zone clock; applies to whole days if utc_start and utc_end are omitted"
+                      },
+                      "holiday_calendar": {
+                        "type": "string",
+                        "description": "Built-in offline public holiday calendar whose off-days are excluded on the time_zone clock (currently cn)"
+                      },
+                      "exclude_dates": {
+                        "type": [
+                          "null",
+                          "array"
+                        ],
+                        "items": {
+                          "type": "string"
+                        },
+                        "description": "Excluded civil dates (YYYY-MM-DD) or inclusive ranges (YYYY-MM-DD..YYYY-MM-DD) on the time_zone clock"
                       },
                       "prompt_price_per_1m": {
                         "type": [
@@ -2067,6 +2157,12 @@
               "hugging_face_id": {
                 "type": "string"
               },
+              "endpoint_provider": {
+                "type": "string"
+              },
+              "endpoint_tag": {
+                "type": "string"
+              },
               "prompt_price_per_1m": {
                 "type": "number"
               },
@@ -2117,7 +2213,31 @@
                     },
                     "time_zone": {
                       "type": "string",
-                      "description": "IANA zone the window is read in, such as Asia/Shanghai; omit for UTC"
+                      "description": "IANA billing zone for the schedule, such as Asia/Shanghai; omit for UTC"
+                    },
+                    "weekdays": {
+                      "type": [
+                        "null",
+                        "array"
+                      ],
+                      "items": {
+                        "type": "integer"
+                      },
+                      "description": "ISO weekdays 1 (Mon) through 7 (Sun) on the time_zone clock; applies to whole days if utc_start and utc_end are omitted"
+                    },
+                    "holiday_calendar": {
+                      "type": "string",
+                      "description": "Built-in offline public holiday calendar whose off-days are excluded on the time_zone clock (currently cn)"
+                    },
+                    "exclude_dates": {
+                      "type": [
+                        "null",
+                        "array"
+                      ],
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Excluded civil dates (YYYY-MM-DD) or inclusive ranges (YYYY-MM-DD..YYYY-MM-DD) on the time_zone clock"
                     },
                     "prompt_price_per_1m": {
                       "type": [
@@ -2259,6 +2379,12 @@
                 "hugging_face_id": {
                   "type": "string"
                 },
+                "endpoint_provider": {
+                  "type": "string"
+                },
+                "endpoint_tag": {
+                  "type": "string"
+                },
                 "prompt_price_per_1m": {
                   "type": "number"
                 },
@@ -2309,7 +2435,31 @@
                       },
                       "time_zone": {
                         "type": "string",
-                        "description": "IANA zone the window is read in, such as Asia/Shanghai; omit for UTC"
+                        "description": "IANA billing zone for the schedule, such as Asia/Shanghai; omit for UTC"
+                      },
+                      "weekdays": {
+                        "type": [
+                          "null",
+                          "array"
+                        ],
+                        "items": {
+                          "type": "integer"
+                        },
+                        "description": "ISO weekdays 1 (Mon) through 7 (Sun) on the time_zone clock; applies to whole days if utc_start and utc_end are omitted"
+                      },
+                      "holiday_calendar": {
+                        "type": "string",
+                        "description": "Built-in offline public holiday calendar whose off-days are excluded on the time_zone clock (currently cn)"
+                      },
+                      "exclude_dates": {
+                        "type": [
+                          "null",
+                          "array"
+                        ],
+                        "items": {
+                          "type": "string"
+                        },
+                        "description": "Excluded civil dates (YYYY-MM-DD) or inclusive ranges (YYYY-MM-DD..YYYY-MM-DD) on the time_zone clock"
                       },
                       "prompt_price_per_1m": {
                         "type": [
@@ -2582,7 +2732,31 @@
                     },
                     "time_zone": {
                       "type": "string",
-                      "description": "IANA zone the window is read in, such as Asia/Shanghai; omit for UTC"
+                      "description": "IANA billing zone for the schedule, such as Asia/Shanghai; omit for UTC"
+                    },
+                    "weekdays": {
+                      "type": [
+                        "null",
+                        "array"
+                      ],
+                      "items": {
+                        "type": "integer"
+                      },
+                      "description": "ISO weekdays 1 (Mon) through 7 (Sun) on the time_zone clock; applies to whole days if utc_start and utc_end are omitted"
+                    },
+                    "holiday_calendar": {
+                      "type": "string",
+                      "description": "Built-in offline public holiday calendar whose off-days are excluded on the time_zone clock (currently cn)"
+                    },
+                    "exclude_dates": {
+                      "type": [
+                        "null",
+                        "array"
+                      ],
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Excluded civil dates (YYYY-MM-DD) or inclusive ranges (YYYY-MM-DD..YYYY-MM-DD) on the time_zone clock"
                     },
                     "prompt_price_per_1m": {
                       "type": [
@@ -2617,6 +2791,12 @@
                 "type": "string"
               },
               "upstream_id": {
+                "type": "string"
+              },
+              "endpoint_provider": {
+                "type": "string"
+              },
+              "endpoint_tag": {
                 "type": "string"
               },
               "match_kind": {
@@ -2743,6 +2923,12 @@
                   "hugging_face_id": {
                     "type": "string"
                   },
+                  "endpoint_provider": {
+                    "type": "string"
+                  },
+                  "endpoint_tag": {
+                    "type": "string"
+                  },
                   "prompt_price_per_1m": {
                     "type": "number"
                   },
@@ -2793,7 +2979,31 @@
                         },
                         "time_zone": {
                           "type": "string",
-                          "description": "IANA zone the window is read in, such as Asia/Shanghai; omit for UTC"
+                          "description": "IANA billing zone for the schedule, such as Asia/Shanghai; omit for UTC"
+                        },
+                        "weekdays": {
+                          "type": [
+                            "null",
+                            "array"
+                          ],
+                          "items": {
+                            "type": "integer"
+                          },
+                          "description": "ISO weekdays 1 (Mon) through 7 (Sun) on the time_zone clock; applies to whole days if utc_start and utc_end are omitted"
+                        },
+                        "holiday_calendar": {
+                          "type": "string",
+                          "description": "Built-in offline public holiday calendar whose off-days are excluded on the time_zone clock (currently cn)"
+                        },
+                        "exclude_dates": {
+                          "type": [
+                            "null",
+                            "array"
+                          ],
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "Excluded civil dates (YYYY-MM-DD) or inclusive ranges (YYYY-MM-DD..YYYY-MM-DD) on the time_zone clock"
                         },
                         "prompt_price_per_1m": {
                           "type": [
@@ -3033,6 +3243,12 @@
                     },
                     "completion_price_per_1m": {
                       "type": "number"
+                    },
+                    "endpoint_provider": {
+                      "type": "string"
+                    },
+                    "endpoint_tag": {
+                      "type": "string"
                     }
                   },
                   "required": [
@@ -3068,7 +3284,7 @@
   },
   {
     "name": "pricing_quote",
-    "description": "Price one hypothetical request with the rule recorded requests are billed by, against a model's stored price or a proposed pricing_set input that is not saved. The breakdown names the governing tier, so vary service_tier, timestamp_ms or input_tokens to check a service-tier price, time-of-day window or long-context threshold before asking for approval.",
+    "description": "Price one hypothetical request with the rule recorded requests are billed by, against a model's stored price or a proposed pricing_set input that is not saved. The breakdown names the governing tier, so vary service_tier, timestamp_ms (including weekday/weekend/holiday instants) or input_tokens to check a service-tier price, time-of-day window or long-context threshold before asking for approval.",
     "permission": "read",
     "input_schema": {
       "type": "object",
@@ -3145,7 +3361,31 @@
                   },
                   "time_zone": {
                     "type": "string",
-                    "description": "IANA zone the window is read in, such as Asia/Shanghai; omit for UTC"
+                    "description": "IANA billing zone for the schedule, such as Asia/Shanghai; omit for UTC"
+                  },
+                  "weekdays": {
+                    "type": [
+                      "null",
+                      "array"
+                    ],
+                    "items": {
+                      "type": "integer"
+                    },
+                    "description": "ISO weekdays 1 (Mon) through 7 (Sun) on the time_zone clock; applies to whole days if utc_start and utc_end are omitted"
+                  },
+                  "holiday_calendar": {
+                    "type": "string",
+                    "description": "Built-in offline public holiday calendar whose off-days are excluded on the time_zone clock (currently cn)"
+                  },
+                  "exclude_dates": {
+                    "type": [
+                      "null",
+                      "array"
+                    ],
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Excluded civil dates (YYYY-MM-DD) or inclusive ranges (YYYY-MM-DD..YYYY-MM-DD) on the time_zone clock"
                   },
                   "prompt_price_per_1m": {
                     "type": [
@@ -3280,7 +3520,31 @@
                   },
                   "time_zone": {
                     "type": "string",
-                    "description": "IANA zone the window is read in, such as Asia/Shanghai; omit for UTC"
+                    "description": "IANA billing zone for the schedule, such as Asia/Shanghai; omit for UTC"
+                  },
+                  "weekdays": {
+                    "type": [
+                      "null",
+                      "array"
+                    ],
+                    "items": {
+                      "type": "integer"
+                    },
+                    "description": "ISO weekdays 1 (Mon) through 7 (Sun) on the time_zone clock; applies to whole days if utc_start and utc_end are omitted"
+                  },
+                  "holiday_calendar": {
+                    "type": "string",
+                    "description": "Built-in offline public holiday calendar whose off-days are excluded on the time_zone clock (currently cn)"
+                  },
+                  "exclude_dates": {
+                    "type": [
+                      "null",
+                      "array"
+                    ],
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Excluded civil dates (YYYY-MM-DD) or inclusive ranges (YYYY-MM-DD..YYYY-MM-DD) on the time_zone clock"
                   },
                   "prompt_price_per_1m": {
                     "type": [
@@ -3315,6 +3579,12 @@
               "type": "string"
             },
             "upstream_id": {
+              "type": "string"
+            },
+            "endpoint_provider": {
+              "type": "string"
+            },
+            "endpoint_tag": {
               "type": "string"
             },
             "match_kind": {
@@ -3397,7 +3667,31 @@
                 },
                 "time_zone": {
                   "type": "string",
-                  "description": "IANA zone the window is read in, such as Asia/Shanghai; omit for UTC"
+                  "description": "IANA billing zone for the schedule, such as Asia/Shanghai; omit for UTC"
+                },
+                "weekdays": {
+                  "type": [
+                    "null",
+                    "array"
+                  ],
+                  "items": {
+                    "type": "integer"
+                  },
+                  "description": "ISO weekdays 1 (Mon) through 7 (Sun) on the time_zone clock; applies to whole days if utc_start and utc_end are omitted"
+                },
+                "holiday_calendar": {
+                  "type": "string",
+                  "description": "Built-in offline public holiday calendar whose off-days are excluded on the time_zone clock (currently cn)"
+                },
+                "exclude_dates": {
+                  "type": [
+                    "null",
+                    "array"
+                  ],
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Excluded civil dates (YYYY-MM-DD) or inclusive ranges (YYYY-MM-DD..YYYY-MM-DD) on the time_zone clock"
                 },
                 "prompt_price_per_1m": {
                   "type": [
@@ -3490,7 +3784,7 @@
   },
   {
     "name": "pricing_set",
-    "description": "Decide how one model is priced for future requests: mode custom (operator rates in USD per 1M tokens and optional tiers), linked (follow one OpenRouter model id) or auto (automatic OpenRouter match). A time-of-day tier is read on its own time_zone, the vendor's billing clock, so off-peak hours published in Beijing time take Asia/Shanghai as written rather than a conversion to UTC. Verify with pricing_quote first. Historical snapshots never change.",
+    "description": "Decide how one model is priced for future requests: mode custom (operator rates in USD per 1M tokens and optional tiers), linked (follow one OpenRouter model id) or auto (automatic OpenRouter match). A time-of-day tier is read on its own time_zone, the vendor's billing clock, and can optionally limit ISO weekdays (1=Mon..7=Sun), exclude a built-in public holiday calendar (cn), or exclude custom civil dates/ranges (YYYY-MM-DD or YYYY-MM-DD..YYYY-MM-DD). Verify with pricing_quote first. Historical snapshots never change.",
     "permission": "write",
     "input_schema": {
       "type": "object",
@@ -3557,7 +3851,31 @@
               },
               "time_zone": {
                 "type": "string",
-                "description": "IANA zone the window is read in, such as Asia/Shanghai; omit for UTC"
+                "description": "IANA billing zone for the schedule, such as Asia/Shanghai; omit for UTC"
+              },
+              "weekdays": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "integer"
+                },
+                "description": "ISO weekdays 1 (Mon) through 7 (Sun) on the time_zone clock; applies to whole days if utc_start and utc_end are omitted"
+              },
+              "holiday_calendar": {
+                "type": "string",
+                "description": "Built-in offline public holiday calendar whose off-days are excluded on the time_zone clock (currently cn)"
+              },
+              "exclude_dates": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "description": "Excluded civil dates (YYYY-MM-DD) or inclusive ranges (YYYY-MM-DD..YYYY-MM-DD) on the time_zone clock"
               },
               "prompt_price_per_1m": {
                 "type": [
@@ -4253,8 +4571,17 @@
                     "reset_accuracy": {
                       "type": "string"
                     },
+                    "observed_at_ms": {
+                      "type": [
+                        "null",
+                        "integer"
+                      ]
+                    },
                     "description": {
                       "type": "string"
+                    },
+                    "is_display_only": {
+                      "type": "boolean"
                     },
                     "model_families": {
                       "type": [
@@ -4364,6 +4691,15 @@
                     "scope"
                   ],
                   "additionalProperties": false
+                }
+              },
+              "exhausted_pools": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "string"
                 }
               },
               "recommendation": {
@@ -4571,8 +4907,17 @@
               "reset_accuracy": {
                 "type": "string"
               },
+              "observed_at_ms": {
+                "type": [
+                  "null",
+                  "integer"
+                ]
+              },
               "description": {
                 "type": "string"
+              },
+              "is_display_only": {
+                "type": "boolean"
               },
               "model_families": {
                 "type": [
@@ -4682,6 +5027,15 @@
               "scope"
             ],
             "additionalProperties": false
+          }
+        },
+        "exhausted_pools": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "string"
           }
         },
         "recommendation": {
@@ -6518,7 +6872,31 @@
                       },
                       "time_zone": {
                         "type": "string",
-                        "description": "IANA zone the window is read in, such as Asia/Shanghai; omit for UTC"
+                        "description": "IANA billing zone for the schedule, such as Asia/Shanghai; omit for UTC"
+                      },
+                      "weekdays": {
+                        "type": [
+                          "null",
+                          "array"
+                        ],
+                        "items": {
+                          "type": "integer"
+                        },
+                        "description": "ISO weekdays 1 (Mon) through 7 (Sun) on the time_zone clock; applies to whole days if utc_start and utc_end are omitted"
+                      },
+                      "holiday_calendar": {
+                        "type": "string",
+                        "description": "Built-in offline public holiday calendar whose off-days are excluded on the time_zone clock (currently cn)"
+                      },
+                      "exclude_dates": {
+                        "type": [
+                          "null",
+                          "array"
+                        ],
+                        "items": {
+                          "type": "string"
+                        },
+                        "description": "Excluded civil dates (YYYY-MM-DD) or inclusive ranges (YYYY-MM-DD..YYYY-MM-DD) on the time_zone clock"
                       },
                       "prompt_price_per_1m": {
                         "type": [
@@ -6553,6 +6931,12 @@
                   "type": "string"
                 },
                 "upstream_id": {
+                  "type": "string"
+                },
+                "endpoint_provider": {
+                  "type": "string"
+                },
+                "endpoint_tag": {
                   "type": "string"
                 },
                 "match_kind": {
@@ -6672,7 +7056,31 @@
                 },
                 "time_zone": {
                   "type": "string",
-                  "description": "IANA zone the window is read in, such as Asia/Shanghai; omit for UTC"
+                  "description": "IANA billing zone for the schedule, such as Asia/Shanghai; omit for UTC"
+                },
+                "weekdays": {
+                  "type": [
+                    "null",
+                    "array"
+                  ],
+                  "items": {
+                    "type": "integer"
+                  },
+                  "description": "ISO weekdays 1 (Mon) through 7 (Sun) on the time_zone clock; applies to whole days if utc_start and utc_end are omitted"
+                },
+                "holiday_calendar": {
+                  "type": "string",
+                  "description": "Built-in offline public holiday calendar whose off-days are excluded on the time_zone clock (currently cn)"
+                },
+                "exclude_dates": {
+                  "type": [
+                    "null",
+                    "array"
+                  ],
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Excluded civil dates (YYYY-MM-DD) or inclusive ranges (YYYY-MM-DD..YYYY-MM-DD) on the time_zone clock"
                 },
                 "prompt_price_per_1m": {
                   "type": [
@@ -6972,6 +7380,12 @@
           "type": "string"
         },
         "user_agent": {
+          "type": "string"
+        },
+        "reasoning_effort": {
+          "type": "string"
+        },
+        "auth_type": {
           "type": "string"
         },
         "structured_usage": {
@@ -7857,6 +8271,12 @@
               },
               "user_agent": {
                 "type": "string"
+              },
+              "reasoning_effort": {
+                "type": "string"
+              },
+              "auth_type": {
+                "type": "string"
               }
             },
             "required": [
@@ -8368,6 +8788,56 @@
         "revision",
         "settings",
         "members"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "routing_release_session_affinity",
+    "description": "Release CPA sticky session-affinity bindings for one session_id or for all sessions pinned to one credential (auth_index and/or name). In-flight requests are unaffected.",
+    "permission": "write",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "session_id": {
+          "type": "string"
+        },
+        "auth_index": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "session_id": {
+          "type": "string"
+        },
+        "auth_index": {
+          "type": "string"
+        },
+        "removed": {
+          "type": "integer"
+        },
+        "cache_removed": {
+          "type": "integer"
+        },
+        "lcp_removed": {
+          "type": "integer"
+        },
+        "active": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "removed",
+        "cache_removed",
+        "lcp_removed",
+        "active"
       ],
       "additionalProperties": false
     }

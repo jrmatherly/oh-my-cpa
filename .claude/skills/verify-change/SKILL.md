@@ -1,6 +1,6 @@
 ---
 name: verify-change
-description: Choose and run the verification checks that cover the files changed in this repo, following the test pyramid in docs/dev/testing.md. Use before declaring any code change in oh-my-cpa complete, when asked to "verify", "run the checks", "what tests should I run", or after editing Go, web/src, migrations, scripts or docs.
+description: Choose and run the verification checks that cover the files changed in this repo, following the test pyramid in docs/dev/testing.md. Use before declaring any code change in oh-my-cpa complete, when asked to "verify", "run the checks", "what tests should I run", or after editing Go, apps/web/src, migrations, scripts or docs.
 argument-hint: "[base-ref] [--run]"
 ---
 
@@ -20,7 +20,7 @@ How the mapping follows docs/dev/testing.md:
 | --- | --- |
 | `*.go` | `gofmt -l`, `go test -short` on the touched packages, `golangci-lint run` on them |
 | `migrations/` | repository tests, which open a fresh database through the whole chain |
-| `web/src`, `web/tests` | `type-check`, `test:logic`; `test:components` for components; `check-css-modules`, `check:feedback` for TSX; `check-i18n` for catalogs |
+| `apps/web/src`, `apps/web/tests` | `type-check`, `test:logic`; `test:components` for components; `check-css-modules`, `check:feedback` for TSX; `check-i18n` for catalogs |
 | `scripts/` | `type-check:tooling`, `test:self` |
 | `*.md` | `check-docs` |
 | `internal/api`, `internal/demo` | `check:demo` (the Cloudflare demo dataset is generated from these handlers) |

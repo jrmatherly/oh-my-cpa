@@ -17,10 +17,16 @@ type QuotaWindow struct {
 	ResetLabel       string   `json:"reset_label,omitempty"`
 	PeriodHours      *float64 `json:"period_hours,omitempty"`
 	ResetAccuracy    string   `json:"reset_accuracy,omitempty"` // "exact", "derived", "approximate"
+	// ObservedAtMS records when this specific window was last observed when a
+	// snapshot merges partial live headers with carried prior windows. Nil means
+	// the window was observed at its enclosing snapshot's ObservedAtMS.
+	ObservedAtMS *int64 `json:"observed_at_ms,omitempty"`
 	// Description is the provider's own words for the window's standing, such as
 	// "183 / 2,000 credits left". A plugin bucket publishes its amounts only here,
 	// so it is the one figure a plugin window has beside its percentage.
 	Description string `json:"description,omitempty"`
+	// IsDisplayOnly marks a breakdown or other bucket that does not decide credential availability.
+	IsDisplayOnly bool `json:"is_display_only,omitempty"`
 
 	ModelFamilies []string `json:"model_families,omitempty"`
 
@@ -182,6 +188,10 @@ type QuotaCapabilities struct {
 	RefreshSupported       bool `json:"refresh_supported"`
 	ClearCooldownSupported bool `json:"clear_cooldown_supported"`
 	ResetCreditSupported   bool `json:"reset_credit_supported"`
+	// AutoPauseSupported reports that this credential's windows gate the whole
+	// schedule -- one account-wide 5-hour or weekly window, not a pool per model
+	// group -- so pausing on a threshold cannot strand capacity it still serves.
+	AutoPauseSupported bool `json:"auto_pause_supported"`
 }
 
 // Quota reading statuses that mean more than the window arithmetic does.
@@ -212,9 +222,18 @@ type NormalizedQuota struct {
 	ResetCredits   *CodexResetCreditsInfo `json:"reset_credits,omitempty"`
 	// ResetGrants lists Anthropic rate-limit reset grants beside the Claude
 	// quota, display-only: claiming one spends an entitlement and is out of scope.
-	ResetGrants    []ClaudeResetGrant  `json:"reset_grants,omitempty"`
-	ActiveCooldown *ActiveCooldown     `json:"active_cooldown,omitempty"`
-	ModelCooldowns []ActiveCooldown    `json:"model_cooldowns,omitempty"`
+	ResetGrants []ClaudeResetGrant `json:"reset_grants,omitempty"`
+	// ResetGrantsObserved reports that a supplementary Claude reset-grants read
+	// succeeded, so an empty grant list is distinguishable from an unavailable read.
+	ResetGrantsObserved bool `json:"reset_grants_observed,omitempty"`
+	// ResetGrantsError carries a short sanitized status code when the supplementary
+	// Claude reset-grants read failed, so a refusal or outage is not mistaken for zero.
+	ResetGrantsError string           `json:"reset_grants_error,omitempty"`
+	ActiveCooldown   *ActiveCooldown  `json:"active_cooldown,omitempty"`
+	ModelCooldowns   []ActiveCooldown `json:"model_cooldowns,omitempty"`
+	// ExhaustedPools lists independent quota pools at 0% while at least one
+	// other pool still has remaining capacity.
+	ExhaustedPools []string            `json:"exhausted_pools,omitempty"`
 	Recommendation QuotaRecommendation `json:"recommendation"`
 	Capabilities   QuotaCapabilities   `json:"capabilities"`
 	RawSignals     map[string]string   `json:"raw_signals,omitempty"`
@@ -226,6 +245,9 @@ type NormalizedQuota struct {
 	HasFailedRead bool `json:"-"`
 	// IsDeferred marks a reading answered without a read; see Service.DeferredReading.
 	IsDeferred bool `json:"-"`
+	// ClaudeProfileObserved reports that this reading received a live response from
+	// Claude's profile endpoint, so the provider gate only stamps profile freshness on success.
+	ClaudeProfileObserved bool `json:"-"`
 }
 
 // QuotaOverviewSummary provides fleet-wide counts and stats.

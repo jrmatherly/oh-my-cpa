@@ -12,6 +12,7 @@ import (
 )
 
 func TestManagementOAuthModelAliasesRoundTrip(t *testing.T) {
+	t.Parallel()
 	state := map[string][]management.OAuthModelAlias{
 		"codex": {
 			{Name: "gpt-5", Alias: "gpt-5-fast", Fork: true, ForceMapping: true, DisplayName: "GPT-5 Fast"},
@@ -122,6 +123,7 @@ func TestManagementOAuthModelAliasesRoundTrip(t *testing.T) {
 }
 
 func TestManagementOAuthModelAliasesRequireReadback(t *testing.T) {
+	t.Parallel()
 	handler := func(writer http.ResponseWriter, request *http.Request) {
 		writer.Header().Set("Content-Type", "application/json")
 		if request.Method == http.MethodPatch {
@@ -146,6 +148,7 @@ func TestManagementOAuthModelAliasesRequireReadback(t *testing.T) {
 }
 
 func TestManagementOAuthModelAliasesGuardrails(t *testing.T) {
+	t.Parallel()
 	client, baseURL, _ := startAuthFilesTestServer(t, "management-secret-value", func(writer http.ResponseWriter, request *http.Request) {
 		writer.Header().Set("Content-Type", "application/json")
 		_, _ = writer.Write([]byte(`{}`))
@@ -182,13 +185,16 @@ func TestManagementOAuthModelAliasesGuardrails(t *testing.T) {
 }
 
 func TestNormalizeManagementOAuthModelAliasProvider(t *testing.T) {
+	t.Parallel()
 	for input, want := range map[string]string{
-		" Codex ":      "codex",
-		"anti-gravity": "antigravity",
-		"grok":         "xai",
-		"x-ai":         "xai",
-		"x.ai":         "xai",
-		"my_provider":  "my-provider",
+		" Codex ":         "codex",
+		"anti-gravity":    "antigravity",
+		"grok":            "xai",
+		"x-ai":            "xai",
+		"x.ai":            "xai",
+		"google_ultra":    "google-ultra",
+		"google-ai-ultra": "google-ultra",
+		"my_provider":     "my-provider",
 	} {
 		got, err := normalizeManagementOAuthModelAliasProvider(input)
 		if err != nil || got != want {
@@ -201,6 +207,7 @@ func TestNormalizeManagementOAuthModelAliasProvider(t *testing.T) {
 }
 
 func TestManagementOAuthModelAliasesAcceptsFullEntryBudget(t *testing.T) {
+	t.Parallel()
 	state := map[string][]management.OAuthModelAlias{}
 	handler := func(writer http.ResponseWriter, request *http.Request) {
 		writer.Header().Set("Content-Type", "application/json")
