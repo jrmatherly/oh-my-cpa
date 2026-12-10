@@ -43,7 +43,7 @@ export default {
   'models.reasoning_mandatory': 'Always on',
   'models.reasoning_default_on': 'Supported, on by default',
   'models.reasoning_default_off': 'Supported, off by default',
-  'models.default_effort': 'Default effort',
+  'models.default_effort': 'OpenRouter default effort',
   'models.reasoning_efforts': 'Effort levels',
   'models.supported_parameters': 'Supported parameters',
   'models.structured_output': 'Structured output',
