@@ -8,14 +8,14 @@ export async function runApiConnectionsAcceptance({ appURL, page, checkEventuall
   const connectionsPath = `${appURL}/api-connections`;
   const list = page.locator('.api-connections-page');
   const drawer = page.getByRole('dialog');
-  const connectionName = drawer.getByRole('textbox', { name: /^Display Name$/ });
+  const connectionName = drawer.getByRole('textbox', { name: /^Display name$/i });
 
   await page.goto(connectionsPath, { waitUntil: 'domcontentloaded' });
   let keyedConnectionId;
   for (const { name, baseURL, key } of connections) {
     const kind = key ? 'keyed' : 'keyless';
-    await list.getByRole('button', { name: /^Add API Connection$/ }).first().click();
-    await drawer.getByRole('combobox', { name: /Driver \/ Protocol/ }).waitFor({ state: 'visible' });
+    await list.getByRole('button', { name: /^Add API connection$/i }).first().click();
+    await drawer.getByRole('combobox', { name: /Driver \/ protocol/i }).waitFor({ state: 'visible' });
     await connectionName.fill(name);
     await drawer.getByRole('textbox', { name: /Endpoint Base URL/ }).fill(baseURL);
     if (key) {
@@ -53,12 +53,12 @@ export async function runApiConnectionsAcceptance({ appURL, page, checkEventuall
   const groupedName = 'Acceptance Multi-Key Responses';
   const groupedBaseURL = 'https://responses-grouped.acceptance.test/v1';
   await page.goto(connectionsPath, { waitUntil: 'domcontentloaded' });
-  await list.getByRole('button', { name: /^Add API Connection$/ }).first().click();
-  await drawer.getByRole('combobox', { name: /Driver \/ Protocol/ }).waitFor({ state: 'visible' });
+  await list.getByRole('button', { name: /^Add API connection$/i }).first().click();
+  await drawer.getByRole('combobox', { name: /Driver \/ protocol/i }).waitFor({ state: 'visible' });
   await connectionName.fill(groupedName);
   await drawer.getByRole('textbox', { name: /Endpoint Base URL/ }).fill(groupedBaseURL);
   await drawer.getByPlaceholder(/api key/i).first().fill('acceptance-multi-key-1');
-  await drawer.getByRole('button', { name: /^Add Key Entry$/ }).click();
+  await drawer.getByRole('button', { name: /^Add key entry$/i }).click();
   await drawer.getByPlaceholder(/api key/i).nth(1).fill('acceptance-multi-key-2');
   await drawer.getByRole('button', { name: /^Save$/ }).click();
   await drawer.waitFor({ state: 'hidden' });
@@ -76,7 +76,7 @@ export async function runApiConnectionsAcceptance({ appURL, page, checkEventuall
   // Open the saved 2-key connection and switch protocol to OpenAI Responses.
   await page.goto(`${connectionsPath}?provider=${encodeURIComponent(groupedCompatId)}`, { waitUntil: 'domcontentloaded' });
   await connectionName.waitFor({ state: 'visible' });
-  const familySelect = drawer.getByRole('combobox', { name: /Driver \/ Protocol/ });
+  const familySelect = drawer.getByRole('combobox', { name: /Driver \/ protocol/i });
   await familySelect.click();
   await page.getByRole('option', { name: /OpenAI Responses/i }).click();
   await drawer.getByRole('button', { name: /^Save$/ }).click();
@@ -95,7 +95,7 @@ export async function runApiConnectionsAcceptance({ appURL, page, checkEventuall
   // Re-open the Codex connection and add a 3rd key: it must remain ONE connection with 3 keys.
   await page.goto(`${connectionsPath}?provider=${encodeURIComponent(groupedCodexId)}`, { waitUntil: 'domcontentloaded' });
   await connectionName.waitFor({ state: 'visible' });
-  await drawer.getByRole('button', { name: /^Add Key Entry$/ }).click();
+  await drawer.getByRole('button', { name: /^Add key entry$/i }).click();
   await drawer.getByPlaceholder(/api key/i).last().fill('acceptance-multi-key-3');
   await drawer.getByRole('button', { name: /^Save$/ }).click();
   await drawer.waitFor({ state: 'hidden' });
