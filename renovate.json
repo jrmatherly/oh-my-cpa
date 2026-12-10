@@ -1,6 +1,80 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Scope: what the fork pins itself that a bot can finish. Workflow actions, the Node line (.node-version, the Dockerfile, release.yml) and the runtime Alpine image. npm and Go modules are updated by hand in one combined PR, because every upstream sync rewrites package.json, go.mod and the lockfile. Go, pnpm and Playwright pins live in scripts/verify/tools-versions.json with checksums Renovate cannot compute, so they also move by hand.",
   "extends": [
-    "config:recommended"
+    "config:recommended",
+    "helpers:pinGitHubActionDigestsToSemver",
+    ":semanticCommitTypeAll(chore)"
+  ],
+  "enabledManagers": [
+    "github-actions",
+    "dockerfile",
+    "nodenv"
+  ],
+  "timezone": "America/New_York",
+  "schedule": [
+    "before 7am on monday"
+  ],
+  "minimumReleaseAge": "3 days",
+  "internalChecksFilter": "strict",
+  "vulnerabilityAlerts": {
+    "enabled": false
+  },
+  "labels": [
+    "chore"
+  ],
+  "prHourlyLimit": 3,
+  "prConcurrentLimit": 5,
+  "packageRules": [
+    {
+      "description": "Workflow actions: one PR, each pinned to a full commit SHA with its version in a comment (pnpm verify:workflow:lint refuses anything else).",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchDatasources": [
+        "github-tags"
+      ],
+      "groupName": "GitHub Actions"
+    },
+    {
+      "description": "Node is one version in .node-version, the Dockerfile, release.yml, package.json engines and scripts/verify/tools-versions.json (with checksums). The PR moves the first three; finish engines and tools-versions.json by hand in the same PR, or verify:toolchain stays red.",
+      "matchDepNames": [
+        "node"
+      ],
+      "groupName": "Node.js",
+      "allowedVersions": "/^22\\./"
+    },
+    {
+      "description": "Docker Hub drops release dates for heavily tagged images (renovatebot/renovate#46925), which with minimumReleaseAge would hold the Dockerfile bumps forever. The image tags are not age-checked; .node-version and release.yml still are, and the Node PR cannot pass CI until every place agrees.",
+      "matchDatasources": [
+        "docker"
+      ],
+      "minimumReleaseAgeBehaviour": "timestamp-optional"
+    },
+    {
+      "description": "Go moves by hand: tools-versions.json holds its checksums and demo_export_test.go pins go_version to it.",
+      "matchDepNames": [
+        "go",
+        "golang"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "Out of scope in the Dockerfile: the syntax directive.",
+      "matchManagers": [
+        "dockerfile"
+      ],
+      "matchDepNames": [
+        "docker/dockerfile"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "Runner labels move by hand after a trial run (all jobs use ubuntu-24.04).",
+      "matchDatasources": [
+        "github-runners"
+      ],
+      "enabled": false
+    }
   ]
 }
