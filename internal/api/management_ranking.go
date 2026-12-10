@@ -90,10 +90,21 @@ type RankingSyncResponseDTO = ranking.SyncResult
 func (h *Handler) rankingReady(writer http.ResponseWriter) bool {
 	writer.Header().Set("Cache-Control", "no-store")
 	if h.ranking == nil {
-		writeErrorCode(writer, http.StatusServiceUnavailable, "ranking_unavailable", "ranking service is unavailable")
+		h.writeRankingUnavailable(writer)
 		return false
 	}
 	return true
+}
+
+// writeRankingUnavailable tells a console whose OMCPA_RANKING_ENABLED is off apart from one whose
+// service is missing for another reason, so the page can say ranking is off instead of offering
+// a retry. Demo mode builds no service either and answers its reads from fixtures first.
+func (h *Handler) writeRankingUnavailable(writer http.ResponseWriter) {
+	if !h.cfg.RankingEnabled {
+		writeErrorCode(writer, http.StatusServiceUnavailable, "ranking_disabled", "ranking is turned off")
+		return
+	}
+	writeErrorCode(writer, http.StatusServiceUnavailable, "ranking_unavailable", "ranking service is unavailable")
 }
 
 func (h *Handler) writeRankingError(writer http.ResponseWriter, err error) {
@@ -313,7 +324,7 @@ func (h *Handler) getRankingAvatarImage(writer http.ResponseWriter, request *htt
 		return
 	}
 	if h.ranking == nil {
-		writeErrorCode(writer, http.StatusServiceUnavailable, "ranking_unavailable", "ranking service is unavailable")
+		h.writeRankingUnavailable(writer)
 		return
 	}
 	img, err := h.ranking.GetAvatarImage(request.Context(), idRaw)
@@ -389,7 +400,7 @@ func (h *Handler) getRankingGitHubAvatar(writer http.ResponseWriter, request *ht
 		return
 	}
 	if h.ranking == nil {
-		writeErrorCode(writer, http.StatusServiceUnavailable, "ranking_unavailable", "ranking service is unavailable")
+		h.writeRankingUnavailable(writer)
 		return
 	}
 	img, err := h.ranking.GetGitHubAvatar(request.Context(), ref)

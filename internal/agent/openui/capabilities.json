@@ -7382,6 +7382,12 @@
         "user_agent": {
           "type": "string"
         },
+        "reasoning_effort": {
+          "type": "string"
+        },
+        "auth_type": {
+          "type": "string"
+        },
         "structured_usage": {
           "type": [
             "null",
@@ -8264,6 +8270,12 @@
                 "type": "string"
               },
               "user_agent": {
+                "type": "string"
+              },
+              "reasoning_effort": {
+                "type": "string"
+              },
+              "auth_type": {
                 "type": "string"
               }
             },

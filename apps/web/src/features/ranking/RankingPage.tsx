@@ -94,6 +94,11 @@ const LEADERBOARD_STALE_TIME = rankingUTCDayStaleTime(30_000);
 
 type JoinMode = 'join' | 'rejoin' | 'sync';
 
+// Fork: a refusal because ranking is turned off is final; anything else keeps the app's one retry.
+function retryUnlessRankingOff(failureCount: number, error: unknown): boolean {
+  return apiErrorCode(error) !== 'ranking_disabled' && failureCount < 1;
+}
+
 export const RankingPage: React.FC = () => {
   const { t, lang } = useI18n();
   const toast = useToast();
@@ -161,12 +166,17 @@ export const RankingPage: React.FC = () => {
     queryKey: QUERY_KEYS.rankingStatus,
     queryFn: () => api.getRankingStatus(),
     staleTime: STATUS_STALE_TIME,
+    retry: retryUnlessRankingOff,
   });
+  // Fork: a console with ranking turned off stops asking for boards once the status says so.
+  const isRankingOff = apiErrorCode(statusQuery.error) === 'ranking_disabled';
 
   const leaderboardQuery = useQuery({
     queryKey: QUERY_KEYS.rankingLeaderboard(board, period),
     queryFn: () => api.getRankingLeaderboard(board, period, false),
     staleTime: LEADERBOARD_STALE_TIME,
+    enabled: !isRankingOff,
+    retry: retryUnlessRankingOff,
     // Only the same board may stand in while another period loads: a usage board's
     // token counts must never be drawn as spend.
     placeholderData: (prev) => (prev?.board === board ? prev : undefined),
@@ -179,6 +189,8 @@ export const RankingPage: React.FC = () => {
       queryKey: QUERY_KEYS.rankingLeaderboard(item, period),
       queryFn: () => api.getRankingLeaderboard(item, period, false),
       staleTime: LEADERBOARD_STALE_TIME,
+      enabled: !isRankingOff,
+      retry: retryUnlessRankingOff,
     })),
     combine: selectBoardReads,
   });
@@ -501,6 +513,17 @@ export const RankingPage: React.FC = () => {
       data-testid="ranking-manage-btn"
     />
   ) : null;
+
+  // Fork: with OMCPA_RANKING_ENABLED unset the server never builds the ranking service; say so
+  // once instead of drawing boards that can only fail.
+  if (isRankingOff) {
+    return (
+      <div className={cn('terminal-page', styles['ranking-page'])} data-testid="ranking-page">
+        <PageHeader title={t('ranking.title')} />
+        <Notice tone="info" title={t('ranking.disabled')} data-testid="ranking-disabled-notice" />
+      </div>
+    );
+  }
 
   return (
     <div className={cn('terminal-page', styles['ranking-page'])} data-testid="ranking-page">

@@ -179,6 +179,9 @@ type Config struct {
 	GoogleFontsURL string
 	// RankingServiceURL selects the ranking endpoint at startup (OMCPA_RANKING_SERVICE_URL).
 	RankingServiceURL string
+	// RankingEnabled builds the usage ranking service (OMCPA_RANKING_ENABLED, default false).
+	// Fork deviation: off, the console makes no request to the ranking service at all.
+	RankingEnabled bool
 	// TrustedProxyCIDRs are the direct peer networks whose forwarding headers
 	// may be used for per-client login throttling. Empty means trust none.
 	TrustedProxyCIDRs []string
@@ -512,6 +515,10 @@ func Load() (Config, error) {
 		timeout = parsed
 	}
 
+	rankingEnabled, err := parseBoolEnv("OMCPA_RANKING_ENABLED", false)
+	if err != nil {
+		return Config{}, err
+	}
 	tlsSkipVerify, err := parseBoolEnv("OMCPA_CPA_TLS_SKIP_VERIFY", false)
 	if err != nil {
 		return Config{}, err
@@ -610,6 +617,7 @@ func Load() (Config, error) {
 		Updater:           updaterConfig,
 		GoogleFontsURL:    strings.TrimSpace(os.Getenv("OMCPA_GOOGLE_FONTS_URL")),
 		RankingServiceURL: strings.TrimSpace(os.Getenv("OMCPA_RANKING_SERVICE_URL")),
+		RankingEnabled:    rankingEnabled,
 		DefaultLanguage:   defaultLanguage,
 		CPA:               cpa,
 		IsDemoMode:        demoMode,

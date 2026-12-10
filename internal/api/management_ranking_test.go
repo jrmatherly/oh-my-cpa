@@ -428,3 +428,23 @@ func TestWriteRankingErrorClassification(t *testing.T) {
 		})
 	}
 }
+
+// Fork: ranking is off unless OMCPA_RANKING_ENABLED is set, and the page must tell that apart
+// from a service that failed to start, so it shows "turned off" rather than a retry.
+func TestRankingStatusSaysTurnedOffWhenDisabled(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		enabled  bool
+		wantCode string
+	}{
+		{enabled: false, wantCode: "ranking_disabled"},
+		{enabled: true, wantCode: "ranking_unavailable"},
+	} {
+		h := Handler{cfg: config.Config{RankingEnabled: tc.enabled}}
+		recorder := httptest.NewRecorder()
+		h.getRankingStatus(recorder, httptest.NewRequest(http.MethodGet, "/api/v1/management/ranking/status", nil))
+		if recorder.Code != http.StatusServiceUnavailable || !strings.Contains(recorder.Body.String(), `"`+tc.wantCode+`"`) {
+			t.Fatalf("enabled=%v: status %d body %s, want 503 %q", tc.enabled, recorder.Code, recorder.Body.String(), tc.wantCode)
+		}
+	}
+}

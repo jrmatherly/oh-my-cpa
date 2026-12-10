@@ -1,5 +1,6 @@
 export default {
   'ranking.title': 'Community Ranking',
+  'ranking.disabled': 'Community ranking is turned off on this console.',
   'ranking.boards.cost': 'Total cost',
   'ranking.boards.usage': 'Usage',
   'ranking.boards.cache': 'Cache reuse',

@@ -56,11 +56,12 @@ These are read by the supplied Compose files, not by OMC itself.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
+| `OMCPA_RANKING_ENABLED` | `false` | Builds the CPA Usage Ranking service at startup. Off, the console makes no request to the ranking service and the Ranking page says it is turned off. |
 | `OMCPA_RANKING_SERVICE_URL` | `https://ranking.router-for.ai` | Ranking endpoint read at startup. Unset and blank values use the default. Use HTTPS for public endpoints; HTTP is supported on loopback and private networks, over a direct connection that the outbound proxy's exclusions must allow. |
 
-Set the variable in the process environment, the native `.env` file, or the
+Set these variables in the process environment, the native `.env` file, or the
 OMC service's Compose `environment:` block. The supplied Compose files also
-forward it from the Compose project’s `.env`. A native deployment applies a
+forward them from the Compose project’s `.env`. A native deployment applies a
 change on restart; a Compose deployment applies it when the OMC container is
 recreated (`docker compose up -d`).
 

@@ -528,3 +528,13 @@ func TestPricingOverviewIncludesEndpointProvenanceOnSuggestions(t *testing.T) {
 		t.Fatalf("OverviewPricing suggestions missing provenance: %+v", overview.Unpriced)
 	}
 }
+
+// Fork: an agent reading requests sees the effort CPA recorded and how the credential signed in,
+// as the console's request view does.
+func TestRequestProjectionCarriesEffortAndAuthType(t *testing.T) {
+	t.Parallel()
+	got := projectRequest(repository.UsageEventRow{ID: 996, Model: "claude-sonnet-5-5", ReasoningEffort: "high", AuthType: "oauth"})
+	if got.ReasoningEffort != "high" || got.AuthType != "oauth" {
+		t.Fatalf("projection = effort %q auth %q, want high and oauth", got.ReasoningEffort, got.AuthType)
+	}
+}

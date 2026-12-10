@@ -125,6 +125,11 @@ type RequestItem struct {
 	ServedModel string `json:"served_model,omitempty"`
 	// UserAgent is the client product label, already redacted and shortened at ingestion.
 	UserAgent string `json:"user_agent,omitempty"`
+	// ReasoningEffort is the effort the upstream request ran at, as CPA recorded it after its
+	// payload rules; AuthType names how the credential signs in (oauth, apikey), never the
+	// credential. Fork addition: the console's request view already shows both.
+	ReasoningEffort string `json:"reasoning_effort,omitempty"`
+	AuthType        string `json:"auth_type,omitempty"`
 }
 
 func projectRequest(row repository.UsageEventRow) RequestItem {
@@ -149,6 +154,7 @@ func projectRequest(row repository.UsageEventRow) RequestItem {
 	if row.UserAgent != nil {
 		item.UserAgent = safeLabel(*row.UserAgent)
 	}
+	item.ReasoningEffort, item.AuthType = safeLabel(row.ReasoningEffort), safeLabel(row.AuthType)
 	return item
 }
 

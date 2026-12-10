@@ -263,7 +263,7 @@ func newApp(ctx context.Context, cfg config.Config, logger *slog.Logger) (*App, 
 	}
 
 	var rankingService *ranking.Service
-	if !cfg.IsDemoMode {
+	if !cfg.IsDemoMode && cfg.RankingEnabled {
 		hasUsagePipeline := pipeline != nil && pipeline.Runner() != nil
 		rankingService, err = ranking.NewService(ranking.Options{
 			Repo:       repo,

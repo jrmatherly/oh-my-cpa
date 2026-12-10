@@ -85,7 +85,7 @@ func clearConfigEnv(t *testing.T) {
 		"OMCPA_PUBLIC_URL", "OMCPA_VERSION", "OMCPA_CPA_BASE_URL", "OMCPA_CPA_USAGE_ADDR",
 		"OMCPA_CPA_MANAGEMENT_KEY", "OMCPA_TRUSTED_PROXY_CIDRS", DemoModeEnv, "PORT",
 		"OMCPA_UPDATE_CHECK_ENABLED", "OMCPA_OMC_REPO", "OMCPA_CPA_REPO", DefaultLanguageEnv,
-		"OMCPA_RANKING_SERVICE_URL", "OMCPA_SQLITE_CACHE_SIZE_MB", "OMCPA_SQLITE_MMAP_SIZE_MB",
+		"OMCPA_RANKING_SERVICE_URL", "OMCPA_RANKING_ENABLED", "OMCPA_SQLITE_CACHE_SIZE_MB", "OMCPA_SQLITE_MMAP_SIZE_MB",
 		"OMCPA_MODEL_PROVENANCE_INTERVAL", "OMCPA_PRICING_CATALOG_INTERVAL", "OMCPA_CATALOG_REFRESH_COOLDOWN",
 	} {
 		t.Setenv(name, "")
@@ -569,5 +569,26 @@ func TestLoadCatalogRefreshConfig(t *testing.T) {
 	t.Setenv("OMCPA_CATALOG_REFRESH_COOLDOWN", "-5s")
 	if _, err := Load(); err == nil {
 		t.Fatal("negative cooldown unexpectedly accepted")
+	}
+}
+
+// Fork: the usage ranking reports to a third-party service, so it stays off unless asked for, and
+// a malformed switch is refused rather than read as either value.
+func TestRankingIsOffUnlessEnabled(t *testing.T) {
+	clearConfigEnv(t)
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.RankingEnabled {
+		t.Fatal("ranking must be off when OMCPA_RANKING_ENABLED is unset")
+	}
+	t.Setenv("OMCPA_RANKING_ENABLED", "true")
+	if cfg, err = Load(); err != nil || !cfg.RankingEnabled {
+		t.Fatalf("OMCPA_RANKING_ENABLED=true: enabled=%v err=%v", cfg.RankingEnabled, err)
+	}
+	t.Setenv("OMCPA_RANKING_ENABLED", "ture")
+	if _, err := Load(); err == nil {
+		t.Fatal("a malformed OMCPA_RANKING_ENABLED was accepted")
 	}
 }
