@@ -298,13 +298,13 @@ export async function runRankingAcceptance({ appURL, page, check, checkEventuall
   );
 
   await page.getByTestId('ranking-withdraw-btn').click();
-  await page.getByRole('button', { name: /^Withdraw Seat$/ }).last().click();
+  await page.getByRole('button', { name: /^Withdraw seat$/i }).last().click();
   await checkEventually('withdrawing seat notifies local ranking service', () =>
     fakeRanking.requests.some((req) => req.method === 'POST' && req.path === '/v1/clients/withdraw'),
   );
 
   await page.getByTestId('ranking-reset-btn').click();
-  await page.getByRole('button', { name: /^Reset Local Binding$/ }).last().click();
+  await page.getByRole('button', { name: /^Reset local binding$/i }).last().click();
   await page.getByTestId('ranking-manage-drawer').waitFor({ state: 'hidden' });
   await checkEventually('resetting local binding returns seat to not_joined', async () =>
     await page.getByTestId('ranking-join-btn').isVisible(),

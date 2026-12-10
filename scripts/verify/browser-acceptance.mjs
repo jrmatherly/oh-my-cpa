@@ -387,6 +387,8 @@ try {
       // runner's locale rather than anything this suite asserts. Pinning it keeps a run
       // reproducible on a developer's machine and in CI alike.
       OMCPA_DEFAULT_LANGUAGE: 'en',
+      // The fork builds the ranking service only when asked; this suite drives it against a local fake.
+      OMCPA_RANKING_ENABLED: 'true',
       OMCPA_RANKING_SERVICE_URL: fakeRankingURL,
       OMCPA_MASTER_KEY: MASTER_KEY,
       OMCPA_CPA_BASE_URL: `http://127.0.0.1:${cpaPort}`,
