@@ -11,8 +11,9 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const versions = JSON.parse(fs.readFileSync(path.join(root, 'scripts', 'verify', 'tools-versions.json'), 'utf8'));
 const PIN_FILES = ['.node-version', 'package.json', 'Dockerfile', '.github/workflows/release.yml'];
 
-function sandbox(edit) {
+function sandbox(t, edit) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'omc-pins-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   for (const file of PIN_FILES) {
     fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
     fs.copyFileSync(path.join(root, file), path.join(dir, file));
@@ -33,9 +34,9 @@ test('the repository pins one version of each tool', () => {
 });
 
 // A Renovate Node PR moves these three and leaves engines and tools-versions.json behind.
-test('a Node bump that skips package.json engines is reported', () => {
+test('a Node bump that skips package.json engines is reported', (t) => {
   const node = versions.node.version;
-  const dir = sandbox((dir) => {
+  const dir = sandbox(t, (dir) => {
     rewrite(dir, '.node-version', node, '22.99.0');
     rewrite(dir, 'Dockerfile', `node:${node}-alpine`, 'node:22.99.0-alpine');
     rewrite(dir, '.github/workflows/release.yml', `node-version: ${node}`, 'node-version: 22.99.0');
@@ -46,12 +47,12 @@ test('a Node bump that skips package.json engines is reported', () => {
   assert.ok(problems.some((problem) => problem.startsWith('.github/workflows/release.yml pins node 22.99.0')), problems.join('\n'));
 });
 
-test('a Go pin left behind in the image build is reported', () => {
-  const dir = sandbox((dir) => rewrite(dir, 'Dockerfile', `golang:${versions.go.version}-alpine`, 'golang:1.27.0-alpine'));
+test('a Go pin left behind in the image build is reported', (t) => {
+  const dir = sandbox(t, (dir) => rewrite(dir, 'Dockerfile', `golang:${versions.go.version}-alpine`, 'golang:1.27.0-alpine'));
   assert.deepEqual(findPinDisagreements(dir, versions), [`Dockerfile pins go 1.27.0, tools-versions.json says ${versions.go.version}`]);
 });
 
-test('a pin site that names no version is reported rather than passed', () => {
-  const dir = sandbox((dir) => rewrite(dir, 'package.json', `"packageManager": "pnpm@${versions.pnpm.version}",`, ''));
+test('a pin site that names no version is reported rather than passed', (t) => {
+  const dir = sandbox(t, (dir) => rewrite(dir, 'package.json', `"packageManager": "pnpm@${versions.pnpm.version}",`, ''));
   assert.deepEqual(findPinDisagreements(dir, versions), [`package.json names no pnpm version (tools-versions.json says ${versions.pnpm.version})`]);
 });

@@ -8,9 +8,9 @@ const PIN_SITES = [
   { tool: 'node', file: '.node-version', pattern: /^(\S+)\s*$/gm },
   { tool: 'node', file: 'package.json', read: (text) => [JSON.parse(text).engines?.node] },
   { tool: 'node', file: 'Dockerfile', pattern: /^FROM\s.*\bnode:([^\s-]+)-alpine\b/gm },
-  { tool: 'node', file: '.github/workflows/release.yml', pattern: /\bnode-version:\s*["']?([\w.]+)/g },
+  { tool: 'node', file: '.github/workflows/release.yml', pattern: /\bnode-version:[ \t]*["']?([^\s"'#]*)/g },
   { tool: 'go', file: 'Dockerfile', pattern: /^FROM\s.*\bgolang:([^\s-]+)-alpine\b/gm },
-  { tool: 'go', file: '.github/workflows/release.yml', pattern: /\bgo-version:\s*["']?([\w.]+)/g },
+  { tool: 'go', file: '.github/workflows/release.yml', pattern: /\bgo-version:[ \t]*["']?([^\s"'#]*)/g },
   { tool: 'pnpm', file: 'package.json', read: (text) => [JSON.parse(text).packageManager?.replace(/^pnpm@/, '')] },
   { tool: 'pnpm', file: 'package.json', read: (text) => [JSON.parse(text).engines?.pnpm] },
 ];
