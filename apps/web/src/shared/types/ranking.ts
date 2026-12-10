@@ -344,7 +344,7 @@ export function describeRankingRollover(period: RankingPeriod, nowMS: number): R
 export function formatRankingCount(
   raw: string | null | undefined,
   style: TokenNumberStyle = 'en-compact',
-  // The fork shows one number style per locale; the language is kept so upstream's callers merge.
+  // The number style no longer varies by language; `_lang` stays so upstream's callers merge.
   _lang: Lang = 'en',
 ): string {
   if (raw === null || raw === undefined || raw === '') return '—';

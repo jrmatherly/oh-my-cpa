@@ -69,7 +69,7 @@ verify() {
   local digest
   digest="$(DIR="$dir" TAG="$tag" IMAGE="$IMAGE" node --input-type=module -e '
     import fs from "node:fs";
-    import { verifyManifest } from "./scripts/sign-release-manifest.mjs";
+    import { verifyManifest } from "./scripts/release/sign-release-manifest.mjs";
     const dir = process.env.DIR;
     const manifest = fs.readFileSync(`${dir}/release-manifest.json`, "utf8");
     const signature = fs.readFileSync(`${dir}/release-manifest.json.sig`, "utf8").trim();

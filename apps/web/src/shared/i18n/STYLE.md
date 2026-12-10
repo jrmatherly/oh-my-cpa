@@ -32,26 +32,24 @@ A surface is named once and keeps that name: the same word for the page title, t
 breadcrumb and the empty state. `GLOSSARY.md` is where the name for a concept is decided. This file
 is only about how a sentence around it is written.
 
-### Capitalization contract (`en` & `ms`)
+### Capitalization contract
 
 - **Navigation entries & page titles use Title Case.** Every sidebar group/item (`nav.*`, excluding
   non-navigation status strings like `nav.update_available`) and every route's `PageHeader` title
-  uses Title Case in both `en` and `ms` (e.g. `Key Management` / `Pengurusan Kunci`, `OAuth Management`
-  / `Pengurusan OAuth`, `Audit Trail` / `Jejak Audit`, `Plugin Store` / `Kedai Pemalam`). Minor
-  connectors (`and`, `of`, `in`, `for`, `dan`, `di`, `ke`, `yang`) stay lowercase unless first;
+  uses Title Case (e.g. `Key Management`, `OAuth Management`, `Audit Trail`, `Plugin Store`). Minor
+  connectors (`and`, `of`, `in`, `for`) stay lowercase unless first;
   acronyms and brand names (`API`, `OAuth`, `OMC`, `CPA`, `GitHub`) keep their canonical casing.
 - **Sidebar, breadcrumb, and page heading must agree.** Never write Title Case in the sidebar and
   sentence case in the page heading (or vice versa). When a page has its own `*.title` key instead
   of reusing `nav.*`, it must match the corresponding `nav.*` casing and wording.
 - **Cross-references keep the page's canonical name.** Buttons, hints, and empty states that refer
   to a console page by name preserve its Title Case name inside an otherwise sentence-case phrase
-  (e.g. `Open Key Management`, `Go to OAuth Management`, `Buka Pengurusan Kunci`,
-  `Semak Pengurusan Kunci.`).
+  (e.g. `Open Key Management`, `Go to OAuth Management`).
 - **Ordinary UI chrome stays in sentence case.** Form labels, tooltips, buttons, empty states,
   status text, and sibling section headings on a page use sentence case (never mix Title Case and
   sentence case across sibling sections on the same screen).
 - **Automated gate.** `pnpm check-i18n` enforces Title Case on `nav.*` and registered page-title
-  keys in `en` and `ms`, as well as nav-to-page-title parity across every locale.
+  keys, as well as nav-to-page-title parity.
 
 ## Errors
 

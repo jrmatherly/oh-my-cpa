@@ -247,6 +247,7 @@ test('chunk recovery identifies Safari/Chrome/Firefox module script failures and
   assert.equal(reloads, 3);
 });
 
+// The fork installs no preload listener, so reloads stay 0 regardless; this covers the retry path.
 test('suppressChunkReload keeps optional module failures local and retryable', async () => {
   clearChunkReloadPending();
   const listeners = new Map<string, Set<EventListener>>();

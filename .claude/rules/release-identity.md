@@ -8,9 +8,7 @@ paths:
   - "internal/config/config.go"
   - "internal/demo/release.go"
   - "scripts/verify/deployment.test.mjs"
-  - "scripts/release-*.mjs"
-  - "scripts/native-release*.mjs"
-  - "scripts/sign-release-manifest*.mjs"
+  - "scripts/release/**"
 ---
 
 # Release identity
