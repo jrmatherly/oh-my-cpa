@@ -34,6 +34,9 @@ HAN = re.compile(
     r"[\u2e80-\u2fdf\u3000-\u303f\u3100-\u312f\u31a0-\u31ef\u3400-\u4dbf\u4e00-\u9fff"
     r"\uf900-\ufaff\uff00-\uffef\U00020000-\U0003ffff]"
 )
+# A Chinese variant by its name (`docs/zh/`, `README.zh-CN.md`, `*.zh.webp`, `og/*-zh.png`). Binaries
+# skip the text scan, so a merge that resolves their modify/delete conflict as modified passes it.
+ZH_VARIANT = re.compile(r"(^|[/._-])zh([-_][A-Za-z]+)?([/.]|$)")
 UTF16_BOMS = (codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)
 
 # Whole phrases, longest first so a phrase is never rewritten through one of its parts.
@@ -159,6 +162,9 @@ def self_check() -> None:
         assert rewrite(got) == got, f"rewrite is not idempotent on {source!r}"
     assert HAN.search(rewrite("每日限额")), "the gate no longer sees an untranslated phrase"
     assert HAN.search("\U00020000"), "the gate no longer sees an ideograph outside the basic plane"
+    for name in ("docs/zh/a.md", "docs/zh_CN/a.png", "README.zh-CN.md", "a/b.narrow.zh.webp", "og/zh.png", "apps/site/og/home-zh.png"):
+        assert ZH_VARIANT.search(name), f"the gate no longer sees the Chinese variant {name}"
+    assert not ZH_VARIANT.search("apps/web/src/zhuyin.ts"), "the variant rule matches a name that only starts with zh"
 
 
 def main() -> int:
@@ -176,6 +182,8 @@ def main() -> int:
             continue
         if HAN.search(name):
             unknown.append((0, name + "  (the file name)"))
+        if ZH_VARIANT.search(name):
+            unknown.append((0, name + "  (a Chinese variant, delete it)"))
         raw = path.read_bytes()
         if raw.startswith(UTF16_BOMS):
             # UTF-16 text with any ASCII in it holds NUL bytes, so it would pass below as binary.
