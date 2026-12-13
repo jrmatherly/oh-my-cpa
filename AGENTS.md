@@ -68,7 +68,7 @@ and operator procedures.
   - `internal/capability/`, `internal/agent/`, `internal/mcpbridge/`: Capability registry, Agent loop/persistence, and MCP transport adapters.
   - `internal/cpa/`: Gateway v8 management client, lossless YAML patching (`configyaml`), credential discovery.
   - `internal/repository/`: Single-writer SQLite WAL persistence, forward-only migrations (`migrations/`), encrypted fields and backups.
-  - `internal/ingest/`, `internal/usage/`, `internal/pricing/`, `internal/quota/`: Usage ingestion, token accounting, versioned price book, and quota observation/warmup.
+  - `internal/usage/` (ingestion in `internal/usage/ingest/`), `internal/pricing/`, `internal/quota/`: Usage ingestion, token accounting, versioned price book, and quota observation/warmup.
 - **JavaScript workspaces (`apps/` + `packages/`)**:
   - `apps/web/`: The React console (Vite, Vitest) whose build syncs into `internal/web/dist`.
   - `apps/site/`: The Cloudflare Workers Assets public site; its Fumadocs app lives in `apps/site/docs/`.

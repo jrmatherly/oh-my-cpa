@@ -20,9 +20,11 @@ How the mapping follows docs/dev/testing.md:
 | --- | --- |
 | `*.go` | `gofmt -l`, `go test -short` on the touched packages, `golangci-lint run` on them |
 | `migrations/` | repository tests, which open a fresh database through the whole chain |
-| `apps/web/src`, `apps/web/tests` | `type-check`, `test:logic`; `test:components` for components; `check-css-modules`, `check:feedback` for TSX; `check-i18n` for catalogs |
-| `scripts/` | `type-check:tooling`, `test:self` |
+| `apps/web/src`, `apps/web/tests`, `scripts/acceptance` | `type-check`, `test:logic`; `test:components` for components; `check-css-modules` for TSX and CSS modules, `check:feedback` for any `apps/web/src` TypeScript; `check-i18n` for catalogs |
+| `scripts/` (`.mjs`, `.ts`) | `type-check:tooling`, `test:self` |
 | `*.md` | `check-docs` |
-| `internal/api`, `internal/demo` | `check:demo` (the Cloudflare demo dataset is generated from these handlers) |
+| `.github/workflows/` | `verify:workflow:lint` |
+| `internal/api`, `internal/demo` | `check:demo` (the Cloudflare demo dataset is generated from these handlers); `check:openapi` for `internal/api` |
+| anything | `check:english`, since the fork is English only |
 
 After the listed checks pass, state which ran. If a check could not run, say which and why rather than substituting a dev-server pass. A browser run (`pnpm verify:browser:smoke`) is warranted only when the embedded SPA, auth flow, or Go/SPA integration changed.
