@@ -237,7 +237,8 @@ export async function runRankingAcceptance({ appURL, page, check, checkEventuall
   // The modal reads its own paged standings after it opens, so its text arrives after it shows.
   await checkEventually('specialty board opens its full standings in a modal', async () =>
     new URL(page.url()).searchParams.get('specialty') === 'ttft'
-      && (await page.getByTestId('ranking-specialty-modal').innerText()).includes('AlphaGateway'));
+      && (await page.getByTestId('ranking-specialty-modal').innerText()).includes('AlphaGateway'),
+  );
   await page.keyboard.press('Escape');
   await page.getByTestId('ranking-specialty-modal').waitFor({ state: 'hidden' });
 
