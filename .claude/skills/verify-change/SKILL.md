@@ -20,7 +20,7 @@ How the mapping follows docs/dev/testing.md:
 | --- | --- |
 | `*.go` | `gofmt -l`, `go test -short` on the touched packages, `golangci-lint run` on them |
 | `migrations/` | repository tests, which open a fresh database through the whole chain |
-| `apps/web/src`, `apps/web/tests`, `scripts/acceptance` | `type-check`, `test:logic`; `test:components` for components; `check-css-modules`, `check:feedback` for TSX; `check-i18n` for catalogs |
+| `apps/web/src`, `apps/web/tests`, `scripts/acceptance` | `type-check`, `test:logic`; `test:components` for components; `check-css-modules` for TSX and CSS modules, `check:feedback` for any `apps/web/src` TypeScript; `check-i18n` for catalogs |
 | `scripts/` (`.mjs`, `.ts`) | `type-check:tooling`, `test:self` |
 | `*.md` | `check-docs` |
 | `.github/workflows/` | `verify:workflow:lint` |

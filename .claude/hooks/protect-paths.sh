@@ -15,9 +15,15 @@ until dir="$(cd -P -- "$abs" 2>/dev/null && pwd -P)"; do
   [ "$abs" = "/" ] && { dir=""; break; }
 done
 # Measure from the checkout that holds the file: CLAUDE_PROJECT_DIR stays on the starting
-# checkout after the session enters a worktree, which would let every pattern miss.
-root="$(git -C "${dir:-/}" rev-parse --show-toplevel 2>/dev/null)" \
-  || root="$(cd "${CLAUDE_PROJECT_DIR:-$(pwd)}" && pwd -P)"
+# checkout after the session enters a worktree, which would let every pattern miss. Only a
+# worktree of this repository counts, so another repository's CLAUDE.md stays editable.
+common() { git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null; }
+project="$(cd "${CLAUDE_PROJECT_DIR:-$(pwd)}" && pwd -P)"
+root="$project"
+git_dir="$( [ -n "$dir" ] && common "$dir" || true)"
+if [ -n "$git_dir" ] && [ "$git_dir" = "$(common "$project" || true)" ]; then
+  root="$(git -C "$dir" rev-parse --show-toplevel)"
+fi
 rel="${dir}${tail}"; rel="${rel#"$root"/}"
 # The tool always sends clean absolute paths; a "." or ".." left in the part that does
 # not exist yet cannot be resolved against the disk, so it is refused rather than guessed.
