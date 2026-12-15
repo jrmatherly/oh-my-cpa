@@ -192,6 +192,11 @@ func editableConfigAPIKeys(family ConfigKeyFamily, runtime []ConfigAPIKey, group
 					entry.explicitStreamFunctionCallArgumentsFalse = true
 				}
 			}
+			if rawVal, has := rawKey["http-to-websockets"]; has {
+				if httpToWS, ok := rawVal.(bool); ok && !httpToWS {
+					entry.explicitHTTPToWebsocketsFalse = true
+				}
+			}
 			entry.pool, err = storedConfigKeyPool(entry.origin.group, rawKey)
 			if err != nil {
 				return nil, fmt.Errorf("decode connection pool: %w", err)
@@ -313,6 +318,9 @@ func regroupConfigKeys(family string, entries []ConfigAPIKey) ([]map[string]any,
 				if !entries[i].StreamFunctionCallArguments && entries[i].explicitStreamFunctionCallArgumentsFalse {
 					key["stream-function-call-arguments"] = false
 				}
+				if !entries[i].HTTPToWebsockets && entries[i].explicitHTTPToWebsocketsFalse {
+					key["http-to-websockets"] = false
+				}
 				if err := entries[i].writeKeyPool(key); err != nil {
 					return nil, err
 				}
@@ -350,6 +358,9 @@ func regroupConfigKeys(family string, entries []ConfigAPIKey) ([]map[string]any,
 		}
 		if !entries[i].StreamFunctionCallArguments && entries[i].explicitStreamFunctionCallArgumentsFalse {
 			standaloneKey["stream-function-call-arguments"] = false
+		}
+		if !entries[i].HTTPToWebsockets && entries[i].explicitHTTPToWebsocketsFalse {
+			standaloneKey["http-to-websockets"] = false
 		}
 		if err := entries[i].writeKeyPool(standaloneKey); err != nil {
 			return nil, err

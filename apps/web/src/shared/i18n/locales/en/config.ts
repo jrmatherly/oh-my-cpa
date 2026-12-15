@@ -1,7 +1,7 @@
 export default {
   'cfg.source_tools': 'Source tools',
   'cfg.tools': 'Configuration tools',
-  'cfg.source_wrap': 'Wrap',
+  'cfg.source_wrap': 'Word wrap',
   'cfg.source_focus': 'Focus editor',
   'cfg.source_return': 'Return',
   'cfg.search_placeholder': 'Search settings (label or YAML key)',
@@ -657,7 +657,8 @@ export default {
   'policy.image_gen_enabled': 'Enabled',
   'policy.alpha_search': 'Enable alpha search',
   'policy.alpha_search_desc': 'Lets this provider use the Codex alpha search tool',
-  'policy.websockets_desc': 'When a client calls /v1/responses over a WebSocket, uses the upstream WebSocket transport and prefers this credential; ordinary HTTP requests are unaffected',
+  'policy.websockets_desc': 'Applies only to downstream WebSocket requests to /v1/responses, routing them over the upstream WebSocket transport and preferring this credential',
+  'policy.http_to_websockets_desc': 'Converts plain HTTP /v1/responses requests onto the upstream Codex WebSocket transport',
   'policy.rebuild_mid_system': 'Rebuild mid-conversation system messages',
   'policy.rebuild_mid_system_desc': 'Rewrites system messages that appear mid-conversation into a form the upstream accepts',
   'policy.native_tool_search': 'Native tool search',
