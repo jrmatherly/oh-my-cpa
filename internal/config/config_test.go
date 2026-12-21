@@ -87,6 +87,7 @@ func clearConfigEnv(t *testing.T) {
 		"OMCPA_UPDATE_CHECK_ENABLED", "OMCPA_OMC_REPO", "OMCPA_CPA_REPO", DefaultLanguageEnv,
 		"OMCPA_RANKING_SERVICE_URL", "OMCPA_RANKING_ENABLED", "OMCPA_SQLITE_CACHE_SIZE_MB", "OMCPA_SQLITE_MMAP_SIZE_MB",
 		"OMCPA_MODEL_PROVENANCE_INTERVAL", "OMCPA_PRICING_CATALOG_INTERVAL", "OMCPA_CATALOG_REFRESH_COOLDOWN",
+		"OMCPA_METRICS_LISTEN_ADDR",
 	} {
 		t.Setenv(name, "")
 	}
@@ -590,5 +591,23 @@ func TestRankingIsOffUnlessEnabled(t *testing.T) {
 	t.Setenv("OMCPA_RANKING_ENABLED", "ture")
 	if _, err := Load(); err == nil {
 		t.Fatal("a malformed OMCPA_RANKING_ENABLED was accepted")
+	}
+}
+
+func TestMetricsListenAddr(t *testing.T) {
+	clearConfigEnv(t)
+	t.Setenv("OMCPA_MASTER_KEY", "config-test-master-key-0123456789abcdef")
+	for raw, want := range map[string]string{"": "", " :9464 ": ":9464", "127.0.0.1:9464": "127.0.0.1:9464", "[::1]:9464": "[::1]:9464"} {
+		t.Setenv("OMCPA_METRICS_LISTEN_ADDR", raw)
+		cfg, err := Load()
+		if err != nil || cfg.MetricsListenAddr != want {
+			t.Errorf("%q: got %q, %v; want %q", raw, cfg.MetricsListenAddr, err, want)
+		}
+	}
+	for _, raw := range []string{"9464", "http://127.0.0.1:9464", "127.0.0.1:", "127.0.0.1:port", ":0", ":70000"} {
+		t.Setenv("OMCPA_METRICS_LISTEN_ADDR", raw)
+		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "OMCPA_METRICS_LISTEN_ADDR") {
+			t.Errorf("%q: want an error naming the variable, got %v", raw, err)
+		}
 	}
 }

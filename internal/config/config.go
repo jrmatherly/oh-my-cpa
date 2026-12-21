@@ -197,6 +197,9 @@ type Config struct {
 	// would touch real secret material. It is off unless OMCPA_DEMO_MODE is set,
 	// which is what keeps the self-hosted default byte-for-byte unchanged.
 	IsDemoMode bool
+	// MetricsListenAddr is where Prometheus metrics are served, without sign-in; empty
+	// leaves them off (OMCPA_METRICS_LISTEN_ADDR).
+	MetricsListenAddr string
 }
 
 // DefaultUpdaterURL is the updater sidecar's address: the name both an installed
@@ -499,6 +502,10 @@ func Load() (Config, error) {
 			listenAddr = demoListenAddr()
 		}
 	}
+	metricsListenAddr, err := loadMetricsListenAddr()
+	if err != nil {
+		return Config{}, err
+	}
 
 	baseURL := strings.TrimSpace(os.Getenv("OMCPA_CPA_BASE_URL"))
 	usageAddr := strings.TrimSpace(os.Getenv("OMCPA_CPA_USAGE_ADDR"))
@@ -601,6 +608,7 @@ func Load() (Config, error) {
 
 	return Config{
 		ListenAddr:        listenAddr,
+		MetricsListenAddr: metricsListenAddr,
 		SQLite:            sqliteConfig,
 		Usage:             usage,
 		Catalog:           catalogRefresh,
@@ -664,6 +672,19 @@ func parseTrustedProxyCIDRs() ([]string, error) {
 		networks = append(networks, network.String())
 	}
 	return networks, nil
+}
+
+func loadMetricsListenAddr() (string, error) {
+	addr := strings.TrimSpace(os.Getenv("OMCPA_METRICS_LISTEN_ADDR"))
+	if addr == "" {
+		return "", nil
+	}
+	_, port, err := net.SplitHostPort(addr)
+	number, portErr := strconv.ParseUint(port, 10, 16)
+	if err != nil || portErr != nil || number == 0 {
+		return "", fmt.Errorf("OMCPA_METRICS_LISTEN_ADDR must be host:port or :port, got %q", addr)
+	}
+	return addr, nil
 }
 
 // demoListenAddr resolves the port the public demo serves on. A container
