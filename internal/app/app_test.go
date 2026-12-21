@@ -7,10 +7,12 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/oh-my-cpa/oh-my-cpa/internal/config"
 )
@@ -132,4 +134,120 @@ func TestRankingServiceIsBuiltOnlyWhenEnabled(t *testing.T) {
 		}
 		_ = application.Close()
 	}
+}
+
+// newMetricsTestApp builds an app without the refresh loops, which on a new database start
+// by fetching exchange rates and holidays from the internet.
+func newMetricsTestApp(t *testing.T, listenAddr, metricsAddr string, logs io.Writer) *App {
+	t.Helper()
+	t.Setenv("OMCPA_MASTER_KEY", "app-test-master-key-0123456789abcdef")
+	t.Setenv("OMCPA_DATA_DIR", t.TempDir())
+	t.Setenv("OMCPA_LISTEN_ADDR", listenAddr)
+	t.Setenv("OMCPA_METRICS_LISTEN_ADDR", metricsAddr)
+	t.Setenv("OMCPA_USAGE_INGEST_MODE", "off")
+	t.Setenv("OMCPA_UPDATE_CHECK_ENABLED", "false")
+	t.Setenv("OMCPA_CPA_BASE_URL", "")
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	application, err := New(context.Background(), cfg, slog.New(slog.NewTextHandler(logs, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = application.Close() })
+	application.refreshScheduler = nil
+	return application
+}
+
+// freeAddr reserves a loopback port and releases it for the app to bind.
+func freeAddr(t *testing.T) string {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	return listener.Addr().String()
+}
+
+func assertBindable(t *testing.T, addr string) {
+	t.Helper()
+	listener, err := net.Listen("tcp", addr)
+	if err != nil {
+		t.Errorf("%s is still in use: %v", addr, err)
+		return
+	}
+	_ = listener.Close()
+}
+
+func TestRunServesOnlyMetricsOnTheMetricsAddress(t *testing.T) {
+	listenAddr, metricsAddr := freeAddr(t), freeAddr(t)
+	application := newMetricsTestApp(t, listenAddr, metricsAddr, io.Discard)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- application.Run(ctx) }()
+
+	request := func(method, path string) (int, string) {
+		req, err := http.NewRequest(method, "http://"+metricsAddr+path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		response, err := http.DefaultClient.Do(req)
+		if err != nil {
+			return 0, err.Error()
+		}
+		defer response.Body.Close()
+		body, _ := io.ReadAll(response.Body)
+		return response.StatusCode, string(body)
+	}
+	code, body := request(http.MethodGet, "/metrics")
+	for deadline := time.Now().Add(10 * time.Second); code == 0 && time.Now().Before(deadline); code, body = request(http.MethodGet, "/metrics") {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if code != http.StatusOK || !strings.Contains(body, "omcpa_build_info{") || !strings.Contains(body, "omcpa_cpa_up 0") {
+		t.Fatalf("GET /metrics = %d:\n%s", code, body)
+	}
+	for _, path := range []string{"/", "/api/healthz", "/debug/pprof/"} {
+		if code, _ := request(http.MethodGet, path); code != http.StatusNotFound {
+			t.Errorf("GET %s on the metrics port = %d, want 404", path, code)
+		}
+	}
+	if code, _ := request(http.MethodPost, "/metrics"); code != http.StatusMethodNotAllowed {
+		t.Errorf("POST /metrics = %d, want 405", code)
+	}
+
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("Run returned %v after a clean stop", err)
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatal("Run did not stop")
+	}
+	assertBindable(t, listenAddr)
+	assertBindable(t, metricsAddr)
+}
+
+func TestRunReportsMetricsAddressConflict(t *testing.T) {
+	occupied, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = occupied.Close() })
+	listenAddr := freeAddr(t)
+	var logs bytes.Buffer
+	application := newMetricsTestApp(t, listenAddr, occupied.Addr().String(), &logs)
+	// Without the check under test Run would serve until its context ends.
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := application.Run(ctx); err == nil || !strings.Contains(err.Error(), "OMCPA_METRICS_LISTEN_ADDR") {
+		t.Fatalf("a taken metrics port must name OMCPA_METRICS_LISTEN_ADDR, got: %v", err)
+	}
+	if strings.Contains(logs.String(), "HTTP server listening") {
+		t.Fatalf("the console logged that it was listening:\n%s", logs.String())
+	}
+	assertBindable(t, listenAddr)
 }

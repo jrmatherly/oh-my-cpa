@@ -641,9 +641,9 @@ func wrapDataDirError(dir string, err error) error {
 	return err
 }
 
-func wrapListenError(addr string, err error) error {
+func wrapListenError(variable, addr string, err error) error {
 	if err != nil && isAddressInUse(err) {
-		return fmt.Errorf("listen on %s (set OMCPA_LISTEN_ADDR to change the process listen address): %w", addr, err)
+		return fmt.Errorf("listen on %s (set %s to change the process listen address): %w", addr, variable, err)
 	}
 	return err
 }
@@ -671,13 +671,38 @@ func (a *App) Run(ctx context.Context) error {
 	}
 	listener, err := net.Listen("tcp", a.cfg.ListenAddr)
 	if err != nil {
-		return wrapListenError(a.cfg.ListenAddr, err)
+		return wrapListenError("OMCPA_LISTEN_ADDR", a.cfg.ListenAddr, err)
+	}
+	var metricsListener net.Listener
+	var metricsServer *http.Server
+	if a.cfg.MetricsListenAddr != "" {
+		metricsListener, err = net.Listen("tcp", a.cfg.MetricsListenAddr)
+		if err != nil {
+			_ = listener.Close()
+			return wrapListenError("OMCPA_METRICS_LISTEN_ADDR", a.cfg.MetricsListenAddr, err)
+		}
+		// This port has no sign-in, so it serves nothing but the metrics.
+		mux := http.NewServeMux()
+		mux.Handle("GET /metrics", a.handler.MetricsHandler())
+		metricsServer = &http.Server{
+			Handler:           mux,
+			ReadHeaderTimeout: a.httpServer.ReadHeaderTimeout,
+			ReadTimeout:       a.httpServer.ReadTimeout,
+			WriteTimeout:      a.httpServer.WriteTimeout,
+			IdleTimeout:       a.httpServer.IdleTimeout,
+		}
 	}
 	a.logger.Info("HTTP server listening", "addr", listener.Addr().String(), "base_path", a.cfg.BasePath)
-	serverErrors := make(chan error, 1)
+	serverErrors := make(chan error, 2)
 	go func() {
 		serverErrors <- a.httpServer.Serve(listener)
 	}()
+	if metricsServer != nil {
+		a.logger.Info("metrics server listening", "addr", metricsListener.Addr().String())
+		go func() {
+			serverErrors <- metricsServer.Serve(metricsListener)
+		}()
+	}
 
 	// Background loops run under a context this function owns, so every way out -
 	// a signal, a failed pipeline, a failed listener - stops them the same way.
@@ -766,6 +791,11 @@ func (a *App) Run(ctx context.Context) error {
 	a.handler.CloseStateCoordinator(shutdownContext)
 	if err := a.httpServer.Shutdown(shutdownContext); err != nil && runErr == nil {
 		runErr = fmt.Errorf("shutdown HTTP server: %w", err)
+	}
+	if metricsServer != nil {
+		if err := metricsServer.Shutdown(shutdownContext); err != nil && runErr == nil {
+			runErr = fmt.Errorf("shutdown metrics server: %w", err)
+		}
 	}
 	select {
 	case <-refreshDone:
