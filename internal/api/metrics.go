@@ -44,7 +44,7 @@ var (
 	metricLastCapture  = prometheus.NewDesc("omcpa_usage_last_capture_timestamp_seconds", "When usage was last captured from CPA.", nil, nil)
 	metricCoverageGaps = prometheus.NewDesc("omcpa_usage_coverage_gaps_total", "Periods since startup in which usage may have been missed.", nil, nil)
 
-	metricCredentialInfo = prometheus.NewDesc("omcpa_credential_info", "A login CPA holds, with the display name set in the console. The name is blank when none is set or it contains an email.", []string{"auth_index", "provider", "name"}, nil)
+	metricCredentialInfo = prometheus.NewDesc("omcpa_credential_info", "A login CPA holds, with the display name set in the console. The name is blank when none is set or it holds an email, URL or key.", []string{"auth_index", "provider", "name"}, nil)
 	metricDisabled       = prometheus.NewDesc("omcpa_credential_disabled", "Whether the login is disabled.", metricCredentialLabels, nil)
 	metricUnavailable    = prometheus.NewDesc("omcpa_credential_unavailable", "Whether CPA reports the login unavailable.", metricCredentialLabels, nil)
 	metricRefreshSuccess = prometheus.NewDesc("omcpa_credential_quota_refresh_success", "Whether the console's latest quota refresh of the login succeeded.", metricCredentialLabels, nil)
@@ -136,6 +136,11 @@ func (c metricsCollector) safeID(dimension repository.UsageDimension, value stri
 	return id
 }
 
+// isPlainText reports whether free text is safe to export: no URL, key or "@".
+func (c metricsCollector) isPlainText(value string) bool {
+	return !strings.Contains(value, "@") && c.safeID(repository.UsageDimensionCredential, value) == value
+}
+
 func (c metricsCollector) collectPipeline(ctx context.Context, ch chan<- prometheus.Metric) {
 	if c.h.usage == nil {
 		return
@@ -190,7 +195,7 @@ func (c metricsCollector) collectCredentials(ctx context.Context, ch chan<- prom
 		}
 		if namesErr == nil {
 			name := names[file.Name].DisplayName
-			if strings.Contains(name, "@") {
+			if !c.isPlainText(name) {
 				name = ""
 			}
 			sendGauge(ch, metricCredentialInfo, 1, append(labels[:2:2], name)...)
@@ -201,7 +206,7 @@ func (c metricsCollector) collectCredentials(ctx context.Context, ch chan<- prom
 			sendGauge(ch, metricRefreshSuccess, metricBool(attempt.Outcome == repository.QuotaRefreshAttemptSucceeded), labels...)
 		}
 		if snapshot, ok := snapshots[file.AuthIndex]; ok && snapshotsErr == nil && snapshotMatchesFile(file, snapshot) {
-			sendQuotaWindows(ch, normalizedQuotaFromSnapshot(file.AuthIndex, snapshot), labels)
+			c.sendQuotaWindows(ch, normalizedQuotaFromSnapshot(file.AuthIndex, snapshot), labels)
 		}
 	}
 }
@@ -220,12 +225,12 @@ func (c metricsCollector) listCredentials(ctx context.Context) ([]management.Aut
 	return c.h.readCachedAuthFiles(ctx, client)
 }
 
-// sendQuotaWindows skips a repeated window ID, which would fail the scrape, and one holding
-// an email, since some providers and plugins choose the ID themselves.
-func sendQuotaWindows(ch chan<- prometheus.Metric, reading *quota.NormalizedQuota, labels []string) {
+// sendQuotaWindows skips a repeated window ID, which would fail the scrape, and one that is
+// not plain text, since some providers and plugins choose the ID themselves.
+func (c metricsCollector) sendQuotaWindows(ch chan<- prometheus.Metric, reading *quota.NormalizedQuota, labels []string) {
 	seen := map[string]bool{}
 	for _, window := range reading.Windows {
-		if window.UsedPercent == nil || window.ID == "" || seen[window.ID] || strings.Contains(window.ID, "@") {
+		if window.UsedPercent == nil || window.ID == "" || seen[window.ID] || !c.isPlainText(window.ID) {
 			continue
 		}
 		seen[window.ID] = true

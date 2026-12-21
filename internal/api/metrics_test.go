@@ -334,3 +334,13 @@ func TestMetricsHideSensitiveUsageLabels(t *testing.T) {
 		t.Errorf("%d request series, want one per provider:\n%s", series, body)
 	}
 }
+
+func TestMetricsHideSensitiveNamesAndWindows(t *testing.T) {
+	h := newMetricsTestHandler(t, credentialList(metricsTestLogin))
+	saveMetricsSnapshot(t, h, "claude", `[{"id":"https://pool.example.com","used_percent":1},{"id":"sk-abcdefgh12345678","used_percent":2}]`)
+	if _, err := h.repo.SetCredentialDisplayName(context.Background(), "default", metricsTestLoginName, "sk-abcdefgh12345678", 0); err != nil {
+		t.Fatal(err)
+	}
+	body := assertScrape(t, h, `omcpa_credential_info{auth_index="a1",name="",provider="claude"} 1`)
+	assertNoSample(t, body, "omcpa_credential_quota_used_ratio")
+}
