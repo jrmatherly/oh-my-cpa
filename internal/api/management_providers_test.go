@@ -43,8 +43,6 @@ type providerFakeServerState struct {
 	unreadableGroups map[string]bool
 	// viewReads counts reads of the v8 view.
 	viewReads int
-	// isViewUnavailable makes every read of the v8 view fail.
-	isViewUnavailable bool
 	// hooksMu guards the hooks below, which a test installs before issuing any
 	// request and the serving goroutines read per request.
 	hooksMu sync.Mutex
@@ -197,14 +195,14 @@ func newProviderTestFixture(t *testing.T) providerTestFixture {
 		// A codex read followed later by a provider write is one read-modify-write
 		// window. Bracketing both here is what lets a test assert that two windows
 		// never overlap, which is the invariant that prevents a lost update.
-		isCodexRead := request.Method == http.MethodGet && request.URL.Path == "/v0/management/codex-api-key"
+		isCodexRead := request.Method == http.MethodGet && request.URL.Path == "/v8/management/config"
 		if isCodexRead || (request.Method == http.MethodPatch && request.URL.Path == "/v8/management/config") {
 			state.beginCodexSection()
 			defer state.endCodexSection()
 		}
 		// The read hook runs before the state lock is taken, so a test can slow a
 		// read without also blocking the write it is meant to race.
-		if request.Method == http.MethodGet && request.URL.Path == "/v0/management/codex-api-key" {
+		if isCodexRead {
 			state.runBeforeCodexRead()
 		}
 		state.mu.Lock()
@@ -223,11 +221,6 @@ func newProviderTestFixture(t *testing.T) providerTestFixture {
 		switch {
 		case path == "/v8/management/config" && request.Method == http.MethodGet:
 			state.viewReads++
-			if state.isViewUnavailable {
-				writer.WriteHeader(http.StatusServiceUnavailable)
-				_, _ = writer.Write([]byte(`{"error":"read_failed"}`))
-				return
-			}
 			view := map[string]any{"access": map[string]any{"api-keys": state.clientKeys}}
 			groups := map[string]any{}
 			for family, stored := range providerGroupsView(state.providerList, state.storedGroups) {
@@ -249,11 +242,8 @@ func newProviderTestFixture(t *testing.T) providerTestFixture {
 			_ = json.NewDecoder(request.Body).Decode(&merge)
 			state.clientKeys = merge.Access.APIKeys
 			_, _ = writer.Write([]byte(`{"status":"ok"}`))
-		case path == "/v0/management/openai-compatibility" && request.Method == http.MethodGet:
-			_ = json.NewEncoder(writer).Encode(map[string]any{"openai-compatibility": state.oaiProviders})
-		case strings.HasSuffix(path, "-api-key") && request.Method == http.MethodGet && state.providerList(strings.TrimSuffix(strings.TrimPrefix(path, "/v0/management/"), "-api-key")) != nil:
-			family := strings.TrimSuffix(strings.TrimPrefix(path, "/v0/management/"), "-api-key")
-			_ = json.NewEncoder(writer).Encode(map[string]any{family + "-api-key": *state.providerList(family)})
+		case strings.HasPrefix(path, "/v0/management/"):
+			http.NotFound(writer, request)
 		default:
 			writer.WriteHeader(http.StatusOK)
 			_, _ = writer.Write([]byte(`{}`))
@@ -313,30 +303,27 @@ func TestManagementProviderListsReadConcurrentlyInRegistryOrder(t *testing.T) {
 	fixture := newProviderTestFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 
-	// Hold the first family open until every independent runtime list has started.
-	// A serial reader cannot reach the other families and fails at the deadline.
+	// Every family comes from one read of the configuration view, so there is no
+	// slow family to hold open: this pins the order and the identities.
 	started := make(chan string, len(providerConfigFamilies)+1)
-	release := make(chan struct{})
 	cpaServer := newFakeCPA(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		path := strings.TrimPrefix(request.URL.Path, "/v0/management/")
-		if path == openAICompatibilityFamily || strings.HasSuffix(path, "-api-key") {
-			family := strings.TrimSuffix(path, "-api-key")
+		const prefix = "/v8/management/config/api-keys/"
+		if strings.HasPrefix(request.URL.Path, prefix) {
+			family := strings.TrimPrefix(request.URL.Path, prefix)
 			started <- family
-			if family == "codex" {
-				select {
-				case <-release:
-				case <-request.Context().Done():
-					return
-				}
-			}
+			writer.Header().Set("Content-Type", "application/json")
 			if family == openAICompatibilityFamily {
-				_, _ = writer.Write([]byte(`{"openai-compatibility":[{"name":"relay","base-url":"https://relay.test","api-key-entries":[{"api-key":"fixture-relay","auth-index":"relay-index"}]}]}`))
+				_, _ = writer.Write([]byte(`[{"name":"relay","base-url":"https://relay.test","keys":[{"api-key":"fixture-relay","auth_index":"relay-index"}]}]`))
 			} else {
-				_ = json.NewEncoder(writer).Encode(map[string]any{path: []map[string]any{{"api-key": "fixture-" + family, "auth-index": family + "-index", "base-url": "https://relay.test"}}})
+				_ = json.NewEncoder(writer).Encode([]map[string]any{{
+					"name":     family + "-1",
+					"base-url": "https://relay.test",
+					"keys":     []map[string]any{{"api-key": "fixture-" + family, "auth_index": family + "-index"}},
+				}})
 			}
 			return
 		}
-		_, _ = writer.Write([]byte(`[]`))
+		http.NotFound(writer, request)
 	}))
 	defer cpaServer.Close()
 	defer cancel()
@@ -353,10 +340,9 @@ func TestManagementProviderListsReadConcurrentlyInRegistryOrder(t *testing.T) {
 		case family := <-started:
 			families[family] = true
 		case <-ctx.Done():
-			t.Fatalf("provider lists waited for the blocked codex read; started only %v", families)
+			t.Fatalf("provider lists did not read every family; read only %v", families)
 		}
 	}
-	close(release)
 
 	select {
 	case items := <-result:
@@ -448,63 +434,11 @@ func TestManagementProviderListReadsTheConfigViewOnce(t *testing.T) {
 	}
 }
 
-// The list shares one view read, so a failed read reaches every family at once.
-// Each still shows from CPA's runtime list, without pool settings nobody read.
-func TestManagementProviderListFallsBackWhenTheViewIsUnavailable(t *testing.T) {
-	client, baseURL, state := startProviderTestServer(t)
-	state.mu.Lock()
-	state.isViewUnavailable = true
-	state.codexProviders[0]["connection-pool"] = map[string]any{"enabled": true}
-	state.viewReads = 0
-	state.mu.Unlock()
-
-	resp, payload := getJSON(t, client, baseURL+"/omc/api/v1/management/providers?include_keys=true")
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("get providers status = %d body %s", resp.StatusCode, payload)
-	}
-	var result struct {
-		Providers []ProviderItemDTO `json:"providers"`
-	}
-	if err := json.Unmarshal(payload, &result); err != nil {
-		t.Fatal(err)
-	}
-	ids := map[string]bool{}
-	for _, provider := range result.Providers {
-		ids[provider.ID] = true
-		if provider.ID != "codex-0" {
-			continue
-		}
-		if provider.ConnectionPool != nil && provider.ConnectionPool.Defaults != nil {
-			t.Fatalf("runtime fallback presented an unknown group pool: %s", payload)
-		}
-		for _, key := range provider.KeyEntries {
-			if key.ConnectionPool != nil || key.EffectiveConnectionPool != nil {
-				t.Fatalf("runtime fallback presented effective pool values as key ownership: %s", payload)
-			}
-		}
-	}
-	if !ids["codex-0"] || !ids["openai-compat-0"] {
-		t.Fatalf("providers must stay visible from the runtime lists: %s", payload)
-	}
-	state.mu.Lock()
-	defer state.mu.Unlock()
-	if state.viewReads != 1 {
-		t.Fatalf("a failed view was read %d times, want 1", state.viewReads)
-	}
-}
-
-func TestManagementProviderListFallsBackWhenStoredGroupsFail(t *testing.T) {
+func TestManagementProviderListIsolatesFailedFamilySlices(t *testing.T) {
 	t.Parallel()
 	client, baseURL, state := startProviderTestServer(t)
 	state.mu.Lock()
 	state.unreadableGroups = map[string]bool{"codex": true, openAICompatibilityFamily: true}
-	state.codexProviders[0]["connection-pool"] = map[string]any{"enabled": true}
-	state.oaiProviders[0]["connection-pool"] = map[string]any{"enabled": true}
-	state.oaiProviders[0]["api-key-entries"] = []any{map[string]any{
-		"api-key":         "sk-provider-secret-key-1234",
-		"connection-pool": map[string]any{"enabled": true},
-	}}
-	delete(state.oaiProviders[0], "api-keys")
 	state.mu.Unlock()
 
 	resp, payload := getJSON(t, client, baseURL+"/omc/api/v1/management/providers?include_keys=true")
@@ -520,20 +454,12 @@ func TestManagementProviderListFallsBackWhenStoredGroupsFail(t *testing.T) {
 	ids := map[string]bool{}
 	for _, provider := range result.Providers {
 		ids[provider.ID] = true
-		if provider.ID != "codex-0" && provider.ID != "openai-compat-0" {
-			continue
-		}
-		if provider.ConnectionPool != nil && provider.ConnectionPool.Defaults != nil {
-			t.Fatalf("runtime fallback presented an unknown group pool for %s: %s", provider.ID, payload)
-		}
-		for _, key := range provider.KeyEntries {
-			if key.ConnectionPool != nil || key.EffectiveConnectionPool != nil {
-				t.Fatalf("runtime fallback presented effective pool values as key ownership for %s: %s", provider.ID, payload)
-			}
-		}
 	}
-	if !ids["codex-0"] || !ids["openai-compat-0"] {
-		t.Fatalf("runtime providers disappeared when stored groups were unavailable: %s", payload)
+	if !ids["claude-0"] || !ids["gemini-0"] || !ids["meta-0"] || !ids["xai-0"] {
+		t.Fatalf("healthy v8 provider families disappeared when other families failed: %s", payload)
+	}
+	if ids["codex-0"] || ids["openai-compat-0"] {
+		t.Fatalf("failed v8 families unexpectedly fell back to retired v0 routes: %s", payload)
 	}
 }
 

@@ -8,6 +8,7 @@ import { Link } from 'react-router-dom';
 import { useViewSearchParams, type ViewChangeOptions } from '../../shared/hooks/useViewSearchParams';
 import { api, ApiError } from '../../shared/api/client';
 import { useT } from '../../shared/i18n';
+import { useIsRouteActive, useIsRoutePollingActive } from '../../shared/performance/routeContract';
 import { resolveProviderMark, type BrandMark, type ProviderBrandSources } from '../../shared/types/brandMark';
 import { useProviderBranding } from '../../shared/hooks/useProviderBranding';
 import { LobeIcon, ProviderBrandIcon } from '../../shared/components/LobeIcon';
@@ -503,12 +504,18 @@ export const ModelSquarePage: React.FC = () => {
   const [page, setPage] = React.useState(1);
   const [selectedIdentity, setSelectedIdentity] = React.useState<string>();
   const closeDetails = React.useCallback(() => setSelectedIdentity(undefined), []);
+  const isRouteActive = useIsRouteActive();
   const pageRef = React.useRef<HTMLDivElement>(null);
   const groupListRef = React.useRef<HTMLUListElement>(null);
   const detailsRef = React.useRef<HTMLDivElement>(null);
   const toast = useToast();
   const { modelIcons, writeModelIcon, resetModelIcon } = useModelIconOverrides();
   const [iconTarget, setIconTarget] = React.useState<string>();
+  React.useEffect(() => {
+    if (isRouteActive) return;
+    closeDetails();
+    setIconTarget(undefined);
+  }, [closeDetails, isRouteActive]);
   const [hasOpenedIconPicker, setHasOpenedIconPicker] = React.useState(false);
   const openIconPicker = React.useCallback((identity: string) => {
     setHasOpenedIconPicker(true);
@@ -516,6 +523,7 @@ export const ModelSquarePage: React.FC = () => {
   }, []);
 
   React.useEffect(() => {
+    if (!isRouteActive) return undefined;
     const scroller = pageRef.current?.closest<HTMLElement>('[data-scroll-root]');
     if (!scroller) return undefined;
     let idleTimer: number | undefined;
@@ -549,14 +557,16 @@ export const ModelSquarePage: React.FC = () => {
       scroller.removeEventListener('scroll', markScrolling);
       clearScrolling();
     };
-  }, []);
+  }, [isRouteActive]);
 
+  const isPollingActive = useIsRoutePollingActive();
   const directory = useQuery({
     queryKey: ['model-square'],
-    queryFn: () => api.getModelSquare(),
+    queryFn: ({ signal }) => api.getModelSquare(signal),
     staleTime: 30_000,
+    subscribed: isPollingActive,
     // Pick up the first background sweep promptly, then follow periodic cache refreshes.
-    refetchInterval: query => query.state.data?.partial.includes('routes') ? 5_000 : 60_000,
+    refetchInterval: query => (isPollingActive ? (query.state.data?.partial.includes('routes') ? 5_000 : 60_000) : false),
   });
   const allEntries = React.useMemo(() => directory.data ? buildModelSquareEntries(directory.data, '') : [], [directory.data]);
   const allMakerCount = React.useMemo(() => countModelManufacturers(allEntries).length, [allEntries]);
@@ -574,16 +584,17 @@ export const ModelSquarePage: React.FC = () => {
   // Both neighbours are optional: a price book or request count that cannot be read leaves its
   // cells unstated and the directory itself untouched. The price book shares the pricing page's
   // cache, so a price saved in the editor reaches these rows without a read of their own.
-  const pricing = useQuery({ queryKey: PRICING_QUERY_KEYS.book, queryFn: () => api.getPricing(), staleTime: 30_000, retry: false });
+  const pricing = useQuery({ queryKey: PRICING_QUERY_KEYS.book, queryFn: () => api.getPricing(), staleTime: 30_000, retry: false, subscribed: isPollingActive });
   const requests = useQuery({
     queryKey: ['model-square', 'recent-requests'],
-    queryFn: async () => {
-      const response = await api.getUsageFacets(MODEL_REQUEST_FACET_QUERY);
+    queryFn: async ({ signal }) => {
+      const response = await api.getUsageFacets(MODEL_REQUEST_FACET_QUERY, signal);
       if (!isUsageFacetsResponse(response)) throw new Error('usage facets response is incomplete');
       return response;
     },
     staleTime: 30_000,
     retry: false,
+    subscribed: isPollingActive,
   });
   const ledger = React.useMemo(() => buildModelLedger(allEntries.map(entry => entry.identity), pricing.data, requests.data, directory.data?.routes), [allEntries, pricing.data, requests.data, directory.data?.routes]);
   const ledgerRef = React.useRef(ledger);
@@ -742,7 +753,7 @@ export const ModelSquarePage: React.FC = () => {
       widthKey="model_details"
       title={selected?.identity ?? ''}
       extra={selected && <CopyButton text={selected.identity} label={t('models.copy_model')} />}
-      open={selected !== undefined}
+      open={isRouteActive && selected !== undefined}
       onClose={closeDetails}
       className={styles['details-drawer']}
       destroyOnHidden
@@ -762,7 +773,7 @@ export const ModelSquarePage: React.FC = () => {
       </div>}
     </AppDrawer>
     {hasOpenedIconPicker && <IconPickerModal
-      open={iconTarget !== undefined}
+      open={isRouteActive && iconTarget !== undefined}
       title={t('models.icon_picker_title')}
       currentIcon={iconShown}
       canReset={iconOverride !== undefined}

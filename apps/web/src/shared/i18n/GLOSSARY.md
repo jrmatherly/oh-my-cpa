@@ -14,6 +14,12 @@ and `pnpm check-i18n` fails on any occurrence of it, including one inside a long
 | Language | Concept | Use | Not | Why |
 | --- | --- | --- | --- | --- |
 | `en` | provider | provider | supplier | The catalog's own usage: it never writes "supplier". |
+| `en` | color | color | colour | US English spelling. |
+| `en` | itemized | itemized | itemised | US English spelling. |
+| `en` | summarized | summarized | summarised | US English spelling. |
+| `en` | containerized | containerized | containerised | US English spelling. |
+| `en` | SIWC binding | SIWC binding | SIWC partition | Matches all sibling SIWC copy. |
+| `en` | request headers | request headers | protocol headers | Natural HTTP terminology in provider settings. |
 
 The machine-readable half of the table is the `glossary-enforced` block at the end of this file. A
 row here without a line there is a row the gate does not check.
@@ -38,4 +44,10 @@ formatting lives.
 
 ```glossary-enforced
 en	supplier	provider
+en	colour	color
+en	itemised	itemized
+en	summarised	summarized
+en	containerised	containerized
+en	SIWC partition	SIWC binding
+en	protocol headers	request headers
 ```
