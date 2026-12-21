@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/oh-my-cpa/oh-my-cpa/internal/cpa/cpatest"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/cpa/gateway"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/cpa/management"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/operations"
@@ -36,7 +37,7 @@ func TestModelSquareHTTPUsesDefaultKeyAndSafeProvenance(t *testing.T) {
 		if request.Method != http.MethodGet {
 			t.Errorf("directory triggered mutation: %s %s", request.Method, request.URL.Path)
 		}
-		if hasCachedProvenance.Load() && request.URL.Path != "/v8/management/config" && request.URL.Path != "/v1/models" {
+		if hasCachedProvenance.Load() && request.Header.Get(cpatest.ComposedReadHeader) == "" && request.URL.Path != "/v8/management/config" && request.URL.Path != "/v1/models" {
 			t.Errorf("page request bypassed provenance cache: %s", request.URL.Path)
 			writer.WriteHeader(http.StatusServiceUnavailable)
 			return
@@ -53,10 +54,10 @@ func TestModelSquareHTTPUsesDefaultKeyAndSafeProvenance(t *testing.T) {
 			}
 		case "/v8/management/credentials":
 			io.WriteString(writer, `{"files":[]}`)
-		case "/v0/management/openai-compatibility":
-			io.WriteString(writer, `{"openai-compatibility":[{"name":"relay","base-url":"https://user:password@relay.example.test/v1?token=private-token","api-keys":["upstream-secret"],"prefix":"team","models":[{"name":"gpt-5","alias":"fast"},{"name":"claude-sonnet","alias":"fast"},{"name":"not-advertised"}]}]}`)
+		case "/v8/management/config/api-keys/openai-compatibility":
+			io.WriteString(writer, `[{"name":"relay","base-url":"https://user:password@relay.example.test/v1?token=private-token","keys":[{"api-key":"upstream-secret"}],"prefix":"team","models":[{"name":"gpt-5","alias":"fast"},{"name":"claude-sonnet","alias":"fast"},{"name":"not-advertised"}]}]`)
 		default:
-			if strings.HasPrefix(request.URL.Path, "/v0/management/") && strings.HasSuffix(request.URL.Path, "-api-key") {
+			if request.Header.Get(cpatest.ComposedReadHeader) != "" {
 				io.WriteString(writer, `{}`)
 			} else {
 				t.Errorf("unexpected read: %s", request.URL.Path)
@@ -214,7 +215,11 @@ func TestModelSquareLiveDirectorySurvivesEnrichmentFailure(t *testing.T) {
 					}
 					io.WriteString(writer, `{"models":[{"id":"scale-unresolved"}]}`)
 				default:
-					io.WriteString(writer, `{}`)
+					if strings.HasPrefix(request.URL.Path, "/v8/management/config/api-keys/") {
+						io.WriteString(writer, `[]`)
+					} else {
+						io.WriteString(writer, `{}`)
+					}
 				}
 			}))
 			defer upstream.Close()
@@ -274,10 +279,16 @@ func TestModelSquareCachesEveryCredentialWithoutPageEnrichment(t *testing.T) {
 			} else {
 				io.WriteString(writer, `{"models":[{"id":"scale-free"}]}`)
 			}
-		case "/v0/management/openai-compatibility":
-			io.WriteString(writer, `{"openai-compatibility":[{"name":"relay","prefix":"team","models":[{"name":"scale-upstream","alias":"scale-native"}]}]}`)
-		default:
+		case "/v8/management/config/oauth/model-alias":
 			io.WriteString(writer, `{}`)
+		case "/v8/management/config/api-keys/openai-compatibility":
+			io.WriteString(writer, `[{"name":"relay","base-url":"https://relay.example.test/v1","prefix":"team","models":[{"name":"scale-upstream","alias":"scale-native"}]}]`)
+		default:
+			if strings.HasPrefix(request.URL.Path, "/v8/management/config/api-keys/") {
+				io.WriteString(writer, `[]`)
+			} else {
+				io.WriteString(writer, `{}`)
+			}
 		}
 	}))
 	defer upstream.Close()
@@ -334,14 +345,14 @@ func TestModelSquareNativeDefaultsRespectPrefixAndExclusions(t *testing.T) {
 			io.WriteString(writer, `{"data":[{"id":"team/gpt-5"},{"id":"team/gpt-5-mini"}]}`)
 		case "/v8/management/credentials":
 			io.WriteString(writer, `{"files":[]}`)
-		case "/v0/management/codex-api-key":
-			io.WriteString(writer, `{"codex-api-key":[{"api-key":"private-native-key","prefix":"team","excluded-models":["*-mini"]}]}`)
-		case "/v0/management/openai-compatibility":
-			io.WriteString(writer, `{"openai-compatibility":[]}`)
+		case "/v8/management/config/api-keys/codex":
+			io.WriteString(writer, `[{"name":"codex-1","base-url":"https://codex.example.test/v1","prefix":"team","excluded-models":["*-mini"],"keys":[{"api-key":"private-native-key"}]}]`)
+		case "/v8/management/config/api-keys/openai-compatibility":
+			io.WriteString(writer, `[]`)
 		case "/v8/management/routing/model-definitions/codex":
 			io.WriteString(writer, `{"models":[{"id":"gpt-5"},{"id":"gpt-5-mini"},{"id":"gpt-5-pro"}]}`)
 		default:
-			if strings.HasPrefix(request.URL.Path, "/v0/management/") && strings.HasSuffix(request.URL.Path, "-api-key") {
+			if request.Header.Get(cpatest.ComposedReadHeader) != "" {
 				io.WriteString(writer, `{}`)
 			} else {
 				t.Errorf("unexpected read: %s", request.URL.Path)
@@ -382,14 +393,18 @@ func TestModelSquareRefreshDistinguishesMissingDefinitionsFromFailedReads(t *tes
 					io.WriteString(writer, `{"data":[{"id":"plugin-model"},{"id":"gpt-5"}]}`)
 				case "/v8/management/credentials":
 					io.WriteString(writer, `{"files":[{"provider":"deepseek","models":[{"id":"plugin-model"}]}]}`)
-				case "/v0/management/codex-api-key":
-					io.WriteString(writer, `{"codex-api-key":[{"api-key":"first-fixture"},{"api-key":"second-fixture"}]}`)
+				case "/v8/management/config/api-keys/codex":
+					io.WriteString(writer, `[{"name":"codex-1","base-url":"https://codex.example.test/v1","keys":[{"api-key":"first-fixture"},{"api-key":"second-fixture"}]}]`)
 				case "/v8/management/routing/model-definitions/codex":
 					definitionReads.Add(1)
 					writer.WriteHeader(int(definitionStatus.Load()))
 					io.WriteString(writer, `{"models":[{"id":"gpt-5"}]}`)
 				default:
-					io.WriteString(writer, `{}`)
+					if strings.HasPrefix(request.URL.Path, "/v8/management/config/api-keys/") {
+						io.WriteString(writer, `[]`)
+					} else {
+						io.WriteString(writer, `{}`)
+					}
 				}
 			}))
 			defer upstream.Close()
@@ -440,7 +455,11 @@ func TestModelSquareDoesNotReuseAnotherGatewayCache(t *testing.T) {
 		case "/v8/management/credentials":
 			io.WriteString(writer, `{"files":[{"provider":"deepseek","models":[{"id":"shared-model"}]}]}`)
 		default:
-			io.WriteString(writer, `{}`)
+			if strings.HasPrefix(request.URL.Path, "/v8/management/config/api-keys/") {
+				io.WriteString(writer, `[]`)
+			} else {
+				io.WriteString(writer, `{}`)
+			}
 		}
 	})
 	first := newFakeCPA(serve)

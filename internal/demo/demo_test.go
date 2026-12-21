@@ -566,10 +566,9 @@ func TestUpstreamRefusesCredentialAndLogBodies(t *testing.T) {
 		{http.MethodPatch, managementPrefix + "/config", `{"debug":true}`},
 		{http.MethodDelete, managementPrefix + "/plugins/usage-exporter", ""},
 		{http.MethodPost, managementPrefix + "/plugins/store/usage-exporter/install", `{}`},
+		{http.MethodGet, managementPrefix + "/plugin-routes/usage-exporter/status", ""},
+		{http.MethodPost, managementPrefix + "/plugin-routes/usage-exporter/flush", `{}`},
 		{http.MethodGet, managementPrefix + "/oauth/auth-url?provider=codex", ""},
-		{http.MethodPut, legacyManagementPrefix + "/config.yaml", "debug: true"},
-		{http.MethodPut, legacyManagementPrefix + "/api-keys", `["sk-new"]`},
-		{http.MethodPut, legacyManagementPrefix + "/codex-api-key", `[]`},
 	} {
 		request, err := http.NewRequest(call.method, upstream.BaseURL()+call.path, strings.NewReader(call.body))
 		if err != nil {
@@ -626,13 +625,8 @@ func TestUpstreamServesTheConsoleSurface(t *testing.T) {
 		managementPrefix + "/oauth/status",
 		managementPrefix + "/config",
 		managementPrefix + "/config.yaml",
+		managementPrefix + "/config.yaml?raw=true",
 		managementPrefix + "/routing/model-definitions/codex",
-		legacyManagementPrefix + "/config.yaml",
-		legacyManagementPrefix + "/openai-compatibility",
-		legacyManagementPrefix + "/claude-api-key",
-		legacyManagementPrefix + "/codex-api-key",
-		legacyManagementPrefix + "/gemini-api-key",
-		legacyManagementPrefix + "/meta-api-key",
 	} {
 		response := getWithClient(t, client, upstream.BaseURL()+path)
 		body := readBody(t, response)
@@ -642,6 +636,20 @@ func TestUpstreamServesTheConsoleSurface(t *testing.T) {
 		}
 		if len(strings.TrimSpace(body)) < 3 {
 			t.Errorf("GET %s answered %q, which is not a usable fixture", path, body)
+		}
+	}
+	// Retired /v0/management endpoints must answer 404.
+	for _, legacyPath := range []string{
+		"/v0/management/config.yaml",
+		"/v0/management/config",
+		"/v0/management/debug",
+		"/v0/management/codex-api-key",
+		"/v0/management/openai-compatibility",
+	} {
+		response := getWithClient(t, client, upstream.BaseURL()+legacyPath)
+		_ = readBody(t, response)
+		if response.StatusCode != http.StatusNotFound {
+			t.Errorf("GET %s = %d, want 404 for retired v0 endpoint", legacyPath, response.StatusCode)
 		}
 	}
 }

@@ -308,6 +308,7 @@ const PAGE_TITLE_KEYS = new Set([
   'pricing.title',
   'omc.title',
   'sys.title',
+  'events.title',
 ]);
 // Dedicated page-title keys that must match their sidebar `nav.*` entry in every locale.
 // (`nav.ranking` vs `ranking.title` is intentionally excluded: the sidebar uses the short label
@@ -319,6 +320,7 @@ const NAV_PAGE_TITLE_PARITY: ReadonlyArray<readonly [string, string]> = [
   ['nav.pricing', 'pricing.title'],
   ['nav.omc_settings', 'omc.title'],
   ['nav.system', 'sys.title'],
+  ['nav.usage_events', 'events.title'],
 ];
 const TITLE_CASE_MINOR_WORDS = new Set([
   'a', 'an', 'and', 'as', 'at', 'by', 'for', 'from', 'in', 'of', 'on', 'or', 'the', 'to', 'via', 'with',

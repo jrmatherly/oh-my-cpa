@@ -1,3 +1,4 @@
+import React from 'react';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Route, Routes } from 'react-router-dom';
@@ -5,6 +6,7 @@ import { installOmcApi, json, type OmcApi } from './support/omcApi';
 import { renderWithOmc } from './support/render';
 import { QUERY_KEYS } from '../src/shared/api/queryKeys';
 import { RankingPage } from '../src/features/ranking/RankingPage';
+import { RoutePollingContext } from '../src/shared/performance/routeContract';
 import { ThemeProvider } from '../src/shared/theme/ThemeContext';
 import type {
   RankingLeaderboardResponse,
@@ -182,14 +184,14 @@ describe('RankingPage workflows', () => {
     const clientList = screen.getByTestId('ranking-row-clients');
     const clientMarks = within(clientList).getAllByRole('img');
     expect(clientMarks.map((mark) => mark.getAttribute('data-tip'))).toEqual([
-      'This user reports via the Oh-My-CPA client',
-      'This user reports via the Keeper client',
-      'This user reports via the EasyCLIProxyAPI client',
+      'This user reports via the Oh-My-CPA panel',
+      'This user reports via the Keeper panel',
+      'This user reports via the EasyCLIProxyAPI panel',
     ]);
     expect(clientMarks.map((mark) => mark.getAttribute('aria-label'))).toEqual([
-      'This user reports via the Oh-My-CPA client',
-      'This user reports via the Keeper client',
-      'This user reports via the EasyCLIProxyAPI client',
+      'This user reports via the Oh-My-CPA panel',
+      'This user reports via the Keeper panel',
+      'This user reports via the EasyCLIProxyAPI panel',
     ]);
     const ecpaImg = clientList.querySelector('img[aria-hidden="true"]');
     expect(ecpaImg).not.toBeNull();
@@ -1272,6 +1274,30 @@ describe('RankingPage with ranking turned off', () => {
     await screen.findByTestId('ranking-disabled-notice');
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
     expect(statusReads).toBe(1);
+    expect(api.requests.some((r) => r.path === '/management/ranking/leaderboard')).toBe(false);
+  });
+
+  it('sends no board read when a parked page is opened again', async () => {
+    let statusReads = 0;
+    api.on('GET', '/management/ranking/status', () => {
+      statusReads += 1;
+      return json({ error: 'ranking is turned off', code: 'ranking_disabled' }, 503);
+    });
+    api.on('GET', '/management/ranking/leaderboard', () => json({ error: 'ranking is turned off', code: 'ranking_disabled' }, 503));
+
+    let setIsActive: (isActive: boolean) => void = () => {};
+    const Slot = () => {
+      const [isActive, setActive] = React.useState(true);
+      setIsActive = setActive;
+      return <RoutePollingContext.Provider value={isActive}><ThemeProvider><RankingPage /></ThemeProvider></RoutePollingContext.Provider>;
+    };
+    renderWithOmc(<Routes><Route path="/ranking" element={<Slot />} /></Routes>, { route: '/ranking' });
+    await screen.findByTestId('ranking-disabled-notice');
+
+    act(() => setIsActive(false));
+    act(() => setIsActive(true));
+    await waitFor(() => expect(statusReads).toBe(2));
+    await screen.findByTestId('ranking-disabled-notice');
     expect(api.requests.some((r) => r.path === '/management/ranking/leaderboard')).toBe(false);
   });
 

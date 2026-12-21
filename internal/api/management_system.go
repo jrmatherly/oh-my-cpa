@@ -14,6 +14,7 @@ import (
 	"github.com/oh-my-cpa/oh-my-cpa/internal/release"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/repository"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/security"
+	"github.com/oh-my-cpa/oh-my-cpa/internal/statecoord"
 )
 
 // ReleaseManager is the release-observation surface the system page reads. It is an
@@ -315,8 +316,38 @@ func (h *Handler) getSystemInfo(writer http.ResponseWriter, request *http.Reques
 	})
 	run(func() { cpaServerID = gatewayServerID(ctx, gateway.client) })
 	run(func() { dto.CPA = gateway.healthDTO(ctx) })
-	run(func() { plugins = gatewayPluginCount(ctx, gateway.client) })
-	run(func() { providers = gatewayProviderCount(ctx, gateway.client) })
+	run(func() {
+		if gateway.client != nil {
+			if snap, err := h.loadPluginsSnapshotWithClient(ctx, gateway.client); err == nil {
+				count := snap.Total
+				plugins = &count
+				return
+			}
+		}
+		plugins = gatewayPluginCount(ctx, gateway.client)
+	})
+	run(func() {
+		if h.stateCoord != nil && gateway.client != nil {
+			if env, err := statecoord.ProjectTyped(ctx, h.stateCoord, func(state projectedConfigState, _ uint64) (*int, error) {
+				total, anyRead := 0, false
+				for _, spec := range providerConfigFamilies {
+					if state.FailedProviderFamilies[spec.Family] {
+						continue
+					}
+					total += len(state.ConfigFamilies[spec.Family])
+					anyRead = true
+				}
+				if !anyRead {
+					return nil, nil
+				}
+				return &total, nil
+			}); err == nil && env.Data != nil {
+				providers = env.Data
+				return
+			}
+		}
+		providers = gatewayProviderCount(ctx, gateway.client)
+	})
 	run(func() { dto.Database = h.databaseDTO(ctx) })
 	run(func() { dto.Collector = h.collectorDTO(ctx) })
 	run(func() { volumes = h.localDataVolumesDTO(ctx) })
@@ -418,11 +449,12 @@ func gatewayPluginCount(ctx context.Context, client *management.Client) *int {
 
 // gatewayProviderCount counts providers the way the provider page does, from the config
 // API-key families, so this number cannot disagree with the page it summarizes. The
-// families are separate gateway reads and are asked for side by side.
+// families share one read of the configuration view.
 func gatewayProviderCount(ctx context.Context, client *management.Client) *int {
 	if client == nil {
 		return nil
 	}
+	ctx = management.WithSharedConfigView(ctx)
 	counts := make([]int, len(providerConfigFamilies))
 	isRead := make([]bool, len(providerConfigFamilies))
 	var wg sync.WaitGroup
@@ -430,7 +462,7 @@ func gatewayProviderCount(ctx context.Context, client *management.Client) *int {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			entries, err := client.ConfigAPIKeys(ctx, spec.Family)
+			entries, err := client.EditableConfigAPIKeys(ctx, spec.Family)
 			if err != nil {
 				return
 			}

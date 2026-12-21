@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/oh-my-cpa/oh-my-cpa/internal/cpa/cpatest"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/repository"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/security"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/usage"
@@ -55,67 +56,69 @@ func testProviderKeyMask(key string) string {
 func providerKeyMaskFixture(t *testing.T, reads *atomic.Int64, delay time.Duration) http.HandlerFunc {
 	t.Helper()
 	return func(writer http.ResponseWriter, request *http.Request) {
-		if reads != nil {
-			reads.Add(1)
-		}
-		if delay > 0 {
+		if request.Header.Get(cpatest.ComposedReadHeader) == "" {
+			if reads != nil {
+				reads.Add(1)
+			}
 			time.Sleep(delay)
 		}
 		writer.Header().Set("Content-Type", "application/json")
 		switch request.URL.Path {
-		case "/v0/management/openai-compatibility":
-			_, _ = writer.Write([]byte(`{
-				"openai-compatibility": [
-					{
-						"name": "Renamed Relay",
-						"base-url": "https://relay.example.test/v1",
-						"api-key-entries": [
-							{"api-key": "` + testProviderKeyA + `", "auth-index": "idx-pair-a"},
-							{"api-key": "` + testProviderKeyB + `", "auth-index": "idx-pair-b"}
-						]
-					},
-					{
-						"name": "Twice Claimed",
-						"base-url": "https://twice.example.test/v1",
-						"api-key-entries": [
-							{"api-key": "` + testProviderKeyA + `", "auth-index": "idx-clash"},
-							{"api-key": "` + testProviderKeyB + `", "auth-index": "idx-clash"}
-						]
-					},
-					{
-						"name": "Twin Claimed",
-						"base-url": "https://twin.example.test/v1",
-						"api-key-entries": [
-							{"api-key": "` + testProviderKeyTwinA + `", "auth-index": "idx-twins"},
-							{"api-key": "` + testProviderKeyTwinB + `", "auth-index": "idx-twins"},
-							{"api-key": "` + testProviderKeyTwinA + `", "auth-index": "idx-twins"}
-						]
-					},
-					{
-						"name": "Legacy Relay",
-						"base-url": "https://legacy.example.test/v1",
-						"api-keys": ["` + testProviderKeyC + `"]
-					},
-					{
-						"name": "One Key Only",
-						"base-url": "https://one.example.test/v1",
-						"api-key-entries": [
-							{"api-key": "` + testProviderKeyC + `", "auth-index": "idx-single"}
-						]
-					},
-					{
-						"name": "Switched Off",
-						"disabled": true,
-						"base-url": "https://off.example.test/v1",
-						"api-key-entries": [
-							{"api-key": "` + testProviderKeyA + `", "auth-index": "idx-disabled"}
-						]
-					}
-				]
-			}`))
-		case "/v0/management/claude-api-key":
-			_, _ = writer.Write([]byte(`{"claude-api-key": [{"api-key": "` + testProviderKeyC + `", "auth-index": "idx-claude"}]}`))
+		case "/v8/management/config/api-keys/openai-compatibility":
+			_, _ = writer.Write([]byte(`[
+				{
+					"name": "Renamed Relay",
+					"base-url": "https://relay.example.test/v1",
+					"keys": [
+						{"api-key": "` + testProviderKeyA + `", "auth_index": "idx-pair-a"},
+						{"api-key": "` + testProviderKeyB + `", "auth_index": "idx-pair-b"}
+					]
+				},
+				{
+					"name": "Twice Claimed",
+					"base-url": "https://twice.example.test/v1",
+					"keys": [
+						{"api-key": "` + testProviderKeyA + `", "auth_index": "idx-clash"},
+						{"api-key": "` + testProviderKeyB + `", "auth_index": "idx-clash"}
+					]
+				},
+				{
+					"name": "Twin Claimed",
+					"base-url": "https://twin.example.test/v1",
+					"keys": [
+						{"api-key": "` + testProviderKeyTwinA + `", "auth_index": "idx-twins"},
+						{"api-key": "` + testProviderKeyTwinB + `", "auth_index": "idx-twins"},
+						{"api-key": "` + testProviderKeyTwinA + `", "auth_index": "idx-twins"}
+					]
+				},
+				{
+					"name": "Legacy Relay",
+					"base-url": "https://legacy.example.test/v1",
+					"keys": [{"api-key": "` + testProviderKeyC + `"}]
+				},
+				{
+					"name": "One Key Only",
+					"base-url": "https://one.example.test/v1",
+					"keys": [
+						{"api-key": "` + testProviderKeyC + `", "auth_index": "idx-single"}
+					]
+				},
+				{
+					"name": "Switched Off",
+					"disabled": true,
+					"base-url": "https://off.example.test/v1",
+					"keys": [
+						{"api-key": "` + testProviderKeyA + `", "auth_index": "idx-disabled"}
+					]
+				}
+			]`))
+		case "/v8/management/config/api-keys/claude":
+			_, _ = writer.Write([]byte(`[{"name": "claude-1", "keys": [{"api-key": "` + testProviderKeyC + `", "auth_index": "idx-claude"}]}]`))
 		default:
+			if strings.HasPrefix(request.URL.Path, "/v8/management/config/api-keys/") {
+				_, _ = writer.Write([]byte(`[]`))
+				return
+			}
 			_, _ = writer.Write([]byte(`{}`))
 		}
 	}
@@ -635,15 +638,19 @@ func TestProviderKeyMaskResolveWithholdsPreloadedHitAfterMidRequestInvalidation(
 	client, baseURL, repo := startDashboardTestServer(t, func(writer http.ResponseWriter, request *http.Request) {
 		writer.Header().Set("Content-Type", "application/json")
 		switch request.URL.Path {
-		case "/v0/management/claude-api-key":
-			_, _ = writer.Write([]byte(`{"claude-api-key": [{"api-key": "` + testProviderKeyC + `", "auth-index": "idx-claude"}]}`))
-		case "/v0/management/openai-compatibility":
+		case "/v8/management/config/api-keys/claude":
+			_, _ = writer.Write([]byte(`[{"name": "claude-1", "keys": [{"api-key": "` + testProviderKeyC + `", "auth_index": "idx-claude"}]}]`))
+		case "/v8/management/config/api-keys/openai-compatibility":
 			if blockCompat.CompareAndSwap(true, false) {
 				close(compatStarted)
 				<-releaseCompat
 			}
-			_, _ = writer.Write([]byte(`{"openai-compatibility": [{"name": "Relay", "base-url": "https://relay.example.test/v1", "api-key-entries": [{"api-key": "` + testProviderKeyA + `", "auth-index": "idx-pair-a"}]}]}`))
+			_, _ = writer.Write([]byte(`[{"name": "Relay", "base-url": "https://relay.example.test/v1", "keys": [{"api-key": "` + testProviderKeyA + `", "auth_index": "idx-pair-a"}]}]`))
 		default:
+			if strings.HasPrefix(request.URL.Path, "/v8/management/config/api-keys/") {
+				_, _ = writer.Write([]byte(`[]`))
+				return
+			}
 			_, _ = writer.Write([]byte(`{}`))
 		}
 	}, func(h *Handler) {

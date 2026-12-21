@@ -26,7 +26,7 @@ func TestPlaygroundUsesStableKeyAndProjectsModels(t *testing.T) {
 		defer keyMu.Unlock()
 		switch request.URL.Path {
 		case "/v8/management/config":
-			json.NewEncoder(writer).Encode(map[string]any{"access": map[string]any{"api-keys": keys}})
+			json.NewEncoder(writer).Encode(map[string]any{"access": map[string]any{"api-keys": keys}, "api-keys": map[string]any{}, "oauth": map[string]any{}})
 		case "/v1/models":
 			authValue = request.Header.Get("Authorization")
 			io.WriteString(writer, `{"data":[{"id":"model-alias","secret":"omit-me"}]}`)
@@ -78,7 +78,7 @@ func TestPlaygroundStreamDeadlineContextAndCancellation(t *testing.T) {
 	var calls atomic.Int64
 	upstream := newFakeCPA(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		if request.URL.Path == "/v8/management/config" {
-			io.WriteString(writer, `{"access":{"api-keys":["playground-fixture"]}}`)
+			io.WriteString(writer, `{"access":{"api-keys":["playground-fixture"]},"api-keys":{},"oauth":{}}`)
 			return
 		}
 		if request.URL.Path != "/v1/chat/completions" {
@@ -197,7 +197,7 @@ func TestPlaygroundCustomUAAndCustomBodyPriority(t *testing.T) {
 	var observedPayload map[string]any
 	upstream := newFakeCPA(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		if request.URL.Path == "/v8/management/config" {
-			io.WriteString(writer, `{"access":{"api-keys":["playground-fixture"]}}`)
+			io.WriteString(writer, `{"access":{"api-keys":["playground-fixture"]},"api-keys":{},"oauth":{}}`)
 			return
 		}
 		var payload map[string]any
@@ -294,7 +294,7 @@ func TestPlaygroundSendsTheChosenEndpoint(t *testing.T) {
 	var observedPayload map[string]any
 	upstream := newFakeCPA(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		if request.URL.Path == "/v8/management/config" {
-			io.WriteString(writer, `{"access":{"api-keys":["playground-fixture"]}}`)
+			io.WriteString(writer, `{"access":{"api-keys":["playground-fixture"]},"api-keys":{},"oauth":{}}`)
 			return
 		}
 		var payload map[string]any

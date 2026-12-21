@@ -12,6 +12,10 @@ Title Case for navigation entries (`nav.*`), page titles, and references to name
 sentence case for labels, section headings, tooltips, buttons, and prose. A label, tooltip or button
 has no trailing period. A full sentence that explains a consequence keeps its period.
 
+Spelling is US English (`color`, `itemized`, `authorize`, `behavior`). No courtesy filler: no
+"Please", no "successfully". Name what the operator sees, not the internals: "interval", not
+"bucket"; "Protocol", not "Driver / protocol".
+
 ## What a sentence may contain
 
 - **A placeholder, a unit, or a proper noun.** Nothing else that is not words. An id, a JSON field
