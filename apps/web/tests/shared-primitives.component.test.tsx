@@ -267,7 +267,15 @@ describe('AppDrawer', () => {
 
     fireEvent.keyDown(panel, { key: 'j' });
     expect(title()).toBe('Record c');
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Next' }).disabled).toBe(true);
+    const next = screen.getByRole<HTMLButtonElement>('button', { name: 'Next' });
+    expect(next.getAttribute('aria-disabled')).toBe('true');
+    // The button clicked to get here keeps focus at the end of the list, and the keys page from it.
+    expect(next.disabled).toBe(false);
+    fireEvent.click(next);
+    expect(title()).toBe('Record c');
+    fireEvent.keyDown(next, { key: 'k' });
+    expect(title()).toBe('Record b');
+    fireEvent.keyDown(panel, { key: 'j' });
     // Past the end there is nowhere to go, and a caller that guards a draft is not asked about one.
     onStep.mockClear();
     fireEvent.keyDown(panel, { key: 'j' });

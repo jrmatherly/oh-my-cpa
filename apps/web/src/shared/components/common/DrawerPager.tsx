@@ -14,6 +14,8 @@ export interface RecordPager {
 /**
  * Moves a drawer to the record before or after the one it shows, so reading several records does not
  * mean closing and reopening the drawer for each. J and K do the same while the drawer has focus.
+ * An arrow at the end of the list is only marked disabled: `disabled` would send focus to the page, and
+ * `focusableWhenDisabled` cancels every key, so either way the drawer would stop hearing J and K.
  */
 export function DrawerPager({ position, total, onStep }: RecordPager) {
   const t = useT();
@@ -25,8 +27,8 @@ export function DrawerPager({ position, total, onStep }: RecordPager) {
         icon={<UpOutlined />}
         label={t('common.record_previous')}
         tooltip={<span className="tip-shortcut">{t('common.record_previous')}<Kbd keys="k" /></span>}
-        disabled={position <= 1}
-        onClick={() => onStep(-1)}
+        aria-disabled={position <= 1 || undefined}
+        onClick={() => { if (position > 1) onStep(-1); }}
         data-testid="drawer-previous"
       />
       <ToolButton
@@ -34,8 +36,8 @@ export function DrawerPager({ position, total, onStep }: RecordPager) {
         icon={<DownOutlined />}
         label={t('common.record_next')}
         tooltip={<span className="tip-shortcut">{t('common.record_next')}<Kbd keys="j" /></span>}
-        disabled={position >= total}
-        onClick={() => onStep(1)}
+        aria-disabled={position >= total || undefined}
+        onClick={() => { if (position < total) onStep(1); }}
         data-testid="drawer-next"
       />
     </div>

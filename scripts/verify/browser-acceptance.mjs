@@ -692,7 +692,7 @@ try {
   }
   if (!smokeOnly) {
     await runRankingAcceptance({ appURL, page, check, checkEventually, fakeRanking, fakeRankingURL });
-    await runApiConnectionsAcceptance({ appURL, page, checkEventually });
+    await runApiConnectionsAcceptance({ appURL, page, check, checkEventually });
     await runPluginHostedPageAcceptance({ appURL, page, check });
   }
 
