@@ -461,6 +461,7 @@ func (h *Handler) deletePlugin(writer http.ResponseWriter, request *http.Request
 	}
 
 	h.pluginIdentities.forget(pluginID)
+	h.invalidateReadCachesForScopes("management-plugins")
 	h.publishStateSync(stateScopeIdentityDirectory)
 
 	_ = h.recordAudit(request, "plugin.delete", "plugin", target, "success", map[string]any{
@@ -627,6 +628,7 @@ func (h *Handler) installPlugin(writer http.ResponseWriter, request *http.Reques
 
 	h.pluginIdentities.forget(pluginID)
 	h.identityArchive.reset()
+	h.invalidateReadCachesForScopes("management-plugins")
 	h.publishStateSync(stateScopeIdentityDirectory)
 
 	_ = h.recordAudit(request, "plugin.install", "plugin_store", target, "success", map[string]any{"version": boundedText(result.Version, 128)})

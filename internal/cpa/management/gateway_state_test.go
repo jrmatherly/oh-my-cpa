@@ -126,7 +126,10 @@ func TestKeyGuardSendsAWrongKeyOnce(t *testing.T) {
 			state := NewGatewayState()
 			var group sync.WaitGroup
 			for range 50 {
-				group.Go(func() { _ = guardTestClient(t, server.URL, state, 5*time.Second).Health(context.Background()) })
+				// The bare probe, because parallel Health calls share one request before the guard sees them.
+				group.Go(func() {
+					_, _ = guardTestClient(t, server.URL, state, 5*time.Second).probeManagementStatus(context.Background())
+				})
 			}
 			group.Wait()
 			var httpErr *HTTPError
@@ -300,7 +303,7 @@ func TestKeyGuardWaitersShareADeadGateway(t *testing.T) {
 	var group sync.WaitGroup
 	for range 20 {
 		group.Go(func() {
-			_ = guardTestClient(t, "http://"+listener.Addr().String(), state, 200*time.Millisecond).Health(context.Background())
+			_, _ = guardTestClient(t, "http://"+listener.Addr().String(), state, 200*time.Millisecond).probeManagementStatus(context.Background())
 		})
 	}
 	group.Wait()

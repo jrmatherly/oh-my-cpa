@@ -509,11 +509,13 @@ func (r *Repository) ClearCooldownEvidence(ctx context.Context, authIndex string
 // or 0 when the table is empty. Callers capture this watermark before fetching live
 // CPA state so reconciliation never clears cooldown evidence inserted afterward.
 func (r *Repository) LatestErrorEventID(ctx context.Context) (int64, error) {
-	if r == nil || r.SQL() == nil {
+	if r == nil || r.ReadSQL() == nil {
 		return 0, errors.New("repository is not initialized")
 	}
 	var maxID int64
-	if err := r.SQL().QueryRowContext(ctx, `SELECT COALESCE(MAX(id), 0) FROM error_events`).Scan(&maxID); err != nil {
+	// Every credential-list read takes this mark, so it must not wait for a writer. Missing an
+	// uncommitted event only lowers it.
+	if err := r.ReadSQL().QueryRowContext(ctx, `SELECT COALESCE(MAX(id), 0) FROM error_events`).Scan(&maxID); err != nil {
 		return 0, fmt.Errorf("read latest error event id: %w", err)
 	}
 	return maxID, nil

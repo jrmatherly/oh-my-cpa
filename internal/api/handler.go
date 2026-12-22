@@ -202,9 +202,9 @@ func NewHandler(cfg config.Config, repo *repository.Repository, cipher *appcrypt
 		providerKeyMasks: newProviderKeyMaskCache(),
 		pluginIdentities: newPluginIdentityCache(),
 		analyticsCache:   newAnalyticsCache(),
-		readCaches:       &handlerReadCaches{},
 		gateway:          management.NewGatewayState(),
 	}
+	handler.readCaches = newHandlerReadCaches(handler.now)
 	if handler.logger == nil {
 		// A handler built without a logger - which several tests do - must still be able
 		// to log. Leaving it nil turns any log line on a request path into a panic served
@@ -852,7 +852,7 @@ func (h *Handler) computeHealthz(ctx context.Context) (HealthzResponseDTO, int) 
 		if instance, err := h.repo.GetInstance(ctx, defaultInstanceID()); err == nil {
 			client, clientErr := h.clientForInstance(ctx, instance)
 			if clientErr == nil {
-				probeKey := instance.BaseURL
+				probeKey := client.CacheScope()
 				loadProbe := func(probeCtx context.Context) (healthzCPAProbe, error) {
 					var (
 						wg     sync.WaitGroup
@@ -866,7 +866,7 @@ func (h *Handler) computeHealthz(ctx context.Context) (HealthzResponseDTO, int) 
 					}()
 					go func() {
 						defer wg.Done()
-						health = client.Health(probeCtx)
+						_, health = h.readCachedAuthFilesSnapshot(probeCtx, client)
 					}()
 					wg.Wait()
 					return healthzCPAProbe{
