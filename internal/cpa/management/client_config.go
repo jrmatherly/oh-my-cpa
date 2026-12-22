@@ -346,6 +346,7 @@ func (c *Client) ConfigETagCheck(ctx context.Context, expectedETag string) (Conf
 	if err := c.requireManagementV8(ctx); err != nil {
 		return ConfigETagCheckResult{}, err
 	}
+	v8Gen := c.managementV8Gen()
 	request, err := c.newRequest(ctx, http.MethodGet, MANAGEMENT_V8_PROBE_ENDPOINT, nil, "")
 	if err != nil {
 		return ConfigETagCheckResult{}, err
@@ -378,6 +379,7 @@ func (c *Client) ConfigETagCheck(ctx context.Context, expectedETag string) (Conf
 		if respETag != "" && (!IsStrongETag(respETag) || respETag != expectedETag) {
 			return ConfigETagCheckResult{Reliable: false, ETag: respETag}, nil
 		}
+		c.extendManagementV8TTLIfGen(v8Gen)
 		return ConfigETagCheckResult{Changed: false, Reliable: true, ETag: expectedETag}, nil
 	}
 
@@ -396,6 +398,7 @@ func (c *Client) ConfigETagCheck(ctx context.Context, expectedETag string) (Conf
 	if json.Unmarshal(bytes.TrimSpace(data), &version) != nil || version != 8 {
 		return ConfigETagCheckResult{Reliable: false, ETag: respETag}, nil
 	}
+	c.recordManagementV8IfGen(v8Gen)
 	if !IsStrongETag(respETag) || !hasStrongExpected {
 		return ConfigETagCheckResult{Reliable: false, ETag: respETag}, nil
 	}
