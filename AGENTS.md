@@ -62,13 +62,13 @@ and operator procedures.
 ## Architecture & non-negotiable boundaries
 
 - **Backend layered structure**:
-  - `cmd/oh-my-cpa/`: CLI entrypoints (`serve`, `updater`, `mcp`, `database`).
+  - `cmd/oh-my-cpa/`: The server (no subcommand) and the CLI entrypoints `updater`, `mcp` and `database`.
   - `internal/api/`: HTTP transport, auth/CSRF middleware, handwritten DTO projections, SSE streaming, and `swaggo` Swagger 2.0 annotations.
   - `internal/operations/`: Shared business mutations (validation, revision checks, write gates, backups, readback) consumed by both HTTP handlers and Agent/MCP capabilities.
   - `internal/capability/`, `internal/agent/`, `internal/mcpbridge/`: Capability registry, Agent loop/persistence, and MCP transport adapters.
   - `internal/cpa/`: Gateway v8 management client, lossless YAML patching (`configyaml`), credential discovery.
   - `internal/repository/`: Single-writer SQLite WAL persistence, forward-only migrations (`migrations/`), encrypted fields and backups.
-  - `internal/usage/` (ingestion in `internal/usage/ingest/`), `internal/pricing/`, `internal/quota/`: Usage ingestion, token accounting, versioned price book, and quota observation/warmup.
+  - `internal/usage/` (ingestion in `internal/usage/ingest/`), `internal/pricing/`, `internal/quota/`, `internal/warmup/`: Usage ingestion, token accounting, versioned price book, quota observation and warmup.
 - **JavaScript workspaces (`apps/` + `packages/`)**:
   - `apps/web/`: The React console (Vite, Vitest) whose build syncs into `internal/web/dist`.
   - `apps/site/`: The Cloudflare Workers Assets public site; its Fumadocs app lives in `apps/site/docs/`.
@@ -118,7 +118,7 @@ To keep local feedback and CI fast, follow the 3-tier testing pyramid in [Testin
 - `pnpm openapi:generate` / `pnpm check:openapi`: Regenerates `docs/openapi/swagger.json` via the pinned `swag` Go tool (`go tool swag`) or verifies it is up to date without mutating the worktree.
 - `pnpm test:frontend`: Runs all Vitest `logic` and `components` suites (`~20s`). For targeted iteration, run `pnpm exec vitest run --config apps/web/vitest.config.ts <file>`.
 - `pnpm build && pnpm verify:browser:smoke`: Compiles the Go binary around the SPA that `pnpm build` wrote to `internal/web/dist` and runs the fast end-to-end Chromium smoke check. Without a fresh build the binary serves the placeholder page.
-- `pnpm verify`: Runs `test:fast`, `test:components`, and `verify:build` (`type-check`, `build`, `check:bundle`).
+- `pnpm verify`: Runs the toolchain pin check, the full static gates (`verify:static`), `check-docs` and the worktree secret scan. It builds nothing: `pnpm verify:build` does (`type-check`, `build`, `check:bundle`), and `pnpm verify:full` runs both plus full browser acceptance.
 - Agents commit or push only when explicitly asked by the user.
 
 ## Pull request & release notes contract

@@ -274,8 +274,7 @@ page-local combinations of preferences, plugin logos and catalog guesses.
 
 [`brandMark.ts`](../../apps/web/src/shared/types/brandMark.ts) owns the shared identity and ordered artwork
 resolution; [`useProviderBranding`](../../apps/web/src/shared/hooks/useProviderBranding.ts) resolves
-collection-level sources through shared queries and revalidates the sanitized provider
-catalog on mount. The DOM renderer and request-image painter consume the same artwork
+collection-level sources through the one shared identity-directory query. The DOM renderer and request-image painter consume the same artwork
 candidates. Plugin ownership remains authoritative even when its logo is
 missing or a registry read fails. Render plugin SVGs only as isolated images, never as
 host markup. Plugin-published HTTP(S) logos load in the browser and fall back to catalog
@@ -328,7 +327,8 @@ carries the name the glyph cannot.
 Every menu in the console draws the same row (`.menu-row` in `index.css`), whether it is a
 `DropdownMenu` of commands or an `ActionMenu` that folds a toolbar's buttons away on a phone. A
 button listed in an `ActionMenu` becomes that row whatever variant it carries on the page: no fill
-and no edge at rest, the `--hover` wash under the pointer or the keyboard, a muted 16px glyph
+and no edge at rest, the `--hover` wash under the pointer (the keyboard draws it on a `DropdownMenu` row and the
+accent ring on an `ActionMenu` row), a muted 16px glyph
 before its name. A row is a target in a list rather than a part of a line, so it stands taller
 than a control - 36px, and 44px for a finger - and sits 4px inside the menu's `lg` corner with an
 `md` corner of its own. A chosen option or a pressed toggle takes the `--selected-inset` fill at
@@ -404,9 +404,9 @@ picks, and clearing the selection ends it. The checkbox column opens from no wid
 `--select-reveal` while the columns after it glide over, and its checkboxes stay mounted and grow
 in with it (`.select-reveal`), so starting or ending a choice never jumps the rows. A long, wide
 list tells its rows apart by bands on every other row, never by rules. Bands run edge to edge and
-are tone alone, with no edge or shadow. The first row is always the opposite of the column names:
-on a dark ground the bands are a breath of ink from the second row; on a light ground the rows
-alternate between a soft white and a breath of ink from the first, and neither is the page's own
+are tone alone, with no edge or shadow. A band belongs to its record, so the first row may be either tone:
+on a dark ground every other row is a breath of ink; on a light ground the rows
+alternate between a soft white and a breath of ink, and neither is the page's own
 ground, so the list reads as one material. The bands never change under the pointer: a row says
 it opens through its own way in (the chevron brightens and leans toward the drawer), and while
 choosing, through its checkbox's edge. The open record is a full-width face tinted with the
@@ -477,7 +477,7 @@ one place on every view of the record:
 
 | Kind | Answers | Form |
 | --- | --- | --- |
-| Verdict | Does it serve? | One `StatusLabel` with a few quiet words under it for why, or until when. There is exactly one, and a healthy record says so too. When something can be done about it, pressing it opens what explains it and the button that puts it right |
+| Verdict | Does it serve? | One `StatusLabel` with a few quiet words under it for why, or until when. There is exactly one, and a healthy record says so too, except in the phone list, which leaves it unsaid. When something can be done about it, pressing it opens what explains it and the button that puts it right |
 | Notice | What else needs a look? | A glyph and words. One that waits for the operator takes the warning ink and comes first; one that passes by itself (a scheduled retry, a cooldown running out) takes a clock and the quiet ink. The first speaks for the record, `+n` counts the rest, and pressing it lists them all, each with its explanation and its fix |
 | Feature | What is set up on it? | A neutral glyph mark (`GlyphBadge`, `PriorityBadge`) in a fixed order; what is off, paused or not yet set up is fainter. A mark keeps its own glyph, and never takes a tone, appears or moves because something went wrong |
 | Reading | How much is left? | The meters. Numbers that cannot be trusted right now (stale, failed, switched off) step back as a whole |
@@ -780,7 +780,7 @@ redraws the field under the hand.
 Inspect light and dark modes, a narrow viewport, keyboard flow, loading/error/empty
 states and reduced motion where affected. Use [Testing](testing.md) to choose checks.
 If a pictured user-facing page changed, [`.github/workflows/readme-screenshots.yml`](../../.github/workflows/readme-screenshots.yml)
-refreshes README screenshots on a daily schedule or manual dispatch (or you can run
-`pnpm build && pnpm readme:screenshots` locally when previewing changes before merge);
+refreshes README screenshots upstream only, and this fork takes them with each sync (run
+`pnpm build && pnpm readme:screenshots` locally to preview a change);
 screenshots are presentation assets, not a test of exact pixels. Do not duplicate this
 guide in component comments or feature documents.

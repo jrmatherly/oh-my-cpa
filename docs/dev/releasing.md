@@ -105,7 +105,7 @@ signed automatic OMC updates.
 The platform matrix and filenames are declared in
 [`native-release.mjs`](../../scripts/release/native-release.mjs). It currently covers Darwin,
 Windows, Linux and FreeBSD on amd64/arm64, with zip for Windows and tar.gz elsewhere.
-Each archive includes the executable, license, READMEs, installation/operations/SQLite
+Each archive includes the executable, license, README, installation/operations/SQLite
 guides and a native environment example. It contains no secrets or runtime data.
 
 Builds use `CGO_ENABLED=0`, modernc SQLite and embedded time-zone data. Native hosts

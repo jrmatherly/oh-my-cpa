@@ -8,7 +8,7 @@ Do not upload production data, credentials, auth files or unredacted logs.
 
 Use the toolchains pinned by [package.json](package.json), [go.mod](go.mod) and the
 repository's tool-version files rather than version numbers copied into a guide.
-Install Air if you want the Go watcher used by `pnpm dev`.
+`pnpm dev` also needs Air, the Go watcher: `go install github.com/air-verse/air@latest`.
 
 ```bash
 git clone https://github.com/<your-username>/oh-my-cpa.git
@@ -40,8 +40,8 @@ record, mirrored catalog or synchronized specification.
 ## Verify a change
 
 Start with `pnpm test:fast` (`pnpm type-check && pnpm test:logic && go test -short ./...`).
-`pnpm test:frontend` runs all frontend logic and component suites, `pnpm verify` adds the
-production build and bundle check, and `pnpm verify:browser:smoke` exercises the embedded
+`pnpm test:frontend` runs all frontend logic and component suites, `pnpm verify` runs the
+full static gates, `pnpm verify:build` the production build and bundle check, and `pnpm verify:browser:smoke` exercises the embedded
 SPA and Go binary in a browser. Additional checks depend on the risk: see [Testing](docs/dev/testing.md),
 including shipped-build and release verification. Do not substitute a dev-server
 pass for testing the embedded application.

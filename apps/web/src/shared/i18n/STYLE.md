@@ -45,7 +45,8 @@ is only about how a sentence around it is written.
   acronyms and brand names (`API`, `OAuth`, `OMC`, `CPA`, `GitHub`) keep their canonical casing.
 - **Sidebar, breadcrumb, and page heading must agree.** Never write Title Case in the sidebar and
   sentence case in the page heading (or vice versa). When a page has its own `*.title` key instead
-  of reusing `nav.*`, it must match the corresponding `nav.*` casing and wording.
+  of reusing `nav.*`, it must match the corresponding `nav.*` casing and wording. Ranking is the one exception:
+  its page heading is `Community Ranking`.
 - **Cross-references keep the page's canonical name.** Buttons, hints, and empty states that refer
   to a console page by name preserve its Title Case name inside an otherwise sentence-case phrase
   (e.g. `Open Key Management`, `Go to OAuth Management`).

@@ -13,14 +13,14 @@ locales/
 ## Changing a sentence
 
 1. Find the id. `grep -rn "the sentence" apps/web/src/shared/i18n/locales/en` names the file and the id, and
-   `grep -rn "id.you.found" apps/web/src --include=*.tsx` shows where it is rendered.
+   `grep -rn "id.you.found" apps/web/src --include='*.ts' --include='*.tsx'` shows where it is rendered.
 2. Edit the value, keeping the id.
 3. Run `pnpm check-i18n`.
 
 `pnpm check-i18n` is the gate. It checks that no id is defined twice, that braces and ICU plural
 forms are well formed, that every id is referenced by some source file, that every registered Agent
 capability has copy, that the spellings `GLOSSARY.md` has settled are the ones in use, and that no
-`.ts` or `.tsx` source file under `apps/web/src` holds a Chinese character. It cannot decide whether a sentence reads well.
+`.ts` or `.tsx` source file under `apps/web/src` outside the catalog holds a Chinese character. It cannot decide whether a sentence reads well.
 That is `STYLE.md` and a reviewer.
 
 ## Adding a sentence
@@ -28,9 +28,9 @@ That is `STYLE.md` and a reviewer.
 1. Add the id and the sentence to the area file that holds its siblings. A prefix can span files
    (`af.*` lives in `authFiles.ts`, `pg.*` in `agent.ts`), so place an id beside the ones it belongs
    with rather than guessing from its prefix.
-2. Run `pnpm check-i18n` and `pnpm type-check`.
-3. Write it where it is rendered with `t('your.id')`. The key is a `MessageKey`, so a typo does not
+2. Write it where it is rendered with `t('your.id')`. The key is a `MessageKey`, so a typo does not
    compile.
+3. Run `pnpm check-i18n`, which refuses an id nothing references, and `pnpm type-check`.
 
 ## Copy chosen at runtime
 
