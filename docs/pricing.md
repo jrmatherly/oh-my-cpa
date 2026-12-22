@@ -50,7 +50,8 @@ replaced whole on every successful download, never edited by hand, and never com
 to the repository, so nothing about a vendor's file has to be maintained here. A
 restart or an offline period still has a verified maker price to fall back on.
 
-A list price may only raise a rate, never lower one, and only for the same version —
+A list price may only raise the prompt and completion rates, never lower them (cache
+rates follow the same listing), and only for the same version —
 so a catalog entry that collapses several releases onto one newer model cannot lend its
 price. A maker that sells through separate regional platforms publishes one list per
 region (`StepFun (China)` lists 1.05043/3.00124 where `StepFun (Global)` lists 1/2.7);

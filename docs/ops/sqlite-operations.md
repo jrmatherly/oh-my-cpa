@@ -15,12 +15,13 @@ This runbook is intended for system administrators and operators running Oh My C
    - The data directory contains three tightly-coupled files: `oh-my-cpa.db` (primary database), `oh-my-cpa.db-wal` (write-ahead log), and `oh-my-cpa.db-shm` (shared-memory index);
    - Copying `oh-my-cpa.db` alone while the service is actively running can omit transactions that exist only in the `-wal` file, producing an incomplete or inconsistent snapshot.
 
-3. **Single-Connection Design**:
-   - The Go connection pool is fixed to `MaxOpenConns(1)` and `MaxIdleConns(1)`, with `busy_timeout=5000`, `page_size=16384` (for new databases), `auto_vacuum=INCREMENTAL`, `foreign_keys=1`, `journal_mode=WAL`, `synchronous=NORMAL`, `cache_size=-32768` (configurable via `OMCPA_SQLITE_CACHE_SIZE_MB`), `analysis_limit=1000`, and optional `mmap_size` (`OMCPA_SQLITE_MMAP_SIZE_MB`, default `0`);
+3. **Single-Writer Design**:
+   - The primary connection pool is fixed to `MaxOpenConns(1)` and `MaxIdleConns(1)`, with `busy_timeout=5000`, `page_size=16384` (for new databases), `auto_vacuum=INCREMENTAL`, `foreign_keys=1`, `journal_mode=WAL`, `synchronous=NORMAL`, `cache_size=-32768` (configurable via `OMCPA_SQLITE_CACHE_SIZE_MB`), `analysis_limit=1000`, and optional `mmap_size` (`OMCPA_SQLITE_MMAP_SIZE_MB`, default `0`);
+   - Dashboard reads and operator queries use separate read-only pools;
    - Concurrent writes are serialized inside the application process rather than relying on SQLite lock retries.
 
 4. **Demo mode is outside every rule above, and the runbook is not about it**:
-   - A deployment with `OMCPA_DEMO_MODE=true` uses its own file, `oh-my-cpa-demo.db`, in the same data directory, and deletes it plus its WAL siblings on every boot. Nothing in it is worth backing up, restoring or migrating, and the file has its own name so that a demo pointed at a directory holding real data cannot have that data deleted with it (`internal/demo.ResetDatabase`);
+   - A deployment with `OMCPA_DEMO_MODE=true` uses its own file, `oh-my-cpa-demo.db`, in the data directory (a temporary one when `OMCPA_DATA_DIR` is unset), and deletes it plus its WAL siblings on every boot. Nothing in it is worth backing up, restoring or migrating, and the file has its own name so that a demo pointed at a directory holding real data cannot have that data deleted with it (`internal/demo.ResetDatabase`);
    - The rest of this runbook describes the self-hosted database. Keep `docs/ops/cloudflare-demo.md` for the demo's own operations.
 
 ---
@@ -70,7 +71,7 @@ installs using `deploy/compose/compose.full.yml` default to project `compose` wi
 
 ### 2.3 Console backups and whole-database restore
 
-Open **System Information → Database → Manage backups** to create an encrypted
+Open **System Information → SQLite storage → Manage backups** to create an encrypted
 `.omcbackup` file or upload one for validation. The file contains a consistent
 snapshot of the complete OMC SQLite database, including retained usage, locked
 cost history, audit records and database-backed assets. It does not include CPA's
@@ -156,8 +157,7 @@ the encrypted backup.
 
 ### 2.4 Automatic backups and cloud recovery
 
-System → storage card → **Manage backups** opens the backup panel: a dialog for
-the daily time, passphrase and locations, then nothing else. The passphrase is set
+The same **Manage backups** panel holds the daily time, passphrase and locations. The passphrase is set
 once through a guided form and is required before scheduling or any backup can run.
 Storage locations are checkboxes - the local disk, one or more cloud accounts, or cloud
 only - and each cloud account's connection is edited in its own dialog rather than a

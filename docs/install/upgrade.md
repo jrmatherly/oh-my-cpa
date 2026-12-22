@@ -23,7 +23,7 @@ Updating Oh My CPA disconnects the console for a few seconds and the page reload
 the new version. Updating CLIProxyAPI restarts the gateway, which interrupts requests in
 flight. Each update and its outcome are written to the audit log.
 
-The action is not offered in three cases, and the page says which:
+When the action is not offered, the page says why. The usual cases:
 
 | Case | What to do |
 | --- | --- |

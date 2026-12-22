@@ -52,7 +52,7 @@ visit is not an operator asking a question. The **Check for updates** button wor
 either way. GitHub's unauthenticated budget is 60 requests per hour for the address
 making them, and the page says so when a check is refused for that reason. The checks use the
 gateway's GitHub token (`server.github-token`), managed directly in **OMC Settings → GitHub token**
-(with live quota verification) and also editable via **Configuration → Access & Auth** or `config.yaml` —
+(with live quota verification) and also editable via **Config → Access & auth** or `config.yaml` —
 so a deployment configures GitHub once and both processes benefit:
 a token raises that budget to 5,000 and exempts conditional requests from it. OMC reads it
 from the gateway's configuration, holds it in memory, and never returns it to a browser.

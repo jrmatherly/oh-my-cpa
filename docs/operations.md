@@ -37,7 +37,7 @@ must keep. Every setting is listed in [Environment variables](reference/environm
   `GET /v8/management/config.yaml?raw=true` and keeping an encrypted copy of the original
   that the configuration page offers for download (see [CPA contract](cpa-v8-compat.md)).
 - **Gateway configuration**: Omitted request retries and maximum cooldown wait
-  both mean `0`; the example's `3` and `30` apply only when explicitly configured.
+  both mean `0`; the `3` and `30` in CPA's example configuration apply only when configured.
   Header passthrough forwards filtered upstream response headers to clients.
   See the configuration editor for supported settings and [CPA integration](cpa-v8-compat.md) for write semantics.
 - **Base path**: New installations serve the console at `/`. A configured
@@ -73,7 +73,7 @@ use the visitor's browser network directly; `OMCPA_DEMO_MODE=true` disables back
 refresh loops and refuses server-initiated external calls.
 
 Operator-configured targets sit outside this built-in list: the configured CPA gateway
-(`OMCPA_CPA_BASE_URL`, `OMCPA_CPA_USAGE_ADDR`), the local updater sidecar
+(`OMCPA_CPA_BASE_URL`), the local updater sidecar
 (`OMCPA_UPDATER_URL`), operator-entered provider endpoints during manual connectivity probes
 (`30s`, `internal/api/management_provider_probe.go`, defaulting omitted base URLs for Claude,
 Gemini, and Vertex to `api.anthropic.com`, `generativelanguage.googleapis.com`, and

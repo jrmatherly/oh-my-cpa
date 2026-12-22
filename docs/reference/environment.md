@@ -3,7 +3,9 @@
 Everything is an environment variable. The binary also reads `.env` from its working
 directory (`OMCPA_ENV_FILE` names another file); real environment variables win.
 `internal/config/config.go` is authoritative, and a malformed value stops start-up with
-a message naming the variable.
+a message naming the variable. The exceptions: an unrecognised `OMCPA_ANALYTICS_CACHE`,
+`OMCPA_STATE_CONDITIONAL_REFRESH` or `TZ` falls back to the default, and
+`OMCPA_GOOGLE_FONTS_URL` is checked only when a font is installed.
 
 A container receives only the variables its Compose file names under `environment:`. Even
 current Compose files omit optional settings listed below (such as
@@ -35,6 +37,7 @@ These are read by the supplied Compose files, not by OMC itself.
 | `OMCPA_NETWORK_EXTERNAL` | `false` | Set `true` in `compose.omc.yml` to attach OMC to an existing Docker network |
 | `CPA_CONFIG_PATH`, `CPA_AUTH_PATH`, `CPA_LOG_PATH`, `CPA_PLUGIN_PATH` | `./config.yaml`, `./auths`, `./logs`, `./plugins` | Host paths for CPA's files in `compose.full.yml` |
 | `OMCPA_IMAGE` / `CPA_IMAGE` | `ghcr.io/jrmatherly/oh-my-cpa:latest` / `eceasy/cli-proxy-api:latest` | Pin a specific release tag or digest |
+| `OMCPA_CONTAINER_NAME`, `OMCPA_UPDATER_CONTAINER_NAME`, `CPA_CONTAINER_NAME` | `oh-my-cpa`, `oh-my-cpa-updater`, `cli-proxy-api` | Container names (`CPA_CONTAINER_NAME` in `compose.full.yml` only) |
 | `DOCKER_SOCKET_PATH` | `/var/run/docker.sock` | Host Docker socket mounted into `oh-my-cpa-updater` |
 
 ## Serving
@@ -45,8 +48,8 @@ These are read by the supplied Compose files, not by OMC itself.
 | `OMCPA_LISTEN_ADDR` | `:8080` | Process listen address (`deploy/native/native.env.example` sets `127.0.0.1:8080`; Docker bridge deployments change the host port with `OMCPA_BIND` instead, see [Changing the port](../operate/ports-storage.md#changing-the-port)) |
 | `OMCPA_METRICS_LISTEN_ADDR` | unset | Second listen address, as `host:port` or `:port`, that serves Prometheus metrics without sign-in. Unset, no second port opens; see [Prometheus metrics](../operations.md#prometheus-metrics) |
 | `OMCPA_BASE_PATH` | `/` | URL prefix. The default serves the console at the root; a configured sub-path is normalised without a trailing slash |
-| `OMCPA_DEFAULT_LANGUAGE` | unset | The console reads English for every visitor. `en` and `auto` are accepted and change nothing. `zh`, `zh-Hant` and `ms` are accepted from older deployments, logged as a warning and read as unset. Any other value stops start-up |
-| `OMCPA_DATA_DIR` | `/data` (image) / `./data` (binary) | Directory holding `oh-my-cpa.db`. Local disk only |
+| `OMCPA_DEFAULT_LANGUAGE` | unset | The console reads English for every visitor. `en` and `auto` are accepted and change nothing. `zh`, `zh-Hant`, `ms` and `vi` are accepted from older deployments, logged as a warning and read as unset. Any other value stops start-up |
+| `OMCPA_DATA_DIR` | `/data` (image) / `./data` (binary) | Directory holding `oh-my-cpa.db`. Local disk only. Demo mode without a value uses a temporary directory |
 | `OMCPA_SQLITE_CACHE_SIZE_MB` | `32` | Per-connection SQLite page cache ceiling in MiB (`2`–`1024`). SQLite allocates cache pages lazily up to this limit |
 | `OMCPA_SQLITE_MMAP_SIZE_MB` | `0` | Optional SQLite memory-mapped I/O ceiling in MiB (`0`–`2047`). Disabled by default so disk I/O errors return `SQLITE_IOERR` rather than `SIGBUS` |
 | `OMCPA_PUBLIC_URL` | unset | The address browsers use. An `https://` value marks the session cookie `Secure` |
@@ -75,18 +78,22 @@ To keep the old seat, restore the original address instead.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `OMCPA_CPA_USAGE_ADDR` | host and port of `OMCPA_CPA_BASE_URL` | `host:port` of CPA's usage stream |
+| `OMCPA_CPA_USAGE_ADDR` | unset | Accepted but unused: the usage stream is read from the host and port of `OMCPA_CPA_BASE_URL` |
 | `OMCPA_REQUEST_TIMEOUT` | `15s` | Timeout for ordinary CPA management calls |
 | `OMCPA_CPA_TLS_SKIP_VERIFY` | `false` | Skip certificate verification when CPA uses a private certificate |
+| `OMCPA_STATE_CONDITIONAL_REFRESH` | `true` | `false` reads CPA's whole configuration on every periodic check instead of asking whether it changed, for a proxy that rejects conditional requests |
 
 ## Usage collection
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
+| `OMCPA_USAGE_INGEST_ENABLED` | `true` | `false` turns collection off, as `OMCPA_USAGE_INGEST_MODE=off` does |
 | `OMCPA_USAGE_INGEST_MODE` | `auto` | `auto`, `subscribe`, `resp_pull`, `http_pull` or `off` |
+| `OMCPA_USAGE_COLLECT_ERRORS` | `true` | Also subscribe to CPA's errors channel |
 | `OMCPA_USAGE_IDLE_INTERVAL` | `1s` | First wait after an empty poll |
 | `OMCPA_USAGE_MAX_IDLE_INTERVAL` | `10s` | Ceiling the idle backoff grows to. Keep it well below CPA's `redis-usage-queue-retention-seconds` |
 | `OMCPA_USAGE_BATCH_SIZE` | `1000` | Records read per poll (1–10000) |
+| `OMCPA_USAGE_AGGREGATE_INTERVAL` | `15s` | How often new records are folded into the statistics |
 | `OMCPA_USAGE_RETENTION_DAYS` | `90` | Days of request records (the request list and its detail) kept, `0` to keep them all. Ninety matches the request list's longest preset. Dashboard statistics do not depend on it: they are kept permanently as usage facts. A retention saved in OMC Settings → Data retention replaces it without a restart |
 | `OMCPA_USAGE_INBOX_RETENTION_DAYS` | `7` | Days a captured payload is kept after it was decoded into a request record, `0` to keep it as long as the record. Payloads are the largest part of the database and nothing reads them once decoded except a re-decode after a decoder fix. |
 | `OMCPA_ANALYTICS_CACHE` | `true` | Server-side in-memory cache and conditional ETag (`304 Not Modified`) revalidation for dashboard, insights, and usage/telemetry trend endpoints. Set to `0` or `false` (`off`, `no`, `disabled`) in the OMC process environment (including container `environment:`) to disable caching and restore `Cache-Control: no-store` |
