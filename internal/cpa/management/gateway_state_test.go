@@ -12,6 +12,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -155,18 +156,40 @@ func TestKeyGuardDoesNotTrustAnAcceptedServerError(t *testing.T) {
 	}
 }
 
+// waitBehindALead returns what a waiting request gets once the lead ends with outcome.
+func waitBehindALead(t *testing.T, ctx context.Context, outcome func() error) (waited error) {
+	t.Helper()
+	synctest.Test(t, func(t *testing.T) {
+		guard, _ := newGuardClock()
+		report, err := guard.admit(ctx, "cpa")
+		if err != nil {
+			t.Fatal(err)
+		}
+		go func() { _, waited = guard.admit(context.Background(), "cpa") }()
+		synctest.Wait()
+		report(outcome())
+		synctest.Wait()
+	})
+	return waited
+}
+
 func TestKeyGuardWaiterDoesNotNameTheLeadsRequest(t *testing.T) {
-	guard, _ := newGuardClock()
-	report := mustAdmit(t, guard)
-	waited := make(chan error, 1)
-	go func() {
-		_, err := guard.admit(context.Background(), "cpa")
-		waited <- err
-	}()
-	time.Sleep(20 * time.Millisecond)
-	report(&url.Error{Op: "Get", URL: "http://cpa/auth-files?name=lead", Err: context.DeadlineExceeded})
-	if err := <-waited; !errors.Is(err, context.DeadlineExceeded) || strings.Contains(err.Error(), "name=lead") {
+	err := waitBehindALead(t, context.Background(), func() error {
+		return &url.Error{Op: "Get", URL: "http://cpa/auth-files?name=lead", Err: context.DeadlineExceeded}
+	})
+	if !errors.Is(err, context.DeadlineExceeded) || strings.Contains(err.Error(), "name=lead") {
 		t.Errorf("waiter got %v", err)
+	}
+}
+
+// Behind a proxy whose CPA is down, waiters that each tried in turn would add up the proxy's delay.
+func TestKeyGuardWaitersShareAProxyError(t *testing.T) {
+	err := waitBehindALead(t, context.Background(), func() error {
+		return &HTTPError{StatusCode: http.StatusGatewayTimeout, Body: "the lead's answer"}
+	})
+	var httpErr *HTTPError
+	if !errors.As(err, &httpErr) || *httpErr != (HTTPError{StatusCode: http.StatusGatewayTimeout}) {
+		t.Errorf("waiter got %v, want a bare 504", err)
 	}
 }
 
@@ -184,6 +207,12 @@ func TestKeyGuardSchedule(t *testing.T) {
 		t.Error("retried before 15 minutes")
 	}
 	*now = now.Add(time.Second)
+	mustAdmit(t, guard)(nil)
+	mustAdmit(t, guard)(errKeyRejected)
+	*now = now.Add(5 * time.Minute)
+	if !isAdmitted(guard, "cpa") {
+		t.Error("a success must start the schedule again at 5 minutes")
+	}
 	mustAdmit(t, guard)(nil)
 	first, second := mustAdmit(t, guard), mustAdmit(t, guard)
 	third := mustAdmit(t, guard)
@@ -224,26 +253,40 @@ func TestKeyGuardIgnoresALateSuccess(t *testing.T) {
 }
 
 func TestKeyGuardSurvivesACancelledLead(t *testing.T) {
-	guard, _ := newGuardClock()
 	ctx, cancel := context.WithCancel(context.Background())
-	report, err := guard.admit(ctx, "cpa")
+	err := waitBehindALead(t, ctx, func() error {
+		cancel()
+		return &url.Error{Op: "Get", URL: "http://cpa", Err: ctx.Err()}
+	})
 	if err != nil {
+		t.Errorf("a cancelled request failed the one waiting behind it: %v", err)
+	}
+}
+
+// A request that never reports would hold every later one until a restart.
+func TestKeyGuardIsReleasedWhenCPAIsUnreachable(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		_, _ = writer.Write([]byte("8"))
+	}))
+	client := guardTestClient(t, server.URL, NewGatewayState(), time.Second)
+	if err := client.requireManagementV8(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	admitted := make(chan error, 1)
-	go func() {
-		_, err := guard.admit(context.Background(), "cpa")
-		admitted <- err
-	}()
-	cancel()
-	report(ctx.Err())
-	select {
-	case err := <-admitted:
-		if err != nil {
-			t.Error(err)
+	server.Close()
+	for name, send := range map[string]func() error{
+		"usage channel": func() error { return client.ProbeUsageChannel(context.Background()) },
+		"plugin page": func() error {
+			_, err := client.sendPluginHost(context.Background(), http.MethodGet, "/v8/management/plugins/x/page", "", nil, nil, pluginHostManagementAuth)
+			return err
+		},
+	} {
+		client.keys = newKeyGuard()
+		if err := send(); err == nil {
+			t.Errorf("%s: reached a closed server", name)
 		}
-	case <-time.After(5 * time.Second):
-		t.Error("a cancelled request locked the guard")
+		if !isAdmitted(client.keys, client.cacheScope()) {
+			t.Errorf("%s: the guard was not released", name)
+		}
 	}
 }
 

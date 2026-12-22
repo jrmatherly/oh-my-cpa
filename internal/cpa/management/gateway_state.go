@@ -46,7 +46,6 @@ type keyGuard struct {
 type keyState struct {
 	isProven   bool
 	rejections int
-	refusals   int
 	retryAt    time.Time
 	lead       *keyLead
 }
@@ -79,9 +78,9 @@ func (g *keyGuard) admit(ctx context.Context, scope string) (report func(error),
 				own = &keyLead{done: make(chan struct{})}
 				st.lead = own
 			}
-			refusals := st.refusals
+			retryAt := st.retryAt
 			g.mu.Unlock()
-			return func(err error) { g.report(ctx, st, own, refusals, err) }, nil
+			return func(err error) { g.report(ctx, st, own, retryAt, err) }, nil
 		}
 		g.mu.Unlock()
 		select {
@@ -95,14 +94,15 @@ func (g *keyGuard) admit(ctx context.Context, scope string) (report func(error),
 	}
 }
 
-func (g *keyGuard) report(ctx context.Context, st *keyState, lead *keyLead, refusals int, err error) {
+func (g *keyGuard) report(ctx context.Context, st *keyState, lead *keyLead, retryAt time.Time, err error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	var unreachable *url.Error
+	var answer *HTTPError
 	switch {
 	case err == nil:
-		// A success sent before a rejection says nothing about the key now.
-		if refusals == st.refusals {
+		// A success sent before a rejection, which moves retryAt, says nothing about the key now.
+		if retryAt.Equal(st.retryAt) {
 			st.isProven, st.rejections = true, 0
 		}
 	case strings.Contains(err.Error(), "IP banned due to too many failed attempts"):
@@ -114,8 +114,11 @@ func (g *keyGuard) report(ctx context.Context, st *keyState, lead *keyLead, refu
 	case lead != nil && ctx.Err() == nil && errors.As(err, &unreachable):
 		// Without the URL, which names the lead's request and not the waiter's.
 		lead.err = fmt.Errorf("CPA request failed: %w", unreachable.Err)
+	case lead != nil && errors.As(err, &answer) && answer.StatusCode >= http.StatusBadGateway && answer.StatusCode <= http.StatusGatewayTimeout:
+		// A proxy whose CPA is down. Without the body, which answers the lead's request.
+		lead.err = &HTTPError{StatusCode: answer.StatusCode}
 	}
-	// Any other error, such as a proxy's 502, came without a judgment of the key.
+	// Any other error came without a judgment of the key, and the next waiter leads.
 	if lead != nil {
 		st.lead = nil
 		close(lead.done)
@@ -124,6 +127,5 @@ func (g *keyGuard) report(ctx context.Context, st *keyState, lead *keyLead, refu
 
 func (g *keyGuard) refuse(st *keyState, delay time.Duration) {
 	st.isProven, st.retryAt = false, g.now().Add(delay)
-	st.refusals++
 	slog.Default().Warn("CPA rejected the management key or banned this client; holding the key back", "retry_at", st.retryAt)
 }
