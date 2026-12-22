@@ -184,10 +184,9 @@ last values would keep an alert firing.
   read.
 - **A quota alert also clears when its values are missing.** If quota series vanish while
   `omcpa_cpa_up` is 1, look for `metrics scrape could not read stored login state` in the log.
-- **A rejected management key can lock the console out.** CPA blocks a client for 30 minutes after
-  five rejected keys. Scrapes pause while usage collection reports a rejection, and
-  `omcpa_cpa_up` can take five minutes to recover after you fix the key. With usage collection
-  off, every scrape tries the key, so fix it soon.
+- **`omcpa_cpa_up` can stay 0 after you fix a rejected management key.** OMC waits before it tries
+  the key again; restart it to try at once. See
+  [If CPA rejects the key](operate/keys.md#if-cpa-rejects-the-key).
 - **Cost can jump.** Pricing older unpriced requests raises the cost counter at once.
 - **A login's `auth_index` changes if its file is renamed or moved.** Signing in again to the same
   file keeps it.

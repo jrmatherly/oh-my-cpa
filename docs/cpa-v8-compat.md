@@ -30,6 +30,12 @@ network, `401` or `5xx` responses stay undecided (`unknown`) so temporary failur
 cached. Optional newer features are detected by their actual endpoint/response behavior,
 not by inventing data when a field is absent.
 
+CPA bans a client at its fifth rejected key, so the management client
+([`gateway_state.go`](../internal/cpa/management/gateway_state.go)) holds a rejected key back.
+It recognizes a rejection only by CPA's own texts, `invalid management key` and
+`IP banned due to too many failed attempts`, because a `401` from a proxy or plugin is not
+counted by CPA. Check both texts, and the ban rule, when reviewing a CPA upgrade.
+
 Plugin login discovery follows the identifiers declared in the installed-plugin list,
 bounded by the [plugin DTO projection](../internal/api/management_plugin_projection.go).
 On CPA v8.1.29 and later, registered entries in `/v8/management/plugins` also report

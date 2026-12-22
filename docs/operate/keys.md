@@ -31,11 +31,22 @@ Rotate both processes from one deployment change:
 2. Set CPA's management key and OMC's `OMCPA_CPA_MANAGEMENT_KEY` to the same new
    value. In the full-stack Compose file, set `CPA_MANAGEMENT_KEY` once: it supplies
    both CPA's `MANAGEMENT_PASSWORD` and OMC.
-3. Recreate both Compose containers so they load the updated environment:
-   `docker compose up -d --force-recreate cpa oh-my-cpa`. `docker compose restart`
+3. Stop OMC first with `docker compose stop oh-my-cpa`, so it does not send the old
+   key to the new CPA. Then recreate both Compose containers so they load the updated
+   environment: `docker compose up -d --force-recreate cpa oh-my-cpa`. `docker compose restart`
    keeps the old container environment and is not sufficient.
 4. Sign in with the new key. Sessions signed with the old key are invalid.
 
-For an existing CPA on separate hosts, update its `management.secret-key` (or
-`MANAGEMENT_PASSWORD`) and OMC's environment in the same maintenance window, then
-stop and start both processes so they load the new values.
+For an existing CPA on separate hosts, stop OMC, update CPA's
+`management.secret-key` (or `MANAGEMENT_PASSWORD`) and OMC's environment in the same
+maintenance window, restart CPA, then start OMC.
+
+### If CPA rejects the key
+
+CPA bans a client address for 30 minutes after five rejected keys, and during a ban
+it refuses the right key too. To stay under that limit, OMC holds a rejected key back
+for 5 minutes, then 15, then about 3 hours at a time. Several requests rejected
+together can start the long wait at once. The log names the time of the next attempt.
+
+After correcting the key, restart OMC to try it at once. Each restart with a wrong
+key uses one attempt, so five restarts in a row can still cause a ban.
