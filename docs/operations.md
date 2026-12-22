@@ -11,6 +11,7 @@ must keep. Every setting is listed in [Environment variables](reference/environm
 | Keep the master key safe, rotate the management key | [Keys](operate/keys.md) |
 | Choose the calendar for daily statistics | [Time zone](operate/time-zone.md) |
 | Audit outbound hosts, triggers, and offline behavior | [External requests](#external-requests) |
+| Read usage, spend, quota and login health from Prometheus | [Prometheus metrics](#prometheus-metrics) |
 
 ## Deployment constraints
 
@@ -109,3 +110,82 @@ Several external URLs appear in OMC source files because OMC manages CPA configu
 - **Provider OAuth quota and subscription endpoints**: Upstream URLs allowlisted in `internal/quota/service.go`, `internal/quota/devin.go`, and `internal/quota/google_ultra.go` (`chatgpt.com`, `api.anthropic.com`, `daily-cloudcode-pa.googleapis.com`, `daily-cloudcode-pa.sandbox.googleapis.com`, `cloudcode-pa.googleapis.com`, `generativelanguage.googleapis.com`, `api.kimi.com`, `api.kimi.ai`, `cli-chat-proxy.grok.com`, `api.x.ai`, `api.meta.ai`, `api.github.com`, `server.codeium.com`) are dispatched through CPA's `api-call` management endpoint so CPA executes them with its managed credentials.
 
 See [Updates](operate/updates.md) for outbound proxy routing across OMC, CPA, and the updater, and [Environment variables](reference/environment.md) for every environment toggle.
+
+## Prometheus metrics
+
+The console can serve what it already stores to Prometheus, on a port of its own. The port is
+off by default.
+
+> **Warning:** The metrics port has no sign-in. Anyone who can reach it can read your models,
+> spend, quota and the display names you gave your logins. Keep it off public networks, do not
+> publish it or route a proxy to it, and let only Prometheus connect.
+
+To turn it on, set `OMCPA_METRICS_LISTEN_ADDR` and restart the console:
+
+- In a container, use `:9464`. Prometheus must share a network with the container. The supplied
+  Compose files pass the setting through and publish no port for it.
+- For a native install on the Prometheus host, use `127.0.0.1:9464`.
+
+Then add a scrape job. `sample_limit` protects Prometheus by rejecting a scrape that has more
+samples than this. Each combination of model, provider and login that was ever used adds 11, so
+raise the limit if yours come near 1,800 combinations:
+
+```yaml
+scrape_configs:
+  - job_name: oh-my-cpa
+    sample_limit: 20000
+    static_configs:
+      - targets: ["oh-my-cpa:9464"]
+```
+
+`GET /metrics` returns usage, tokens and cost by model, provider and login, the state and quota of
+each login, and whether CPA and usage collection are working. Every metric describes itself in its
+`HELP` line. A scrape reads stored data and CPA's login list. It writes nothing and never asks a
+provider for quota.
+
+### Queries and alerts
+
+Spend per login over the last day:
+
+```text
+sum by (auth_index, name) (
+  increase(omcpa_usage_cost_usd_total[1d])
+  * on (job, instance, auth_index) group_left (name) omcpa_credential_info
+)
+```
+
+Average request duration by model, in seconds:
+
+```text
+sum by (model) (rate(omcpa_usage_request_duration_seconds_sum[5m]))
+/ sum by (model) (rate(omcpa_usage_request_duration_seconds_count[5m]))
+```
+
+| Alert when | Expression |
+| --- | --- |
+| The console is down, or a scrape failed | `up{job="oh-my-cpa"} == 0` |
+| The console cannot read CPA's login list | `omcpa_cpa_up == 0` |
+| Usage collection has stopped or is failing | `omcpa_usage_collector_up == 0` |
+| A login has used more than 90% of a quota window | `omcpa_credential_quota_used_ratio > 0.9 unless on (job, instance, auth_index) omcpa_credential_disabled == 1` |
+| The latest quota refresh of a login failed | `omcpa_credential_quota_refresh_success == 0 unless on (job, instance, auth_index) omcpa_credential_disabled == 1` |
+
+The quota alerts leave out disabled logins, because the console does not refresh those and their
+last values would keep an alert firing.
+
+### Reading the values
+
+- **Quota is as old as its last reading.** A scrape does not refresh it. By default the console
+  refreshes quota every six hours and after a window resets, and Codex and Claude responses can
+  update it in between. Compare
+  `omcpa_credential_quota_observed_timestamp_seconds` with the current time.
+- **Cost can jump.** Pricing older unpriced requests raises the cost counter at once.
+- **A login's `auth_index` changes if its file is renamed or moved.** Signing in again to the same
+  file keeps it.
+- **`omcpa_credential_unavailable 0` means CPA did not report the login unavailable.** An older
+  gateway may not report it at all.
+- **A removed login keeps its usage counters** but drops out of a query joined to
+  `omcpa_credential_info`.
+- **Private values are hidden.** A model, provider or login ID that holds a URL, an email or
+  a key in a recognized format appears as `redacted:` and a hash. A display name that holds one is
+  blank, and a quota window whose ID holds one is left out. Not every provider's key format is
+  recognized, so never put a key in a display name.
