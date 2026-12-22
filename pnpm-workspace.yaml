@@ -15,6 +15,9 @@ minimumReleaseAgeExclude:
 overrides:
   dompurify: ^3.5.1
   katex: 0.19.1
+  # hast-util-from-html still asks for parse5 ^7 and no patched 7.x exists; 8.1.1 is the
+  # GHSA-wp8c-jm64-5g84 fix.
+  parse5: 8.1.1
   # @babel/core resolves semver 6.3.1 and sharp resolves semver 7.8.5, both
   # below the GHSA-rfgr-cjwv-66j6 fixes (6.3.2 and 7.8.6); hold each major line
   # at or above its patched release.
