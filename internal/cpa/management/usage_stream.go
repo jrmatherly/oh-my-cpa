@@ -52,11 +52,18 @@ func (c *Client) dialRESP(ctx context.Context) (*resp.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
+	report, err := c.keys.admit(ctx, c.cacheScope())
+	if err != nil {
+		return nil, err
+	}
 	conn, err := resp.Dial(ctx, addr, c.dialTimeout())
 	if err != nil {
+		report(err)
 		return nil, fmt.Errorf("dial CPA usage channel: %w", err)
 	}
-	if err := conn.AuthContext(ctx, c.management); err != nil {
+	err = conn.AuthContext(ctx, c.management)
+	report(err)
+	if err != nil {
 		_ = conn.Close()
 		return nil, fmt.Errorf("authenticate CPA usage channel: %w", err)
 	}

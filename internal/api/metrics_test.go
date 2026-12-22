@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -334,12 +335,19 @@ func TestMetricsHideAPanic(t *testing.T) {
 }
 
 func TestMetricsDoNotResendARejectedKey(t *testing.T) {
-	h := newMetricsTestHandler(t, func(writer http.ResponseWriter, request *http.Request) {
-		t.Errorf("the scrape called %s", request.URL.Path)
-		credentialList(metricsTestLogin)(writer, request)
+	var rejected atomic.Int32
+	h := newMetricsTestHandler(t, func(writer http.ResponseWriter, _ *http.Request) {
+		rejected.Add(1)
+		http.Error(writer, `{"error":"invalid management key"}`, http.StatusUnauthorized)
 	})
-	h.SetUsagePipeline(metricsTestPipeline{status: ingest.Status{AuthRejected: true}})
-	assertScrape(t, h, "omcpa_cpa_up 0")
+	router := h.Router()
+	for range 3 {
+		assertScrape(t, h, "omcpa_cpa_up 0")
+		router.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/api/healthz", nil))
+	}
+	if got := rejected.Load(); got != 1 {
+		t.Errorf("CPA rejected the key %d times, want 1", got)
+	}
 }
 
 func TestMetricsWithoutAnInstance(t *testing.T) {

@@ -198,14 +198,6 @@ func (c metricsCollector) collectCredentials(ctx context.Context, ch chan<- prom
 }
 
 func (c metricsCollector) listCredentials(ctx context.Context) ([]management.AuthFile, error) {
-	// CPA bans a client for 30 minutes after five rejected keys, so a scrape does not send the
-	// key while the collector is backing off from a rejection. With collection off nothing
-	// tracks rejections.
-	if c.h.usage != nil {
-		if status, _ := c.h.usage.CollectorStatus(); status.AuthRejected {
-			return nil, errors.New("CPA rejected the management key")
-		}
-	}
 	ctx, cancel := context.WithTimeout(ctx, c.cpaTimeout)
 	defer cancel()
 	client, err := c.h.capabilityClient(ctx)

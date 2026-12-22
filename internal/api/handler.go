@@ -61,7 +61,8 @@ type Handler struct {
 	serviceLog *applog.Buffer
 	auth       *auth.Manager
 	// usage reports the background capture pipeline; nil when ingestion is off.
-	usage usagePipeline
+	usage   usagePipeline
+	gateway *management.GatewayState
 	// usageMaintenance folds and rolls stored usage; nil in a demonstration and in
 	// handler tests, where retention is reported from configuration alone.
 	usageMaintenance UsageMaintenance
@@ -196,6 +197,7 @@ func NewHandler(cfg config.Config, repo *repository.Repository, cipher *appcrypt
 		pluginIdentities: newPluginIdentityCache(),
 		analyticsCache:   newAnalyticsCache(),
 		readCaches:       &handlerReadCaches{},
+		gateway:          management.NewGatewayState(),
 	}
 	if handler.logger == nil {
 		// A handler built without a logger - which several tests do - must still be able
@@ -206,6 +208,9 @@ func NewHandler(cfg config.Config, repo *repository.Repository, cipher *appcrypt
 	handler.loadPendingConnectionRemapsOnStartup()
 	return handler
 }
+
+// GatewayState lets the clients built outside the handler share its key guard and cache.
+func (h *Handler) GatewayState() *management.GatewayState { return h.gateway }
 
 // SetOutboundTransport configures OMC-owned external downloads, not CPA or updater connections.
 func (h *Handler) SetOutboundTransport(transport http.RoundTripper) {
@@ -1060,7 +1065,7 @@ func (h *Handler) clientForInstance(ctx context.Context, instance domain.CPAInst
 	if err != nil {
 		return nil, err
 	}
-	return client.WithConfigBackup(h.configBackupSink()), nil
+	return client.WithConfigBackup(h.configBackupSink()).WithGatewayState(h.gateway), nil
 }
 
 type overrideRequest struct {

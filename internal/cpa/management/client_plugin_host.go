@@ -942,14 +942,27 @@ func (c *Client) sendPluginHost(ctx context.Context, method, cleanedPath, rawQue
 			request.Header["Authorization"] = append([]string(nil), values...)
 		}
 	}
+	report := func(error) {}
+	if authentication == pluginHostManagementAuth {
+		if report, err = c.keys.admit(ctx, c.cacheScope()); err != nil {
+			return PluginHostResponse{}, err
+		}
+	}
 	// The client never follows a redirect, so one a plugin issues is passed on as its
 	// answer to the browser rather than somewhere this process goes.
 	response, err := c.httpClient.Do(request)
 	if err != nil {
+		report(err)
 		return PluginHostResponse{}, fmt.Errorf("CPA request failed: %w", err)
 	}
 	defer response.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(response.Body, PLUGIN_HOST_BODY_LIMIT+1))
+	// CPA sends its server ID only after accepting the key, so a refusal that carries one is the plugin's.
+	if (response.StatusCode >= http.StatusOK && response.StatusCode < http.StatusMultipleChoices) || SafeServerIDHeader(response.Header) != "" {
+		report(nil)
+	} else {
+		report(&HTTPError{StatusCode: response.StatusCode, Body: string(data)})
+	}
 	if err != nil {
 		return PluginHostResponse{}, fmt.Errorf("read CPA response: %w", err)
 	}

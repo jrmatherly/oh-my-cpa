@@ -8,9 +8,11 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -133,6 +135,55 @@ func TestRankingServiceIsBuiltOnlyWhenEnabled(t *testing.T) {
 			t.Errorf("OMCPA_RANKING_ENABLED=%v built the ranking service: %v", enabled, built)
 		}
 		_ = application.Close()
+	}
+}
+
+// A client without the console's shared guard would spend its own attempts toward CPA's ban.
+func TestClientsOutsideTheHandlerShareItsKeyGuard(t *testing.T) {
+	var rejected atomic.Int32
+	cpa := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		rejected.Add(1)
+		http.Error(writer, `{"error":"invalid management key"}`, http.StatusUnauthorized)
+	}))
+	defer cpa.Close()
+	t.Setenv("OMCPA_MASTER_KEY", "app-test-master-key-0123456789abcdef")
+	t.Setenv("OMCPA_DATA_DIR", t.TempDir())
+	t.Setenv("OMCPA_CPA_BASE_URL", cpa.URL)
+	t.Setenv("OMCPA_CPA_MANAGEMENT_KEY", "wrong-management-key")
+	t.Setenv("OMCPA_USAGE_INGEST_MODE", "auto")
+	t.Setenv("OMCPA_UPDATE_CHECK_ENABLED", "false")
+	t.Setenv("OMCPA_RANKING_ENABLED", "true")
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	application, err := New(context.Background(), cfg, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = application.Close() })
+
+	if _, err := application.pricing.SyncOnce(t.Context()); err == nil {
+		t.Error("model discovery must fail with a rejected key")
+	}
+	if _, err := application.ranking.StartRegistration(t.Context()); err == nil {
+		t.Error("ranking registration must fail with a rejected key")
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- application.pipeline.Run(ctx) }()
+	isRejected := false
+	for deadline := time.Now().Add(10 * time.Second); !isRejected && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		status, _ := application.pipeline.CollectorStatus()
+		isRejected = status.AuthRejected
+	}
+	cancel()
+	<-done
+	if !isRejected {
+		t.Error("the collector must report the rejected key")
+	}
+	if got := rejected.Load(); got != 1 {
+		t.Errorf("CPA rejected the key %d times, want 1", got)
 	}
 }
 
