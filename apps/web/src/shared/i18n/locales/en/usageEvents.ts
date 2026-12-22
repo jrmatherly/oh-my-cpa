@@ -409,7 +409,7 @@ export default {
   'events.sync_confirmed': 'Refreshed',
   'events.sync_incomplete': 'Sync incomplete: {msg}',
   'events.sync_failed': 'Sync failed: {msg}',
-  'events.sync_auth_rejected': 'CPA rejected the management key; collection is paused to avoid an IP ban. Fix the management key first',
+  'events.sync_auth_rejected': 'CPA rejected the management key; collection is paused to avoid an IP ban. Fix the management key, then restart OMC',
   'events.sync_unknown_reason': 'no reason reported',
   'events.sync_disabled': 'This deployment does not capture usage, so request records cannot be pulled from CPA',
   'events.sync_still_running': 'Still pulling from CPA and storing; this can take a moment…',

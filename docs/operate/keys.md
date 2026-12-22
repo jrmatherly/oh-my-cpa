@@ -47,6 +47,8 @@ CPA bans a client address for 30 minutes after five rejected keys, and during a 
 it refuses the right key too. To stay under that limit, OMC holds a rejected key back
 for 5 minutes, then 15, then about 3 hours at a time. Several requests rejected
 together can start the long wait at once. The log names the time of the next attempt.
+During a ban OMC tries every 5 minutes, so with the right key it reconnects within 5
+minutes of the ban ending. Restarting does not shorten a ban.
 
 After correcting the key, restart OMC to try it at once. Each restart with a wrong
 key uses one attempt, so five restarts in a row can still cause a ban.

@@ -68,7 +68,7 @@ func (g *keyGuard) admit(ctx context.Context, scope string) (report func(error),
 			g.states[scope] = st
 		}
 		if g.now().Before(st.retryAt) {
-			err := &HTTPError{StatusCode: http.StatusUnauthorized, Body: fmt.Sprintf("CPA rejected the management key; it is not sent again before %s, because CPA bans a client after five rejected keys", st.retryAt.Format(time.TimeOnly))}
+			err := &HTTPError{StatusCode: http.StatusUnauthorized, Body: fmt.Sprintf("CPA rejected the management key or banned this client; the key is not sent again before %s, because CPA bans a client after five rejected keys", st.retryAt.Format("15:04:05 MST"))}
 			g.mu.Unlock()
 			return nil, err
 		}
@@ -112,7 +112,8 @@ func (g *keyGuard) report(ctx context.Context, st *keyState, lead *keyLead, refu
 		st.rejections = min(st.rejections+1, len(keyRetryDelays))
 		g.refuse(st, keyRetryDelays[st.rejections-1])
 	case lead != nil && ctx.Err() == nil && errors.As(err, &unreachable):
-		lead.err = err
+		// Without the URL, which names the lead's request and not the waiter's.
+		lead.err = fmt.Errorf("CPA request failed: %w", unreachable.Err)
 	}
 	// Any other error, such as a proxy's 502, came without a judgment of the key.
 	if lead != nil {
@@ -124,5 +125,5 @@ func (g *keyGuard) report(ctx context.Context, st *keyState, lead *keyLead, refu
 func (g *keyGuard) refuse(st *keyState, delay time.Duration) {
 	st.isProven, st.retryAt = false, g.now().Add(delay)
 	st.refusals++
-	slog.Default().Warn("CPA rejected the management key; pausing requests to avoid an IP ban", "retry_at", st.retryAt)
+	slog.Default().Warn("CPA rejected the management key or banned this client; holding the key back", "retry_at", st.retryAt)
 }

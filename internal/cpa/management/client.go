@@ -227,7 +227,12 @@ func (c *Client) sendAccepting(request *http.Request, acceptedStatus int) (*http
 	}
 	meta := ResponseMeta{StatusCode: response.StatusCode, Header: response.Header.Clone()}
 	if (response.StatusCode >= http.StatusOK && response.StatusCode < http.StatusMultipleChoices) || response.StatusCode == acceptedStatus {
-		report(nil)
+		if response.StatusCode >= http.StatusInternalServerError {
+			// A proxy's 502 looks the same, so an accepted server error does not prove the key.
+			report(&HTTPError{StatusCode: response.StatusCode})
+		} else {
+			report(nil)
+		}
 		return response, meta, nil
 	}
 	defer response.Body.Close()

@@ -7,6 +7,8 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -137,6 +139,37 @@ func TestKeyGuardSendsAWrongKeyOnce(t *testing.T) {
 	}
 }
 
+// A catalog refresh accepts CPA's 502 as an answer, but a proxy sends the same status.
+func TestKeyGuardDoesNotTrustAnAcceptedServerError(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		writer.WriteHeader(http.StatusBadGateway)
+	}))
+	defer server.Close()
+	client := guardTestClient(t, server.URL, NewGatewayState(), time.Second)
+	_, _, _ = client.RefreshModelCatalogs(context.Background())
+	if _, err := client.keys.admit(context.Background(), client.cacheScope()); err != nil {
+		t.Fatal(err)
+	}
+	if isAdmitted(client.keys, client.cacheScope()) {
+		t.Error("a 502 proved the key")
+	}
+}
+
+func TestKeyGuardWaiterDoesNotNameTheLeadsRequest(t *testing.T) {
+	guard, _ := newGuardClock()
+	report := mustAdmit(t, guard)
+	waited := make(chan error, 1)
+	go func() {
+		_, err := guard.admit(context.Background(), "cpa")
+		waited <- err
+	}()
+	time.Sleep(20 * time.Millisecond)
+	report(&url.Error{Op: "Get", URL: "http://cpa/auth-files?name=lead", Err: context.DeadlineExceeded})
+	if err := <-waited; !errors.Is(err, context.DeadlineExceeded) || strings.Contains(err.Error(), "name=lead") {
+		t.Errorf("waiter got %v", err)
+	}
+}
+
 func TestKeyGuardSchedule(t *testing.T) {
 	guard, now := newGuardClock()
 	mustAdmit(t, guard)(errKeyRejected)
@@ -145,15 +178,25 @@ func TestKeyGuardSchedule(t *testing.T) {
 		t.Error("retried before 5 minutes")
 	}
 	*now = now.Add(time.Second)
+	mustAdmit(t, guard)(errKeyRejected)
+	*now = now.Add(15*time.Minute - time.Second)
+	if isAdmitted(guard, "cpa") {
+		t.Error("retried before 15 minutes")
+	}
+	*now = now.Add(time.Second)
 	mustAdmit(t, guard)(nil)
 	first, second := mustAdmit(t, guard), mustAdmit(t, guard)
 	third := mustAdmit(t, guard)
 	for _, report := range []func(error){first, second, third} {
 		report(errKeyRejected)
 	}
-	*now = now.Add(189 * time.Minute)
+	*now = now.Add(190*time.Minute - time.Second)
 	if isAdmitted(guard, "cpa") {
 		t.Error("three rejections together must wait 190 minutes")
+	}
+	*now = now.Add(time.Second)
+	if !isAdmitted(guard, "cpa") {
+		t.Error("not retried after 190 minutes")
 	}
 }
 
