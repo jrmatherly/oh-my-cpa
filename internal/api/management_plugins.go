@@ -405,6 +405,7 @@ func (h *Handler) setPluginConfig(writer http.ResponseWriter, request *http.Requ
 	}
 
 	_ = h.recordAudit(request, "plugin.config", "plugin", target, "success", nil)
+	h.invalidateReadCachesForScopes("management-plugins")
 
 	writeJSON(writer, http.StatusOK, SetPluginConfigResponseDTO{
 		Status: "ok",

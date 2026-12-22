@@ -256,7 +256,7 @@ func (h *Handler) operationsService() *operations.Service {
 		if err != nil {
 			return operations.Quota{}, err
 		}
-		files, err := client.AuthFiles(ctx)
+		files, err := client.AuthFiles(management.WithFreshAuthFiles(ctx))
 		if err != nil {
 			return operations.Quota{}, err
 		}

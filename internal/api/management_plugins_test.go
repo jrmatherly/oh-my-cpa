@@ -1275,66 +1275,74 @@ func TestListPluginsProjectsBoundedV8RuntimeIdentity(t *testing.T) {
 	}
 }
 
-// The plugin list is cached for a moment, so a delete or an update has to drop it.
+// The plugin list and the login list are cached for a moment, so every plugin write has to drop
+// what it can change.
 func TestPluginChangesAreListedAtOnce(t *testing.T) {
-	var version atomic.Int32
-	var handler *Handler
-	version.Store(1)
-	client, baseURL, _ := startDashboardTestServer(t, func(writer http.ResponseWriter, request *http.Request) {
-		writer.Header().Set("Content-Type", "application/json")
-		switch {
-		case request.URL.Path == "/v8/management/plugins/logger" && request.Method == http.MethodDelete:
-			version.Store(0)
-			_, _ = writer.Write([]byte(`{"status":"ok","id":"logger","file_deleted":true}`))
-		case strings.HasPrefix(request.URL.Path, "/v8/management/plugin") && request.Method == http.MethodPost:
-			_, _ = fmt.Fprintf(writer, `{"status":"ok","id":"logger","version":"%d.0.0"}`, version.Add(1))
-		case request.URL.Path == "/v8/management/plugins" && version.Load() == 0:
-			_, _ = writer.Write([]byte(`{"plugins":[]}`))
-		case request.URL.Path == "/v8/management/plugins":
-			_, _ = fmt.Fprintf(writer, `{"plugins":[{"id":"logger","enabled":true,"metadata":{"version":"%d.0.0"}}]}`, version.Load())
-		case request.URL.Path == "/v8/management/config":
-			_, _ = writer.Write([]byte(`{"config-version":8}`))
-		case request.URL.Path == "/v8/management/config.yaml":
-			// The console's own source is already registered: adding it is a configuration
-			// write, which clears every cache and would hide a missing clear.
-			const yaml = "config-version: 8\nplugins:\n  store-sources:\n    - " + pluginregistry.OMCSourceURL + "\n"
-			writer.Header().Set("ETag", rawConfigYAMLTag(yaml))
-			_, _ = writer.Write([]byte(yaml))
-		case request.URL.Path == "/v8/management/credentials":
-			_, _ = writer.Write([]byte(`{"files":[]}`))
-		default:
-			writer.WriteHeader(http.StatusNotFound)
-			_, _ = writer.Write([]byte(`{"error":"not_found"}`))
-		}
-	}, func(h *Handler) {
-		handler = h
-		if err := h.EnableStateCoordinator(context.Background(), StateCoordinatorOptions{DebounceWindow: time.Hour, MaxBatchWait: time.Hour}); err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { h.CloseStateCoordinator(context.Background()) })
-	})
-	plugins := baseURL + "/omc/api/v1/management/plugins"
-	list := func() string {
-		_, body := doJSON(t, client, http.MethodGet, plugins, "")
-		return string(body)
-	}
-	// The coordinator's first load clears the caches too, which would hide a missing clear.
-	if err := handler.stateCoord.Bootstrap(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if body := list(); !strings.Contains(body, "1.0.0") {
-		t.Fatalf("installed plugin is not listed: %s", body)
-	}
-	if response, body := doJSON(t, client, http.MethodPost, baseURL+"/omc/api/v1/management/plugin-store/logger/install", `{}`); response.StatusCode != http.StatusOK {
-		t.Fatalf("update = %d %s", response.StatusCode, body)
-	}
-	if body := list(); !strings.Contains(body, "2.0.0") {
-		t.Errorf("the list still shows the old version after an update: %s", body)
-	}
-	if response, body := doJSON(t, client, http.MethodDelete, plugins+"/logger", ""); response.StatusCode != http.StatusOK {
-		t.Fatalf("delete = %d %s", response.StatusCode, body)
-	}
-	if body := list(); strings.Contains(body, "logger") {
-		t.Errorf("a deleted plugin is still listed: %s", body)
+	const pluginList, loginList = "/management/plugins", "/management/auth-files"
+	for _, tc := range []struct {
+		name, method, path, body string
+		reads                    []string
+	}{
+		{"enable or disable", http.MethodPatch, "/management/plugins/logger/enabled", `{"enabled":false}`, []string{pluginList, loginList}},
+		{"settings", http.MethodPut, "/management/plugins/logger/config", `{"config":{"enabled":false}}`, []string{pluginList, loginList}},
+		{"delete", http.MethodDelete, "/management/plugins/logger", "", []string{pluginList, loginList}},
+		{"install", http.MethodPost, "/management/plugin-store/logger/install", `{}`, []string{pluginList, loginList}},
+		{"plugin page", http.MethodPost, "/plugin-host/v0/management/logger/credentials", `{}`, []string{loginList}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var isChanged atomic.Bool
+			var handler *Handler
+			client, baseURL, _ := startDashboardTestServer(t, func(writer http.ResponseWriter, request *http.Request) {
+				writer.Header().Set("Content-Type", "application/json")
+				state := "before"
+				if isChanged.Load() {
+					state = "after"
+				}
+				switch {
+				case request.Method != http.MethodGet:
+					isChanged.Store(true)
+					_, _ = writer.Write([]byte(`{"status":"ok","id":"logger"}`))
+				case request.URL.Path == "/v8/management/plugins":
+					_, _ = fmt.Fprintf(writer, `{"plugins":[{"id":"logger","enabled":true,"metadata":{"version":"%s"}}]}`, state)
+				case request.URL.Path == "/v8/management/credentials":
+					_, _ = fmt.Fprintf(writer, `{"files":[{"name":"%s.json","auth_index":"a","provider":"codex"}]}`, state)
+				case request.URL.Path == "/v8/management/config":
+					_, _ = writer.Write([]byte(`{"config-version":8,"plugins":{"configs":{"logger":{"enabled":true}}}}`))
+				case request.URL.Path == "/v8/management/config.yaml":
+					// The console's own source is already registered: adding it is a configuration
+					// write, which clears every cache and would hide a missing clear.
+					const yaml = "config-version: 8\nplugins:\n  store-sources:\n    - " + pluginregistry.OMCSourceURL + "\n"
+					writer.Header().Set("ETag", rawConfigYAMLTag(yaml))
+					_, _ = writer.Write([]byte(yaml))
+				default:
+					writer.WriteHeader(http.StatusNotFound)
+					_, _ = writer.Write([]byte(`{"error":"not_found"}`))
+				}
+			}, func(h *Handler) {
+				handler = h
+				if err := h.EnableStateCoordinator(context.Background(), StateCoordinatorOptions{DebounceWindow: time.Hour, MaxBatchWait: time.Hour}); err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { h.CloseStateCoordinator(context.Background()) })
+			})
+			// The coordinator's first load clears the caches too, which would hide a missing clear.
+			if err := handler.stateCoord.Bootstrap(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			api := baseURL + "/omc/api/v1"
+			for _, read := range tc.reads {
+				if _, body := doJSON(t, client, http.MethodGet, api+read, ""); !strings.Contains(string(body), "before") {
+					t.Fatalf("%s does not show the first state: %s", read, body)
+				}
+			}
+			if response, body := doJSON(t, client, tc.method, api+tc.path, tc.body); response.StatusCode != http.StatusOK || !isChanged.Load() {
+				t.Fatalf("write = %d %s", response.StatusCode, body)
+			}
+			for _, read := range tc.reads {
+				if _, body := doJSON(t, client, http.MethodGet, api+read, ""); !strings.Contains(string(body), "after") {
+					t.Errorf("%s still shows the old state: %s", read, body)
+				}
+			}
+		})
 	}
 }
