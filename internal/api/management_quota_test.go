@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -26,9 +27,17 @@ import (
 func TestQuotaCapabilityRequiresCredentialAuditBeforeDownload(t *testing.T) {
 	t.Parallel()
 	var handler *Handler
-	_, _, repo := startDashboardTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+	var reads atomic.Int32
+	entered, release := make(chan struct{}), make(chan struct{})
+	client, baseURL, repo := startDashboardTestServer(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/v8/management/credentials":
+			if reads.Add(1) == 1 {
+				close(entered)
+				<-release
+				io.WriteString(w, `{"files":[]}`)
+				return
+			}
 			io.WriteString(w, `{"files":[{"name":"copilot.json","auth_index":"copilot-fixture","type":"copilot"}]}`)
 		case "/v8/management/credentials/download":
 			t.Error("downloaded a credential without an audit attempt")
@@ -42,7 +51,23 @@ func TestQuotaCapabilityRequiresCredentialAuditBeforeDownload(t *testing.T) {
 		BEGIN SELECT RAISE(ABORT, 'audit unavailable'); END`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := handler.operationsService().RefreshQuota(t.Context(), "copilot-fixture"); err == nil || err.Error() != auditWriteFailedCode {
+	// A console read already under way predates the credential, so the refresh must not join it.
+	consoleRead := make(chan struct{})
+	go func() {
+		defer close(consoleRead)
+		if response, err := client.Get(baseURL + "/omc/api/v1/management/auth-files"); err == nil {
+			response.Body.Close()
+		}
+	}()
+	defer func() { close(release); <-consoleRead }()
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the console read never reached CPA")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	if _, err := handler.operationsService().RefreshQuota(ctx, "copilot-fixture"); err == nil || err.Error() != auditWriteFailedCode {
 		t.Fatalf("expected credential audit refusal, got %v", err)
 	}
 }
