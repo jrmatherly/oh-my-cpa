@@ -19,12 +19,12 @@ Every script under `scripts/` lives in a purpose-scoped subdirectory. No loose s
 | Fast local check | `pnpm test:fast` (`scripts/verify/run-gates.mjs fast`) | Concurrent `gofmt`, `web` + tooling TypeScript type-check, Vitest `logic` suite and `go test -short ./...` | Local routine development |
 | Workflow lint | `pnpm verify:workflow:lint` (`scripts/verify/lint-workflows.mjs`) | Runs `actionlint` plus SHA-pin and `persist-credentials: false` checks on `.github/workflows/` and `.github/actions/` | CI `static-repo`, Release `static-frontend`, local `pnpm verify:workflow:lint` |
 | Toolchain pin | `pnpm verify:toolchain[:strict]` (`scripts/verify/verify-toolchain.mjs`) | Verifies Node.js, Go, pnpm and Playwright Chromium versions against `scripts/verify/tools-versions.json`, and fails when any other file pins a different Node, Go or pnpm version | CI `static-repo`, Release `static-frontend` & `browser`, local `pnpm verify` |
-| Documentation links | `pnpm check-docs` (`scripts/verify/check-docs.mjs`) | Offline `lychee` link and anchor check across `*.md`, `docs/**/*.md`, `scripts/README.md` and `apps/web/src/shared/i18n/*.md` | CI `static-repo`, Maintenance `native-runtime`, Release `static-frontend`, local `pnpm verify` & `pnpm verify:docs` |
+| Documentation links | `pnpm check-docs` (`scripts/verify/check-docs.mjs`) | Offline `lychee` link and anchor check across `*.md`, `docs/**/*.md`, `scripts/README.md` and `apps/web/src/shared/i18n/*.md` | CI `static-repo`, Release `static-frontend`, local `pnpm verify` & `pnpm verify:docs` |
 | Secret scan | `pnpm verify:secrets[:worktree\|staged\|history]` (`scripts/verify/secret-scan.mjs`) | Runs pinned `gitleaks` against the worktree, staged diff or git history | CI `static-repo`, Release `static-frontend`, local `pnpm verify` |
 | Go formatting | `pnpm check:gofmt` (`scripts/verify/run-gates.mjs gofmt`) | Ensures every tracked or untracked Go file matches `gofmt` | Local `pnpm test:fast` & `pnpm verify:static:go` |
-| Go static suite | `pnpm verify:static:go` (`scripts/verify/run-gates.mjs static-go`) | Runs `gofmt`, `go test ./...` and `go vet ./...` (`ci.yml` also runs `golangci-lint`) | CI `static-go` (when `go=true`), Release `static-go`, local `pnpm verify` |
+| Go static suite | `pnpm verify:static:go` (`scripts/verify/run-gates.mjs static-go`) | Runs `gofmt`, `go test ./...` and `go vet ./...` | Local `pnpm verify`; the CI and Release `static-go` jobs run `go test` and `golangci-lint` directly |
 | Frontend static suite | `pnpm verify:static:frontend` | Runs `pnpm type-check` (`apps/web` + `packages/config/tsconfig.tooling.json`) and Vitest `logic` + `components` suites | CI `static-frontend` (when `frontend=true`), Release `static-frontend`, local `pnpm verify` |
-| Repository contracts | `pnpm verify:static:repository` (`scripts/verify/run-gates.mjs static-repository`) | Runs `check:openui-prompt`, `check-i18n`, `check-brand`, `check-css-modules`, `check:feedback`, `check:openapi`, demo dataset generation, `test:self` and `check:demo` | CI `static-frontend` (when `frontend=true`), Release `static-frontend`, local `pnpm verify` |
+| Repository contracts | `pnpm verify:static:repository` (`scripts/verify/run-gates.mjs static-repository`) | Runs `check:english`, `check:openui-prompt`, `check-i18n`, `check-brand`, `check-css-modules`, `check:feedback`, `check:openapi`, demo dataset generation, `test:self` and `check:demo` | CI `static-frontend` (when `frontend=true`), Release `static-frontend`, local `pnpm verify` |
 | OpenUI prompt check | `pnpm check:openui-prompt` (`scripts/build/generate-openui-prompt.ts --check`) | Verifies `internal/agent/openui/openui.json` matches the OpenUI prompt generator | Part of `verify:static:repository` |
 | i18n catalog gate | `pnpm check-i18n` (`scripts/verify/check-i18n.ts`) | Verifies locale registry parity, duplicate keys, ICU plurals, placeholders, unused keys and capability copy | Part of `verify:static:repository` |
 | Brand artwork check | `pnpm check-brand` (`scripts/build/sync-brand.mjs --check`) | Verifies README SVGs and favicon match canonical console brand markup and palette tokens | Part of `verify:static:repository` |
@@ -69,16 +69,18 @@ Every script under `scripts/` lives in a purpose-scoped subdirectory. No loose s
 - `native-runtime-smoke.mjs`: Runs host-native binary startup and health smoke checks on macOS/Windows CI.
 - `pinned-tools.mjs`: Downloads, SHA-256 verifies and caches pinned helper tools (`lychee`, `gitleaks`).
 - `plugin-host.test.mjs`: Unit tests for native plugin-host response audit exceptions and `internal/api/management_plugin_host_shim.js` path rewriting.
-- `run-gates.mjs`: Unified parallel gate runner (`gofmt`, `self-tests`, `fast`, `static-go`, `static-repository`).
+- `run-gates.mjs`: Unified parallel gate runner (`gofmt`, `type-check`, `self-tests`, `fast`, `static-go`, `static-repository`).
 - `secret-scan.mjs`: Runs pinned `gitleaks` against `--worktree`, `--staged` or `--history`.
 - `tools-versions.json`: Single version and SHA-256 manifest for Go, Node.js, pnpm, Playwright Chromium, `gitleaks` and `lychee`.
 - `verify-toolchain.mjs`: Checks local/CI runtime and Playwright versions against `tools-versions.json`.
 - `toolchain-pins.mjs`: Lists the Node, Go and pnpm pins in `.node-version`, `package.json`, the `Dockerfile` and `release.yml` that disagree with `tools-versions.json`.
+- `toolchain-pins.test.mjs`: Unit tests for `toolchain-pins.mjs`.
 
 ### `scripts/build/`
 
+- `boot-manifest.mjs`: Vite build plugin writing the route preload manifest the Go SPA handler reads.
 - `build-demo.mjs`: Stages the built console SPA with demo runtime config for the Cloudflare demo Worker.
-- `build-site.mjs`: Stages `omc.junze.dev` static site (`/`, `/zh/`, `/docs/`, `/api-reference/`, `/demo/`, `/og/`, `sitemap.xml`, `robots.txt`).
+- `build-site.mjs`: Stages `omc.junze.dev` static site (`/`, `/docs/`, `/api-reference/`, `/demo/`, `/og/`, `sitemap.xml`, `robots.txt`).
 - `build-site.test.mjs`: Tests landing font parity, docs sync, API reference staging, path ownership and release version resolution.
 - `bundle-graph.mjs`: Vite build plugin emitting `tmp/bundle/graph.json` for `check-bundle-budget.mjs`.
 - `generate-demo-data.mjs`: Exports synthetic demo dataset from Go `TestExportDemoDataset` into `deploy/cloudflare/data/responses.json`.
@@ -87,7 +89,7 @@ Every script under `scripts/` lives in a purpose-scoped subdirectory. No loose s
 - `generate-openui-prompt.ts`: Generates or `--check`s `internal/agent/openui/openui.json` from OpenUI prompt definitions and capability catalogue.
 - `render-social-cards.mjs`: Renders Open Graph cards (`apps/site/og/`) and GitHub social preview (`docs/images/social-preview.png`).
 - `sync-brand.mjs`: Generates or `--check`s README brand SVGs and `apps/web/public/favicon.svg` from `apps/web/src/shared/assets/brand/markup.ts`.
-- `sync-docs-site.mjs`: Projects canonical EN/ZH Markdown guides into Fumadocs MDX, agent Markdown copies and `llms.txt`.
+- `sync-docs-site.mjs`: Projects canonical Markdown guides into Fumadocs MDX, agent Markdown copies and `llms.txt`.
 - `sync-lobe-icon-catalog.mjs`: Refreshes `apps/web/src/generated/lobeIconCatalog.json` from upstream `@lobehub/icons`.
 - `sync-lobe-icons.mjs`: Copies active Lobe provider SVGs into `apps/web/public/lobe-icons/` without churning unchanged files.
 - `sync-web-dist.mjs`: Atomically copies `apps/web/dist/` into `internal/web/dist/` for Go `embed`, preserving `.gitkeep`.
@@ -98,8 +100,8 @@ Every script under `scripts/` lives in a purpose-scoped subdirectory. No loose s
 - `native-release-smoke.mjs`: Extracts and smoke-tests the packaged Linux native archive built during release.
 - `native-release.mjs`: Cross-compiles and packages all 8 native release targets (`--web-only`, `--target`, `--finalize`, `--verify`).
 - `native-release.test.mjs`: Unit tests for native release planning, archive staging, embedded console checks and checksum verification.
-- `readme-screenshot-readiness.mjs`: Browser helper verifying Han glyph font coverage before capturing Chinese README screenshots.
-- `readme-screenshots.mjs`: Captures bilingual README screenshots (`docs/images/readme/*.webp`) from a demo-mode OMC binary.
+- `readme-screenshot-readiness.mjs`: Browser helpers that check font coverage and wait for settled content before a README capture.
+- `readme-screenshots.mjs`: Captures README screenshots (`docs/images/readme/*.webp`) from a demo-mode OMC binary.
 - `release-identity.mjs`: Verifies release tag-to-commit immutability against GitHub refs at each publication step.
 - `release-plan.mjs`: Validates semver release tags, package manifest versions and Docker/GitHub `latest` promotion eligibility.
 - `sign-release-manifest.mjs`: Generates Ed25519 signing keys and signs `release-manifest.json` for console auto-updates.
@@ -122,6 +124,7 @@ Every script under `scripts/` lives in a purpose-scoped subdirectory. No loose s
 - `contracts/system-updater.json`: Shared system-updater wire contract read by Go and frontend tests.
 - `contracts/warmup.json`: Shared warmup wire contract read by Go and frontend tests.
 - `environment.mjs`: Isolated temp directory, dotenv and port allocation helpers for acceptance binaries.
+- `glyph-alignment.mjs`: Checks glyph and text vertical alignment on every settled route.
 - `harness.mjs`: Assertion checker, polling (`until`) and layout-stability helpers.
 - `lifecycle.mjs`: Playwright browser launch/teardown, subprocess stop and budget timeout helpers.
 - `mcp.mjs`: Acceptance checks for MCP bridge capability execution.

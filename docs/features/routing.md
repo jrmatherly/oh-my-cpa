@@ -2,7 +2,7 @@
 
 ## Model rules
 
-In OAuth management, edit provider-wide model aliases or
+In OAuth Management, edit provider-wide model aliases or
 `oauth.excluded-models`. A non-empty per-credential `excluded_models` list replaces
 the provider default (requires CPA v8.0.33+); clearing the credential override restores
 inheritance. Exclusions apply before alias mapping.

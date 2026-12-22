@@ -24,6 +24,6 @@ that it fails without the fix. Explain any test claim removed or moved. -->
 
 - [ ] PR title follows Conventional Commits (<= 72 chars, end-user readable) and carries the matching type label (plus `ignore-for-release` if not user-facing).
 - [ ] No keys, tokens, auth files or production data in the diff, description or screenshots.
-- [ ] User-facing copy is translated in every supported locale.
+- [ ] User-facing copy is in the English catalog, not hardcoded.
 - [ ] Persistence changes preserve forward migrations and immutable history.
 - [ ] Response changes preserve the documented DTO and credential boundaries.

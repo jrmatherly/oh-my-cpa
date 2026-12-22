@@ -4,7 +4,7 @@
 
 Quota observations are initiated server-side against fixed provider
 endpoints (`internal/quota/service.go`) or CPA's plugin quota endpoint. **OMC Settings →
-Quota** (`omc_quota_auto_refresh`) controls automatic post-reset reads and scheduled
+Updates & auto-refresh** (`omc_quota_auto_refresh`) controls automatic post-reset reads and scheduled
 sweeps, and automatically clears CPA cooldowns when recovery times have passed or a
 fresh reading confirms restored capacity: all-required providers require room across
 every window, while independent-pool providers such as Antigravity require at least one
@@ -57,9 +57,8 @@ is retried on the next refresh permitted by backoff.
 
 ## Cooldown scope
 
-CPA cools a credential or one of its models. The Quota page lists a
-model-scoped cooldown with its own recovery and retry instant and the gateway's backoff
-level, and reports it as partial: the credential keeps serving its other models. Spellings
+CPA cools a credential or one of its models. OAuth Management lists a
+model-scoped cooldown with its own recovery time, and reports it as partial: the credential keeps serving its other models. Spellings
 that resolve to one upstream model - a mixed-case id, or an OAuth alias recorded before CPA
 resolved it - are listed once, keeping the later recovery time. When CPA's live credential
 projection affirmatively reports a credential available, quota reads reconcile stale local
@@ -68,7 +67,7 @@ credential-wide CPA reset, leaving independent model cooldowns intact.
 
 ## Window warmup
 
-OAuth management's **Warmup settings** drawer holds warmup
+OAuth Management's **Warmup settings** drawer holds warmup
 tasks. A task names one credential and one trigger: after a quota window resets, daily at
 a chosen time and zone, or every N hours from an anchor. Its model stays empty by default:
 the run then uses the credential's cheapest model priced above zero, so the request neither
@@ -96,7 +95,7 @@ automatically. Each task keeps its newest 50 run records.
 
 ## Auto-pause
 
-OAuth management's **Auto-pause** drawer (`omc_quota_auto_pause`) configures global 5-hour,
+OAuth Management's **Auto-pause** drawer (`omc_quota_auto_pause`) configures global 5-hour,
 weekly, and monthly used-percentage thresholds (`1–99%` active; `100%` or unset disables
 pausing), with optional per-credential overrides (`inherit`, `custom`, or `off`) in the
 credential details drawer. The console states each rule as remaining quota with a per-window

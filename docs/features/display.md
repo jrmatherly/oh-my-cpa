@@ -9,7 +9,7 @@ exchange rates (`api.frankfurter.dev`, refreshed daily or on demand and persiste
 
 ## TPS calculation
 
-**OMC Settings → Display** selects whether request-record and
+**OMC Settings → Data display** selects whether request-record and
 Playground TPS includes first-token latency (default) or excludes TTFT when a non-reasoning
 first-token boundary is known. Stored usage and timing are never rewritten.
 

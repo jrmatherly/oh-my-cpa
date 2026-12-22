@@ -37,7 +37,8 @@
             "type": "command",
             "command": "${CLAUDE_PROJECT_DIR}/.claude/hooks/protect-paths.sh",
             "args": [],
-            "timeout": 10
+            "timeout": 10,
+            "onFailure": "block"
           }
         ]
       }

@@ -231,8 +231,8 @@ redaction after a query is not a substitute for denying sensitive columns.
 ### Container updates
 
 The console is socket-free, read-only and unprivileged. Only the updater sidecar has
-Docker authority. Its authenticated API accepts a product name and the selected outbound
-route; the updater chooses the image and container.
+Docker authority. Its authenticated API accepts a product name, the signed manifest and the selected
+outbound route; the updater chooses the image and container.
 OMC replacements verify the signed manifest using the
 compiled-in public key and pull its digest; a missing/invalid key never falls back
 to trust. CPA replacements pull the running container's configured tag because OMC

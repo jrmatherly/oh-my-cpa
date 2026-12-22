@@ -52,7 +52,7 @@ visit is not an operator asking a question. The **Check for updates** button wor
 either way. GitHub's unauthenticated budget is 60 requests per hour for the address
 making them, and the page says so when a check is refused for that reason. The checks use the
 gateway's GitHub token (`server.github-token`), managed directly in **OMC Settings → GitHub token**
-(with live quota verification) and also editable via **Configuration → Access & Auth** or `config.yaml` —
+(with live quota verification) and also editable via **Config → Access & auth** or `config.yaml` —
 so a deployment configures GitHub once and both processes benefit:
 a token raises that budget to 5,000 and exempts conditional requests from it. OMC reads it
 from the gateway's configuration, holds it in memory, and never returns it to a browser.
@@ -81,7 +81,7 @@ Security boundary:
 - The token is an HMAC of `OMCPA_MASTER_KEY`. Neither container stores it, and it is
   not logged. Changing the master key needs no step here: the updater reads the
   console's current value from Docker.
-- The updater accepts a product name and an optional route from OMC Settings → Network
+- The updater accepts a product name, the signed release manifest and an optional route from OMC Settings → Network
   proxy: a proxy URL, `direct`, or nothing for the daemon's own configuration. It
   validates the proxy's protocol and address before downloading.
   It never takes an image, a container name or a command from the console.

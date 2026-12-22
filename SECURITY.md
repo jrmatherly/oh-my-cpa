@@ -41,7 +41,7 @@ When evaluating potential vulnerabilities, please keep the following security bo
 - **Secret Separation**: The storage encryption key (`OMCPA_MASTER_KEY`) encrypts credentials and raw usage payloads at rest via AES-GCM. Losing it permanently prevents decryption.
 - **Sanitized Projections**: Ordinary API responses use strict DTO allowlists and redact secrets (displaying only fingerprints or masks).
 - **Audited Administrative Surfaces**: Operations that intentionally access or modify secrets (such as viewing raw YAML source or revealing client API keys) require active admin sessions, CSRF / same-origin validation, and are recorded to the append-only `audit_events` log.
-- **The Updater Holds the Docker Socket, the Console Does Not**: Console updates are applied by a separate `oh-my-cpa-updater` container that mounts the Docker socket and is therefore equivalent to control of Docker on its host. It publishes no port, authenticates the console with an HMAC of `OMCPA_MASTER_KEY`, accepts only a product name (`omc` or `cpa`), replaces Oh My CPA only with the image named by an Ed25519-signed release manifest, and refuses pinned images. Reports that make it pull or run an image of the caller's choosing, or reach it without the token, are in scope; that a host administrator can remove or impersonate it is not.
+- **The Updater Holds the Docker Socket, the Console Does Not**: Console updates are applied by a separate `oh-my-cpa-updater` container that mounts the Docker socket and is therefore equivalent to control of Docker on its host. It publishes no port, authenticates the console with an HMAC of `OMCPA_MASTER_KEY`, accepts a product name (`omc` or `cpa`), the signed release manifest and an outbound route but never an image or container, replaces Oh My CPA only with the image named by an Ed25519-signed release manifest, and refuses pinned images. Reports that make it pull or run an image of the caller's choosing, or reach it without the token, are in scope; that a host administrator can remove or impersonate it is not.
 - **No Arbitrary Upstream Proxying**: Generic `/api-call` forwarding is disabled for browser traffic to prevent SSRF.
 
 ## Dependency Security Overrides
@@ -49,16 +49,20 @@ When evaluating potential vulnerabilities, please keep the following security bo
 Workspace-wide overrides in `pnpm-workspace.yaml` keep transitive dependencies on
 patched releases even when their parent packages still request vulnerable versions.
 `pnpm-lock.yaml` records the resolved dependency graph; regenerate it with
-`pnpm install` whenever an override changes.
+`pnpm install` whenever an override changes. The workspace file holds the versions; this
+table says why each override with a recorded advisory exists.
 
-| Dependency | Patched version | Advisory | Dependency path |
-| --- | --- | --- | --- |
-| KaTeX | 0.18.2 | GHSA-238p-pmpm-9mq7 | Markdown and Mermaid rendering through Ant Design X |
-| sharp | 0.35.5 | GHSA-wq5f-xc86-pv6w | Wrangler / Miniflare demonstration tooling |
-| source-map-js | 1.2.2 | GHSA-68fv-2mgg-jv7q | Vite / PostCSS source-map processing |
-| undici 7 | 7.30.1 | GHSA-xjj6-f33q-929c | Wrangler / Miniflare demonstration tooling |
-| undici 8 | 8.12.3 | GHSA-xjj6-f33q-929c, GHSA-4qv8-2p9j-2685, GHSA-f72v-6w45-q472 | jsdom, the DOM the component tests render into |
-| zod | 4.6.6 | GHSA-mrhx-c7xc-m3w5 | Agent and Playground event schemas through OpenUI's `@ag-ui/core` 0.0.x |
+| Dependency | Advisory | Dependency path |
+| --- | --- | --- |
+| KaTeX | GHSA-238p-pmpm-9mq7 | Markdown math rendering through OpenUI |
+| parse5 | GHSA-wp8c-jm64-5g84 | jsdom, the DOM the component tests render into, and `rehype-katex` outside a browser |
+| semver 6 and 7 | GHSA-rfgr-cjwv-66j6 | `@babel/core` and sharp build tooling |
+| sharp | GHSA-wq5f-xc86-pv6w | Wrangler / Miniflare demonstration tooling and the Next.js docs site |
+| source-map-js | GHSA-68fv-2mgg-jv7q | Vite / PostCSS source-map processing |
+| undici 7 | GHSA-xjj6-f33q-929c | Wrangler / Miniflare demonstration tooling |
+| undici 8 | GHSA-xjj6-f33q-929c, GHSA-4qv8-2p9j-2685, GHSA-f72v-6w45-q472 | jsdom, the DOM the component tests render into |
+| ws | GHSA-37g9-w4hg-h9qr | Wrangler / Miniflare demonstration tooling |
+| zod | GHSA-mrhx-c7xc-m3w5 | Agent and Playground event schemas through OpenUI's `@ag-ui/core` 0.0.x |
 
 These overrides apply to every consumer in the workspace. Remove one only after
 all parent packages resolve to a patched version without it. Use
@@ -66,7 +70,10 @@ all parent packages resolve to a patched version without it. Use
 the resolved graph. The KaTeX override crosses the minor version requested by its
 parents, so check their mathematical rendering when changing it. The zod override
 crosses the major version the same way — `@ag-ui/core@0.0.53` asks for `^3.22.4` —
-so Agent and Playground event parsing is what to exercise when changing it.
+so Agent and Playground event parsing is what to exercise when changing it. The parse5
+override crosses the major version `hast-util-from-html` asks for; run `pnpm test:components`
+when changing it. It does not reach the console, which parses with the browser's own
+`DOMParser`, or the API reference page, which ships Scalar's prebuilt bundle.
 
 ## Trusted plugin pages
 

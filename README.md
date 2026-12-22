@@ -16,7 +16,7 @@ Management · Routing · Observability · Agent & MCP
 [![Release](https://img.shields.io/github/v/release/jrmatherly/oh-my-cpa?label=release)](https://github.com/jrmatherly/oh-my-cpa/releases)
 [![CI](https://img.shields.io/github/actions/workflow/status/jrmatherly/oh-my-cpa/ci.yml?branch=main&label=CI)](https://github.com/jrmatherly/oh-my-cpa/actions/workflows/ci.yml)
 [![Stars](https://img.shields.io/github/stars/jrmatherly/oh-my-cpa?style=flat&label=stars)](https://github.com/jrmatherly/oh-my-cpa/stargazers)
-[![CLIProxyAPI](https://img.shields.io/badge/CLIProxyAPI-v8+-4f46e5?style=flat)](https://github.com/router-for-me/CLIProxyAPI)
+[![CLIProxyAPI](https://img.shields.io/badge/CLIProxyAPI-v8.1.29+-4f46e5?style=flat)](https://github.com/router-for-me/CLIProxyAPI)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg?style=flat)](LICENSE)
 
 <br />
@@ -35,7 +35,7 @@ Management · Routing · Observability · Agent & MCP
 This repository is a fork of [WizisCool/oh-my-cpa](https://github.com/WizisCool/oh-my-cpa) and publishes its own releases and container image.
 
 **Oh My CPA** (OMC) is a self-hosted web console and observability layer for
-[CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) **v8+**, built on `shadcn/ui`
+[CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) **v8.1.29+**, built on `shadcn/ui`
 with desktop and mobile layouts. OMC centralizes API connections, OAuth accounts, visual
 routing, a plugin ecosystem, live request records, OpenRouter-backed pricing analytics,
 quota window warmup, and built-in Agent/MCP workflows—protected by AES-GCM encryption,
@@ -118,7 +118,7 @@ https://raw.githubusercontent.com/jrmatherly/oh-my-cpa/main/docs/install-for-age
 
 ### New stack with Docker Compose
 
-Deploys CLIProxyAPI v8+, Oh My CPA (`10001:10001`, read-only rootfs), and the isolated
+Deploys CLIProxyAPI v8.1.29+, Oh My CPA (`10001:10001`, read-only rootfs), and the isolated
 container updater:
 
 ```bash
@@ -158,7 +158,7 @@ Browser ──▶ Direct listener / HTTPS ingress ──▶ Oh My CPA (:8080)
 ```
 
 - **Single binary**: Embedded SPA + Go control plane, one replica per local SQLite WAL directory.
-- **Isolated updater**: Only `oh-my-cpa-updater` mounts the Docker socket and pulls Ed25519-signed manifests by digest.
+- **Isolated updater**: Only `oh-my-cpa-updater` mounts the Docker socket; it verifies the Ed25519-signed manifest and pulls the image by digest.
 
 ## Documentation
 
@@ -177,7 +177,7 @@ Read in the repository ([`docs/README.md`](https://github.com/jrmatherly/oh-my-c
 
 ## Contributing
 
-Development requires Go 1.26+, Node.js 22+, and pnpm 11+:
+Development requires Go 1.26+, Node.js 22+, pnpm 11+, and [Air](https://github.com/air-verse/air):
 
 ```bash
 pnpm install --frozen-lockfile

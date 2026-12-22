@@ -1,5 +1,7 @@
 # Public demonstration
 
+The domains and Cloudflare projects below are upstream's; this fork deploys neither site.
+
 The public demo serves the production SPA through Cloudflare Static Assets and a
 Worker answering from generated synthetic data. It has no live CPA gateway, database,
 usage collector or production authentication. It demonstrates the console, not a
@@ -25,7 +27,7 @@ curated conversation replay do not write to the shared Worker.
 
 ## Generated dataset in CI and builds
 
-`deploy/cloudflare/data/responses.json` is gitignored and generated on demand rather than committed to git history. Running any demo check, test, or build script (`pnpm demo:generate`, `pnpm check:demo`, `pnpm build:demo`, `pnpm test:self`, `pnpm dev:demo`) exports the dataset from the real Go handlers (`TestExportDemoDataset` in `internal/api/demo_export_test.go`) whenever it is missing (bootstrapping the pinned Go SDK from `scripts/verify/tools-versions.json` automatically in Node-only environments such as Cloudflare Workers Builds).
+`deploy/cloudflare/data/responses.json` is gitignored and generated on demand rather than committed to git history. Running any demo check, test, or build script (`pnpm demo:generate`, `pnpm check:demo`, `pnpm build:demo`, `pnpm test:self`, `pnpm dev:demo`) exports the dataset from the real Go handlers (`TestExportDemoDataset` in `internal/api/demo_export_test.go`) whenever it is missing or out of date, and `demo:generate` always does (bootstrapping the pinned Go SDK from `scripts/verify/tools-versions.json` automatically in Node-only environments such as Cloudflare Workers Builds).
 
 A new supported read needs an export case in `internal/api/demo_export_test.go` and Worker routing in `deploy/cloudflare/`, not a special frontend that only works in the demo.
 
@@ -46,7 +48,7 @@ pnpm exec wrangler deploy --config deploy/cloudflare/wrangler.jsonc --dry-run
 
 `build:demo` stages an already-built SPA and ensures `deploy/cloudflare/data/responses.json` is generated; it does not build the SPA itself. A fresh checkout has no embedded production assets. If `go` is absent from `PATH` (for example on Cloudflare Workers Builds), `scripts/build/generate-demo-data.mjs` downloads and verifies the Go toolchain pinned in `scripts/verify/tools-versions.json`.
 
-`pnpm check:demo` and `pnpm test:self` verify dataset privacy, schema coverage, refusal rules, and Worker route matching; `ci.yml` also verifies `pnpm build:demo` and `wrangler deploy --dry-run` whenever browser-facing or API code changes. Local built-artifact browser acceptance and its setup are described in [Testing](../dev/testing.md).
+`pnpm check:demo` and `pnpm test:self` verify dataset privacy, schema coverage, refusal rules, and Worker route matching; `ci.yml` also verifies `pnpm build:demo` and `wrangler deploy --dry-run` on full runs (`main`, merge queue, nightly, manual or the `full-ci` label). Local built-artifact browser acceptance and its setup are described in [Testing](../dev/testing.md).
 
 ## Deploy
 
@@ -88,7 +90,7 @@ next push deploys it again. There is no demonstration database to restore.
 - **Dates are stale or future-dated:** check instant rebasing and synthetic runtime
   normalization. Do not shift durations or an unset timestamp.
 - **The export differs after a merge:** review whether the handler changed or a new
-  field escaped normalization before committing a replacement dataset.
+  field escaped normalization before deploying the regenerated dataset.
 - **No built console:** run `pnpm build` before staging the demo.
 - **The local Worker fails before serving:** check dependency installation and local
   ignored `.wrangler` state; do not change product behavior to repair a local runtime.

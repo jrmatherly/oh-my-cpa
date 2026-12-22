@@ -33,8 +33,8 @@ and writes.
 ## Two keys
 
 - **CPA's management key** authenticates OMC to CPA and is also your console sign-in
-  password. OMC never stores it in its database; the one deliberate browser-storage
-  exception is mirroring it into the CPAMC-compatible `cli-proxy-auth` entry while signed
+  password. OMC's database holds it only encrypted with `OMCPA_MASTER_KEY`, rewritten from the
+  environment at each start; the one deliberate browser-storage exception is mirroring it into the CPAMC-compatible `cli-proxy-auth` entry while signed
   in so native plugin pages can read it (withdrawn on sign-out, a refused session check,
   or the next sign-in).
 - **`OMCPA_MASTER_KEY`** encrypts credentials, payloads and backups inside OMC's database.
@@ -47,7 +47,7 @@ and writes.
 1. A client sends a request to CPA, which routes it to a provider and writes a usage
    record.
 2. OMC's collector reads that record, prices it from its price book and stores it.
-3. The console shows it within a second: latency, tokens, cache use, cost, and which key,
+3. The console shows it, usually within a second (up to about ten when OMC has to poll): latency, tokens, cache use, cost, and which key,
    credential and provider served it.
 
 Configuration changes take the opposite path. On the console's checked write path, OMC

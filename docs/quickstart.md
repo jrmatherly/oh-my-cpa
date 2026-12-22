@@ -62,7 +62,7 @@ covered in [Troubleshooting](install/troubleshooting.md).
 ## What you have now
 
 Set up an upstream endpoint in **API Connections** or connect an account in
-**OAuth management**. Then issue a client API key in **Key management** and point
+**OAuth Management**. Then issue a client API key in **Key Management** and point
 your clients at CPA on `http://127.0.0.1:8317`. Every request then appears in the
 console with its latency, tokens and cost.
 

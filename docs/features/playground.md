@@ -4,7 +4,7 @@
 
 Open **Operate → Playground** under the configured base path. Select an existing client
 key and a call point from the live `/v1/models` directory; if no key exists, create one
-in Key management first. Real requests consume quota under the selected key. Stop cancels
+in Key Management first. Real requests consume quota under the selected key. Stop cancels
 the connection; the single latest conversation and parameters are stored as a server-side
 preference (referencing the key's usage fingerprint, never the raw key).
 

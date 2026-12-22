@@ -1,7 +1,8 @@
 ---
 name: verify-change
 description: Choose and run the verification checks that cover the files changed in this repo, following the test pyramid in docs/dev/testing.md. Use before declaring any code change in oh-my-cpa complete, when asked to "verify", "run the checks", "what tests should I run", or after editing Go, apps/web/src, migrations, scripts or docs.
-argument-hint: "[base-ref] [--run]"
+argument-hint: "[base-ref]"
+allowed-tools: Bash("${CLAUDE_SKILL_DIR}/scripts/pick-checks.sh" *)
 ---
 
 # Verify a change
@@ -9,10 +10,10 @@ argument-hint: "[base-ref] [--run]"
 Run the lowest layer that can detect the real failure, and only the layers the changed files reach. `pnpm verify:full` exists for releases, not for every edit.
 
 ```
-!`.claude/skills/verify-change/scripts/pick-checks.sh $ARGUMENTS`
+!`"${CLAUDE_SKILL_DIR}/scripts/pick-checks.sh" $ARGUMENTS || true`
 ```
 
-The script lists the commands that cover the diff against the base ref (default `HEAD`, including untracked files). With `--run` it executes them in order and reports each failure.
+The script lists the commands that cover the diff against the base ref (default `HEAD`, including untracked files). Run them yourself, or run the script with `--run` to execute them in order and report each failure. Do not pass `--run` to the skill: the script above runs while the skill loads, under a two-minute limit.
 
 How the mapping follows docs/dev/testing.md:
 
@@ -23,6 +24,8 @@ How the mapping follows docs/dev/testing.md:
 | `apps/web/src`, `apps/web/tests`, `scripts/acceptance` | `type-check`, `test:logic`; `test:components` for components; `check-css-modules` for TSX and CSS modules, `check:feedback` for any `apps/web/src` TypeScript; `check-i18n` for catalogs |
 | `scripts/` (`.mjs`, `.ts`) | `type-check:tooling`, `test:self` |
 | `*.md` | `check-docs` |
+| `docs/`, `apps/site/` | `verify:docs`, which includes `check-docs`; `test:self` for `apps/site/` |
+| `deploy/` | `test:self`, which covers the Compose topology and the demo worker |
 | `.github/workflows/` | `verify:workflow:lint` |
 | `internal/api`, `internal/demo` | `check:demo` (the Cloudflare demo dataset is generated from these handlers); `check:openapi` for `internal/api` |
 | anything | `check:english`, since the fork is English only |

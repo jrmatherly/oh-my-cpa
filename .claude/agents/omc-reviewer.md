@@ -11,7 +11,7 @@ Report findings as `path:line` with a one-sentence problem and the AGENTS.md rul
 
 Check specifically:
 
-1. Security invariants: a DTO, log line, preference or browser-storage write that exposes a raw key, OAuth token, auth file or management key (the one allowed mirror is CPAMC-compatible storage); a sensitive operation that proceeds when its audit write fails; a CPA config write without revision check, changed-path naming and encrypted pre-write backup; an availability probe that records usage.
+1. Security invariants: a DTO, log line, preference or browser-storage write that exposes a raw key, OAuth token, auth file or management key (the one allowed mirror is CPAMC-compatible storage); a sensitive operation that proceeds when its audit write fails; a CPA config write without revision check, changed-path naming and encrypted pre-write backup; an availability probe that pops usage records.
 2. Layering: a business mutation implemented in an HTTP handler or MCP adapter instead of `internal/operations/`; a page-local control that duplicates a primitive in `apps/web/src/shared/components/common/` or `components/feedback/`.
 3. Persistence: an edited migration that is already tracked in git; a schema or data change without a new forward-only migration; writes to append-only audit or price tables.
 4. Tests: new logic without a test at the lowest tier that can fail for the right reason; a jsdom test that mounts a page to assert static copy; a new Playwright probe against a dev server; retries, sleeps or longer timeouts added to hide flakiness.

@@ -68,7 +68,7 @@ Run what a version bump can break:
 pnpm check:english && pnpm check-docs && pnpm test:fast && pnpm check:demo && pnpm verify:docs
 ```
 
-`pnpm test:self` also belongs here. On macOS three native-release tests fail for want of GNU tar and pass in CI, so read its failures before treating them as real.
+`pnpm test:self` also belongs here. On macOS "resyncing public icons" fails and passes in CI, and three native-release tests fail too unless GNU tar is first on `PATH`, so read its failures before treating them as real.
 
 Commit as `chore(release): prepare v<version>`, push the branch and open a pull request with that title and the repository's template. Merge it at the head sha once its CI is green (`gh pr merge <n> --merge --match-head-commit <40-character sha>`), then delete the branch.
 
@@ -102,7 +102,7 @@ gh run watch <id> --exit-status
 
 Run the watch in the background; the workflow takes many minutes. Its order is verification of the source, image publication, the signed draft release with every attachment, publication of the release, then promotion of `latest`.
 
-When a job fails, read its log, then follow "Recovery and observation" in `docs/dev/releasing.md`. The short form: re-run the failed jobs on the same run and do not dispatch a new one, because a new dispatch rebuilds the image under a different digest. `TestProxyDownloadsRejectCorruptContent` has failed once in CI and passed 1,100 local runs, so re-run before treating that one as real.
+When a job fails, read its log, then follow "Recovery and observation" in `docs/dev/releasing.md`. The short form: re-run the failed jobs on the same run and do not dispatch a new one, because a new dispatch rebuilds the image under a different digest.
 
 ## 7. Verify what was published
 
