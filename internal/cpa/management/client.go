@@ -36,6 +36,7 @@ type Client struct {
 	httpClient   *http.Client
 	configBackup ConfigBackup
 	credCache    *credentialCacheStore
+	keys         *keyGuard
 }
 
 func NewClient(baseURL, managementKey string, timeout time.Duration, tlsSkipVerify bool) (*Client, error) {
@@ -71,6 +72,7 @@ func NewClient(baseURL, managementKey string, timeout time.Duration, tlsSkipVeri
 		// scheme. CPA's management API never redirects, so a 3xx is returned as the
 		// answer instead of followed: the key reaches the configured origin only.
 		httpClient: &http.Client{Timeout: timeout, Transport: transport, CheckRedirect: refuseRedirect},
+		keys:       newKeyGuard(),
 	}, nil
 }
 
@@ -213,17 +215,25 @@ func (c *Client) send(request *http.Request) (*http.Response, ResponseMeta, erro
 // Catalog refresh can publish some providers while returning 502. Its caller
 // must decode that answer rather than discard the successful catalog outcomes.
 func (c *Client) sendAccepting(request *http.Request, acceptedStatus int) (*http.Response, ResponseMeta, error) {
+	report, err := c.keys.admit(request.Context(), c.cacheScope())
+	if err != nil {
+		return nil, ResponseMeta{}, err
+	}
 	request.Header.Set("Authorization", "Bearer "+c.management)
 	response, err := c.httpClient.Do(request)
 	if err != nil {
+		report(err)
 		return nil, ResponseMeta{}, fmt.Errorf("CPA request failed: %w", err)
 	}
 	meta := ResponseMeta{StatusCode: response.StatusCode, Header: response.Header.Clone()}
 	if (response.StatusCode >= http.StatusOK && response.StatusCode < http.StatusMultipleChoices) || response.StatusCode == acceptedStatus {
+		report(nil)
 		return response, meta, nil
 	}
 	defer response.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(response.Body, 16*1024))
+	// The guard reads the raw text: redaction would cut a key that is part of CPA's sentence.
+	report(&HTTPError{StatusCode: response.StatusCode, Body: string(body)})
 	httpErr := &HTTPError{StatusCode: response.StatusCode, Body: redactSecret(strings.TrimSpace(string(body)), c.management)}
 	if httpErr.StatusCode == http.StatusUnauthorized || httpErr.StatusCode == http.StatusForbidden {
 		c.invalidateAllCredentialCache()

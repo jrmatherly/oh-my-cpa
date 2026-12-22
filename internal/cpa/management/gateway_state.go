@@ -1,18 +1,128 @@
 package management
 
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"strings"
+	"sync"
+	"time"
+)
+
+// keyRetryDelays spaces the attempts with a rejected key. CPA bans a client for 30 minutes at
+// its fifth rejection and forgets earlier ones only after about three hours without another,
+// so three attempts are followed by a longer wait.
+var keyRetryDelays = [...]time.Duration{5 * time.Minute, 15 * time.Minute, 190 * time.Minute}
+
 // GatewayState is what one console remembers about its gateway. Every management client
 // of that console shares it.
 type GatewayState struct {
 	credentials *credentialCacheStore
+	keys        *keyGuard
 }
 
 func NewGatewayState() *GatewayState {
-	return &GatewayState{credentials: newCredentialCacheStore()}
+	return &GatewayState{credentials: newCredentialCacheStore(), keys: newKeyGuard()}
 }
 
 func (c *Client) WithGatewayState(state *GatewayState) *Client {
 	if c != nil && state != nil {
-		c.credCache = state.credentials
+		c.credCache, c.keys = state.credentials, state.keys
 	}
 	return c
+}
+
+// keyGuard decides when a request may carry the management key. While the key is unproven, one
+// request leads and the others wait for its answer.
+type keyGuard struct {
+	mu     sync.Mutex
+	states map[string]*keyState
+	now    func() time.Time
+}
+
+type keyState struct {
+	isProven   bool
+	rejections int
+	refusals   int
+	retryAt    time.Time
+	lead       *keyLead
+}
+
+type keyLead struct {
+	done chan struct{}
+	err  error
+}
+
+func newKeyGuard() *keyGuard { return &keyGuard{states: map[string]*keyState{}, now: time.Now} }
+
+// admit returns a report function that must be called exactly once with the request's outcome.
+func (g *keyGuard) admit(ctx context.Context, scope string) (report func(error), err error) {
+	for {
+		g.mu.Lock()
+		st := g.states[scope]
+		if st == nil {
+			st = &keyState{}
+			g.states[scope] = st
+		}
+		if g.now().Before(st.retryAt) {
+			err := &HTTPError{StatusCode: http.StatusUnauthorized, Body: fmt.Sprintf("CPA rejected the management key; it is not sent again before %s, because CPA bans a client after five rejected keys", st.retryAt.Format(time.TimeOnly))}
+			g.mu.Unlock()
+			return nil, err
+		}
+		lead := st.lead
+		if st.isProven || lead == nil {
+			var own *keyLead
+			if !st.isProven {
+				own = &keyLead{done: make(chan struct{})}
+				st.lead = own
+			}
+			refusals := st.refusals
+			g.mu.Unlock()
+			return func(err error) { g.report(ctx, st, own, refusals, err) }, nil
+		}
+		g.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-lead.done:
+		}
+		if lead.err != nil {
+			return nil, lead.err
+		}
+	}
+}
+
+func (g *keyGuard) report(ctx context.Context, st *keyState, lead *keyLead, refusals int, err error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	var unreachable *url.Error
+	switch {
+	case err == nil:
+		// A success sent before a rejection says nothing about the key now.
+		if refusals == st.refusals {
+			st.isProven, st.rejections = true, 0
+		}
+	case strings.Contains(err.Error(), "IP banned due to too many failed attempts"):
+		// CPA does not count attempts during a ban, so the schedule does not advance.
+		g.refuse(st, keyRetryDelays[0])
+	case strings.Contains(err.Error(), "invalid management key"):
+		st.rejections = min(st.rejections+1, len(keyRetryDelays))
+		g.refuse(st, keyRetryDelays[st.rejections-1])
+	case lead != nil && ctx.Err() == nil && errors.As(err, &unreachable):
+		lead.err = err
+	}
+	// Any other error, such as a proxy's 502, came without a judgment of the key.
+	if lead != nil {
+		st.lead = nil
+		close(lead.done)
+	}
+}
+
+func (g *keyGuard) refuse(st *keyState, delay time.Duration) {
+	st.isProven, st.retryAt = false, g.now().Add(delay)
+	st.refusals++
+	slog.Default().Warn("CPA rejected the management key; pausing requests to avoid an IP ban", "retry_at", st.retryAt)
 }
