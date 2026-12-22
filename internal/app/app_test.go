@@ -250,4 +250,13 @@ func TestRunReportsMetricsAddressConflict(t *testing.T) {
 		t.Fatalf("the console logged that it was listening:\n%s", logs.String())
 	}
 	assertBindable(t, listenAddr)
+
+	application.cfg.MetricsListenAddr = "192.0.2.1:9464"
+	if _, err := application.startMetrics(nil); err == nil || !strings.Contains(err.Error(), "OMCPA_METRICS_LISTEN_ADDR") {
+		t.Errorf("an address this host lacks must name the setting, got: %v", err)
+	}
+	application.cfg.MetricsListenAddr = ""
+	if server, err := application.startMetrics(nil); server != nil || err != nil {
+		t.Errorf("no metrics address must open no port, got %v, %v", server, err)
+	}
 }

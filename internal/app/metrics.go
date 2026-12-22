@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"net"
 	"net/http"
 )
@@ -13,7 +14,7 @@ func (a *App) startMetrics(serverErrors chan<- error) (*http.Server, error) {
 	}
 	listener, err := net.Listen("tcp", a.cfg.MetricsListenAddr)
 	if err != nil {
-		return nil, wrapListenError("OMCPA_METRICS_LISTEN_ADDR", a.cfg.MetricsListenAddr, err)
+		return nil, fmt.Errorf("listen on %s (set OMCPA_METRICS_LISTEN_ADDR to change the metrics listen address): %w", a.cfg.MetricsListenAddr, err)
 	}
 	// This port has no sign-in, so it serves nothing but the metrics.
 	mux := http.NewServeMux()

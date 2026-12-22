@@ -56,7 +56,7 @@ Settled 2026-12-21. The owner delegated the two open choices (D1, D6) to the res
 | `omcpa_usage_priced_requests_total` | counter | U | `PricedRequests` |
 | `omcpa_usage_request_duration_seconds` | summary | U | `LatencySumMS / 1000`, `Requests` |
 | `omcpa_usage_time_to_first_token_seconds` | summary | U | `TTFTSumMS / 1000`, `TTFTCount` |
-| `omcpa_usage_collector_up` | gauge | none | `PipelineStatus.Healthy`; absent when collection is off |
+| `omcpa_usage_collector_up` | gauge | none | health from `Pipeline.CollectorStatus`; absent when collection is off |
 | `omcpa_usage_last_capture_timestamp_seconds` | gauge | none | `Collector.LastCaptureAt`; absent when nil |
 | `omcpa_usage_coverage_gaps_total` | counter | none | `Collector.CoverageGaps`; resets on restart |
 | `omcpa_credential_info` | gauge, 1 | C, `name` | display name by file name (D6) |
@@ -197,7 +197,7 @@ func TestMetricsFailWhenUsageCannotBeRead(t *testing.T) {
 - Consumes: Task 2's collector and helpers; `clientForInstance`, `readCachedAuthFiles`, `snapshotMatchesFile`, `normalizedQuotaFromSnapshot`, `quota.DetectProvider`, `repo.GetLatestQuotaSnapshots`, `repo.GetQuotaRefreshAttempts`, `repo.ListCredentialDisplayNames`.
 - Produces: the `omcpa_cpa_up` and `omcpa_credential_*` metrics.
 
-- [ ] **Step 1: Write the failing tests.** The fake CPA lists `{"auth_index":"a1","name":"person@example.com.json","email":"person@example.com","type":"claude","provider":"claude","disabled":false,"unavailable":false}`. Seed with `repo.SaveQuotaSnapshot`, `repo.SaveQuotaRefreshAttempt` and `repo.SetCredentialDisplayName`. Display names are keyed by the file name, not by `auth_index`.
+- [ ] **Step 1: Write the failing tests.** Review later merged some of these, so `metrics_test.go` owns the final names. The fake CPA lists `{"auth_index":"a1","name":"person@example.com.json","email":"person@example.com","type":"claude","provider":"claude","disabled":false,"unavailable":false}`. Seed with `repo.SaveQuotaSnapshot`, `repo.SaveQuotaRefreshAttempt` and `repo.SetCredentialDisplayName`. Display names are keyed by the file name, not by `auth_index`.
 
 | Test | Setup | Assertion |
 | --- | --- | --- |
@@ -218,7 +218,7 @@ func TestMetricsFailWhenUsageCannotBeRead(t *testing.T) {
   - If the instance lookup, `clientForInstance` or the list fails, or the collector says CPA rejected the key, send `omcpa_cpa_up 0` and return. Do not log it: the metric reports it, and a log line per scrape would bury the service log.
   - Count trimmed `auth_index` values first and skip any that is empty or appears more than once.
   - Read snapshots, attempts and names once for all logins. If one of those reads fails, log it and omit only its metrics.
-  - Skip a snapshot unless `snapshotMatchesFile`. Skip a window with a nil `UsedPercent` or an ID that is empty, repeated or contains `@`. Keep spaces in IDs.
+  - Skip a snapshot unless `snapshotMatchesFile`. Skip a window with a nil `UsedPercent` or an ID that is empty, repeated, or contains `@`, a URL or a key. Keep spaces in IDs.
   - `quota_refresh_success` is 1 when `Outcome == repository.QuotaRefreshAttemptSucceeded`.
 - [ ] **Step 4: Run** `go test ./internal/api -run TestMetrics -race` → PASS.
 - [ ] **Step 5: Commit** `feat(quota): export login and quota state as Prometheus metrics`
@@ -227,7 +227,7 @@ func TestMetricsFailWhenUsageCannotBeRead(t *testing.T) {
 
 **Files:**
 - Create: `internal/app/metrics.go` (`startMetrics`)
-- Modify: `internal/app/app.go` (`Run`, `wrapListenError`)
+- Modify: `internal/app/app.go` (`Run`)
 - Test: `internal/app/app_test.go`
 
 **Interfaces:**
@@ -239,7 +239,7 @@ func TestMetricsFailWhenUsageCannotBeRead(t *testing.T) {
   - `TestRunReportsMetricsAddressConflict`: occupy the metrics port. `Run` returns an error containing `OMCPA_METRICS_LISTEN_ADDR`, does not log `HTTP server listening`, and leaves the console port bindable.
 - [ ] **Step 2: Run** `go test ./internal/app -run 'TestRun'` → the new tests FAIL.
 - [ ] **Step 3: Implement.**
-  - Change `wrapListenError(addr string, err error)` to `wrapListenError(variable, addr string, err error)` and update its caller.
+  - Leave `wrapListenError` as upstream has it (changed in review); `startMetrics` names its own setting in every listen error.
   - Bind both listeners before serving either or logging. On a metrics bind failure, close the console listener and return.
   - The metrics mux registers only `GET /metrics`. Reuse the console server's timeouts.
   - Make `serverErrors` hold two values, so neither serving goroutine blocks. Either listener failing ends the run.

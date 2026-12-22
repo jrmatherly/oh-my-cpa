@@ -166,6 +166,7 @@ sum by (model) (rate(omcpa_usage_request_duration_seconds_sum[5m]))
 | The console is down, or a scrape failed | `up{job="oh-my-cpa"} == 0` |
 | The console cannot read CPA's login list | `omcpa_cpa_up == 0` |
 | Usage collection has stopped or is failing | `omcpa_usage_collector_up == 0` |
+| Usage records were lost | `increase(omcpa_usage_coverage_gaps_total[1h]) > 0` |
 | A login has used more than 90% of a quota window | `omcpa_credential_quota_used_ratio > 0.9 unless on (job, instance, auth_index) omcpa_credential_disabled == 1` |
 | The latest quota refresh of a login failed | `omcpa_credential_quota_refresh_success == 0 unless on (job, instance, auth_index) omcpa_credential_disabled == 1` |
 
@@ -178,6 +179,15 @@ last values would keep an alert firing.
   refreshes quota every six hours and after a window resets, and Codex and Claude responses can
   update it in between. Compare
   `omcpa_credential_quota_observed_timestamp_seconds` with the current time.
+- **`omcpa_usage_collector_up` covers collecting usage, not reading it.** If the last capture time
+  keeps rising while the request counters stand still under traffic, records arrive but cannot be
+  read.
+- **A quota alert also clears when its values are missing.** If quota series vanish while
+  `omcpa_cpa_up` is 1, look for `metrics scrape could not read stored login state` in the log.
+- **A rejected management key can lock the console out.** CPA blocks a client for 30 minutes after
+  five rejected keys. Scrapes pause while usage collection reports a rejection, and
+  `omcpa_cpa_up` can take five minutes to recover after you fix the key. With usage collection
+  off, every scrape tries the key, so fix it soon.
 - **Cost can jump.** Pricing older unpriced requests raises the cost counter at once.
 - **A login's `auth_index` changes if its file is renamed or moved.** Signing in again to the same
   file keeps it.
@@ -189,6 +199,6 @@ last values would keep an alert firing.
 - **Short windows can read low.** A model, provider and login combination first appears with its
   usage so far, and `increase()` does not count that first value. The console has the exact figure.
 - **Private values are hidden.** A model, provider or login ID that holds a URL, an email or
-  a key in a recognized format appears as `redacted:` and a hash. A display name that holds one is
-  blank, and a quota window whose ID holds one is left out. Not every provider's key format is
-  recognized, so never put a key in a display name.
+  a key in a recognized format appears as `redacted:` and a hash. A display name that holds one, or
+  any `@`, is blank, and a quota window with such an ID is left out.
+  Not every provider's key format is recognized, so never put a key in a display name.

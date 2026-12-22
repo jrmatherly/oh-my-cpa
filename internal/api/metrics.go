@@ -5,6 +5,7 @@ import (
 	"errors"
 	"maps"
 	"net/http"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"time"
@@ -43,9 +44,9 @@ var (
 
 	metricCollectorUp  = prometheus.NewDesc("omcpa_usage_collector_up", "Whether usage collection from CPA is running and its latest attempt succeeded.", nil, nil)
 	metricLastCapture  = prometheus.NewDesc("omcpa_usage_last_capture_timestamp_seconds", "When usage was last captured from CPA.", nil, nil)
-	metricCoverageGaps = prometheus.NewDesc("omcpa_usage_coverage_gaps_total", "Periods since startup in which usage may have been missed.", nil, nil)
+	metricCoverageGaps = prometheus.NewDesc("omcpa_usage_coverage_gaps_total", "Times since startup that usage taken from CPA could not be stored. CPA outages are not counted.", nil, nil)
 
-	metricCredentialInfo = prometheus.NewDesc("omcpa_credential_info", "A login CPA holds, with the display name set in the console. The name is blank when none is set or it holds an email, URL or key.", []string{"auth_index", "provider", "name"}, nil)
+	metricCredentialInfo = prometheus.NewDesc("omcpa_credential_info", "A login CPA holds, with the display name set in the console. The name is blank when none is set or it holds an at sign, a URL or a recognized key format.", []string{"auth_index", "provider", "name"}, nil)
 	metricDisabled       = prometheus.NewDesc("omcpa_credential_disabled", "Whether the login is disabled.", metricCredentialLabels, nil)
 	metricUnavailable    = prometheus.NewDesc("omcpa_credential_unavailable", "Whether CPA reports the login unavailable.", metricCredentialLabels, nil)
 	metricRefreshSuccess = prometheus.NewDesc("omcpa_credential_quota_refresh_success", "Whether the console's latest quota refresh of the login succeeded.", metricCredentialLabels, nil)
@@ -55,7 +56,7 @@ var (
 )
 
 // MetricsHandler serves Prometheus metrics without authentication, so it must never be
-// mounted on the console's router. Its values carry no email, key or account ID.
+// mounted on the console's router.
 func (h *Handler) MetricsHandler() http.Handler {
 	return metricsCollector{h: h, cpaTimeout: metricsCPATimeout}.handler()
 }
@@ -78,6 +79,13 @@ func (c metricsCollector) handler() http.Handler {
 func (c metricsCollector) Describe(chan<- *prometheus.Desc) {}
 
 func (c metricsCollector) Collect(ch chan<- prometheus.Metric) {
+	// The registry would put a panic's text and stack in the response, and log nothing.
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			c.h.logger.Error("metrics scrape panicked", "panic", recovered, "stack", string(debug.Stack()))
+			ch <- prometheus.NewInvalidMetric(metricRequests, errors.New("metrics could not be collected"))
+		}
+	}()
 	ctx, cancel := context.WithTimeout(context.Background(), metricsScrapeTimeout)
 	defer cancel()
 	sendGauge(ch, metricBuildInfo, 1, c.h.cfg.Version)
@@ -190,8 +198,9 @@ func (c metricsCollector) collectCredentials(ctx context.Context, ch chan<- prom
 }
 
 func (c metricsCollector) listCredentials(ctx context.Context) ([]management.AuthFile, error) {
-	// CPA bans a client for 30 minutes after five rejected keys. The collector backs off and
-	// clears this once the key works, so scrapes must not use up the attempts in between.
+	// CPA bans a client for 30 minutes after five rejected keys, so a scrape does not send the
+	// key while the collector is backing off from a rejection. With collection off nothing
+	// tracks rejections.
 	if c.h.usage != nil {
 		if status, _ := c.h.usage.CollectorStatus(); status.AuthRejected {
 			return nil, errors.New("CPA rejected the management key")

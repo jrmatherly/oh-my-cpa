@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -171,11 +172,11 @@ func TestMetricsCollectorHealth(t *testing.T) {
 	assertScrape(t, h, "omcpa_usage_collector_up 1", "omcpa_usage_coverage_gaps_total 2",
 		"omcpa_usage_last_capture_timestamp_seconds 1.79e+09")
 	h.SetUsagePipeline(metricsTestPipeline{})
-	assertScrape(t, h, "omcpa_usage_collector_up 0")
+	assertScrape(t, h, "omcpa_usage_collector_up 0", "omcpa_cpa_up 1")
 }
 
 const (
-	metricsTestLogin     = `{"auth_index":"a1","name":"person@example.com.json","email":"person@example.com","type":"claude","provider":"claude","disabled":false,"unavailable":false}`
+	metricsTestLogin     = `{"auth_index":"a1","name":"person@example.com.json","email":"person@example.com","type":"claude","provider":"claude","disabled":false,"unavailable":true}`
 	metricsTestLoginName = "person@example.com.json"
 )
 
@@ -220,7 +221,7 @@ func TestMetricsQuota(t *testing.T) {
 	body := assertScrape(t, h, "omcpa_cpa_up 1",
 		`omcpa_credential_info{auth_index="a1",name="",provider="claude"} 1`,
 		`omcpa_credential_disabled{auth_index="a1",provider="claude"} 0`,
-		`omcpa_credential_unavailable{auth_index="a1",provider="claude"} 0`,
+		`omcpa_credential_unavailable{auth_index="a1",provider="claude"} 1`,
 		`omcpa_credential_quota_refresh_success{auth_index="a1",provider="claude"} 0`,
 		`omcpa_credential_quota_used_ratio{auth_index="a1",provider="claude",window="five_hour"} 0.005`,
 		`omcpa_credential_quota_reset_timestamp_seconds{auth_index="a1",provider="claude",window="five_hour"} 1.8e+09`,
@@ -231,11 +232,12 @@ func TestMetricsQuota(t *testing.T) {
 }
 
 func TestMetricsLoginStateAndWindowReadingTime(t *testing.T) {
-	h := newMetricsTestHandler(t, credentialList(strings.NewReplacer(`"disabled":false`, `"disabled":true`, `"unavailable":false`, `"unavailable":true`).Replace(metricsTestLogin)))
+	h := newMetricsTestHandler(t, credentialList(strings.NewReplacer(`"disabled":false`, `"disabled":true`, `"unavailable":true`, `"unavailable":false`).Replace(metricsTestLogin)))
 	saveMetricsSnapshot(t, h, "claude", `[{"id":"five_hour","used_percent":10,"observed_at_ms":1780000000000}]`)
-	assertScrape(t, h, `omcpa_credential_disabled{auth_index="a1",provider="claude"} 1`,
-		`omcpa_credential_unavailable{auth_index="a1",provider="claude"} 1`,
+	body := assertScrape(t, h, `omcpa_credential_disabled{auth_index="a1",provider="claude"} 1`,
+		`omcpa_credential_unavailable{auth_index="a1",provider="claude"} 0`,
 		`omcpa_credential_quota_observed_timestamp_seconds{auth_index="a1",provider="claude",window="five_hour"} 1.78e+09`)
+	assertNoSample(t, body, "omcpa_credential_quota_reset_")
 }
 
 func TestMetricsExportOnlyPlainDisplayNames(t *testing.T) {
@@ -270,6 +272,8 @@ func TestMetricsOmitUnreadQuota(t *testing.T) {
 	h := newMetricsTestHandler(t, credentialList(metricsTestLogin))
 	body := assertScrape(t, h, `omcpa_credential_info{auth_index="a1",name="",provider="claude"} 1`)
 	assertNoSample(t, body, "omcpa_credential_quota_")
+	saveMetricsSnapshot(t, h, "claude", `[{"id":"five_hour","reset_at_ms":1800000000000}]`)
+	assertNoSample(t, assertScrape(t, h), "omcpa_credential_quota_")
 }
 
 func TestMetricsIgnoreAnotherLoginsReading(t *testing.T) {
@@ -312,6 +316,20 @@ func TestMetricsDoNotWaitForAWriter(t *testing.T) {
 		`omcpa_credential_quota_refresh_success{auth_index="a1",provider="claude"} 1`)
 	if waited := time.Since(started); waited > 2*time.Second {
 		t.Errorf("the scrape waited %s for a writer", waited)
+	}
+}
+
+func TestMetricsHideAPanic(t *testing.T) {
+	h := newMetricsTestHandler(t, credentialList())
+	var logs bytes.Buffer
+	h.logger = slog.New(slog.NewTextHandler(&logs, nil))
+	h.SetUsagePipeline(struct{ usagePipeline }{})
+	code, body := scrapeMetrics(h.MetricsHandler())
+	if code != http.StatusInternalServerError || strings.Contains(body, "goroutine") {
+		t.Errorf("want a 500 without a stack trace, got %d: %s", code, body)
+	}
+	if !strings.Contains(logs.String(), "metrics scrape panicked") {
+		t.Errorf("the panic was not logged: %s", logs.String())
 	}
 }
 
@@ -369,7 +387,7 @@ func TestMetricsHideSensitiveUsageLabels(t *testing.T) {
 	// client_golang rejects a label that is not UTF-8, so the last one would fail every scrape.
 	providers := []string{"https://one.example.com/v1?key=abc", "https://two.example.com/v1", "me@example.com", "you@example.com", "bad\xffname"}
 	for _, provider := range providers {
-		insertUsage(t, h, provider, "opus", 1, 1000)
+		insertUsage(t, h, provider, provider, 1, 1000)
 	}
 	body := assertScrape(t, h)
 	if strings.Contains(body, "example.com") {

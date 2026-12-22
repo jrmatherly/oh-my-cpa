@@ -641,9 +641,9 @@ func wrapDataDirError(dir string, err error) error {
 	return err
 }
 
-func wrapListenError(variable, addr string, err error) error {
+func wrapListenError(addr string, err error) error {
 	if err != nil && isAddressInUse(err) {
-		return fmt.Errorf("listen on %s (set %s to change the process listen address): %w", addr, variable, err)
+		return fmt.Errorf("listen on %s (set OMCPA_LISTEN_ADDR to change the process listen address): %w", addr, err)
 	}
 	return err
 }
@@ -671,7 +671,7 @@ func (a *App) Run(ctx context.Context) error {
 	}
 	listener, err := net.Listen("tcp", a.cfg.ListenAddr)
 	if err != nil {
-		return wrapListenError("OMCPA_LISTEN_ADDR", a.cfg.ListenAddr, err)
+		return wrapListenError(a.cfg.ListenAddr, err)
 	}
 	// Two servers can each report one failure, so neither goroutine blocks.
 	serverErrors := make(chan error, 2)
