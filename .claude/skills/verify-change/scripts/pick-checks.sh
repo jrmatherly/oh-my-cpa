@@ -16,7 +16,9 @@ files=$( { git diff --name-only "$base" --; git ls-files --others --exclude-stan
 
 cmds=()
 add() { cmds+=("$1"); }
-changed() { printf '%s\n' "$files" | grep -qE "$1"; }
+# A here-string, not a pipe: grep -q stops at the first match, and on a long list pipefail
+# would turn the writer's SIGPIPE into "not changed".
+changed() { grep -qE "$1" <<<"$files"; }
 
 # Paths come from the repository, so each one is shell-quoted before it reaches eval.
 quoted() { while IFS= read -r p; do printf '%q ' "$p"; done; }
