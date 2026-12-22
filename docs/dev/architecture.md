@@ -76,6 +76,16 @@ for Codex quota probes) is projected internally via the watermark-cached catalog
 metadata reader, zeroing downloaded bytes immediately while leaving upstream
 authentication on CPA's server-side `$TOKEN$` substitution.
 
+### Prometheus metrics port
+
+`OMCPA_METRICS_LISTEN_ADDR` opens a second listener without authentication; unset, it does
+not exist. It has its own router holding only `GET /metrics`, so no console route, health
+check or profiler can become reachable there, and metrics are never served on the console's
+port. A scrape is read-only: it does not write to the database or ask a provider for
+quota. Emails, file names, account IDs, client keys and their masks, and error text are never
+exported, and labels that hold a URL, an email or a key format the redactor
+recognizes are hashed or dropped.
+
 ### Content Security Policy and external images
 
 Ordinary console and API HTTP responses send `Content-Security-Policy-Report-Only` (with no

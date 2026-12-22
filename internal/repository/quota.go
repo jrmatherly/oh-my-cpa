@@ -426,7 +426,7 @@ func (r *Repository) GetQuotaRefreshAttempts(ctx context.Context, authIndexes []
 		FROM quota_refresh_attempts
 		WHERE auth_index IN (%s)
 	`, placeholders)
-	rows, err := r.SQL().QueryContext(ctx, query, args...)
+	rows, err := r.ReadSQL().QueryContext(ctx, query, args...)
 	if err != nil {
 		return result, fmt.Errorf("query quota refresh attempts: %w", err)
 	}

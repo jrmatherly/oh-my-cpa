@@ -109,12 +109,20 @@ func (p *Pipeline) Run(ctx context.Context) error {
 	return err
 }
 
+// CollectorStatus reports the capture stage from memory alone, so a caller that needs
+// nothing else never waits for the database.
+func (p *Pipeline) CollectorStatus() (status Status, isHealthy bool) {
+	if p.runner != nil {
+		status = p.runner.Status()
+	}
+	return status, status.Mode != "" && status.Mode != ModeOff && status.Running && !status.Failing
+}
+
 // Status aggregates every stage plus the stored-data summary.
 func (p *Pipeline) Status(ctx context.Context) (PipelineStatus, error) {
 	status := PipelineStatus{Enabled: p.runner != nil}
-	if p.runner != nil {
-		status.Collector = p.runner.Status()
-	}
+	collector, isHealthy := p.CollectorStatus()
+	status.Collector = collector
 	if p.processor != nil {
 		status.Decoder = p.processor.Status()
 	}
@@ -130,8 +138,7 @@ func (p *Pipeline) Status(ctx context.Context) (PipelineStatus, error) {
 		gaps, _ := p.store.ListIngestGaps(ctx, "default", 10)
 		status.RecentGaps = gaps
 	}
-	status.Healthy = status.Collector.Mode != "" && status.Collector.Mode != ModeOff &&
-		status.Collector.Running && !status.Collector.Failing
+	status.Healthy = isHealthy
 	return status, nil
 }
 

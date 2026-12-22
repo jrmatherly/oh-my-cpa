@@ -43,6 +43,10 @@ func (f *fakeUsagePipeline) Status(context.Context) (ingest.PipelineStatus, erro
 	return f.status, nil
 }
 
+func (f *fakeUsagePipeline) CollectorStatus() (ingest.Status, bool) {
+	return f.status.Collector, f.status.Healthy
+}
+
 func (f *fakeUsagePipeline) RefreshNow(context.Context) (ingest.RefreshNowResult, error) {
 	f.refreshCall.Add(1)
 	return f.refresh, f.refreshErr

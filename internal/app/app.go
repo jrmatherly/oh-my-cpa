@@ -673,8 +673,14 @@ func (a *App) Run(ctx context.Context) error {
 	if err != nil {
 		return wrapListenError(a.cfg.ListenAddr, err)
 	}
+	// Two servers can each report one failure, so neither goroutine blocks.
+	serverErrors := make(chan error, 2)
+	metricsServer, err := a.startMetrics(serverErrors)
+	if err != nil {
+		_ = listener.Close()
+		return err
+	}
 	a.logger.Info("HTTP server listening", "addr", listener.Addr().String(), "base_path", a.cfg.BasePath)
-	serverErrors := make(chan error, 1)
 	go func() {
 		serverErrors <- a.httpServer.Serve(listener)
 	}()
@@ -766,6 +772,11 @@ func (a *App) Run(ctx context.Context) error {
 	a.handler.CloseStateCoordinator(shutdownContext)
 	if err := a.httpServer.Shutdown(shutdownContext); err != nil && runErr == nil {
 		runErr = fmt.Errorf("shutdown HTTP server: %w", err)
+	}
+	if metricsServer != nil {
+		if err := metricsServer.Shutdown(shutdownContext); err != nil && runErr == nil {
+			runErr = fmt.Errorf("shutdown metrics server: %w", err)
+		}
 	}
 	select {
 	case <-refreshDone:
