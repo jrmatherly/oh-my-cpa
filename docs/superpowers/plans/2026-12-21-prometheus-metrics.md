@@ -21,7 +21,7 @@ Settled 2026-12-21. The owner delegated the two open choices (D1, D6) to the res
 | D3 | Use `client_golang`, not hand-written text | Already linked. Prototype binary grew 0.4 MB. Its lint found no problems. |
 | D4 | Usage counters come from `QueryUsageFacts` over all time | Prototype: 40 requests still read 40 after folding and after retention deleted 20 of the 40 records. Counters survive restarts. |
 | D5 | No cache | Prototype median scrape on an Apple silicon Mac, 40 dimension combinations, 242 series: 10 ms for 30 days, 42 ms for 1 year, 113 ms for 3 years (30 scrapes each). |
-| D6 | Key logins by CPA's `auth_index`. Put the operator's display name only on `omcpa_credential_info`, blank if it contains `@` | At v8.1.33 CPA hashes `type:file path`, so signing in again to the same file keeps the ID. OpenMetrics recommends an `_info` metric for descriptive labels. A display name exists only if the operator typed one. |
+| D6 | Key logins by CPA's `auth_index`. Put the operator's display name only on `omcpa_credential_info`, blank if it contains `@`, a URL or a key | At v8.1.33 CPA hashes `type:file path`, so signing in again to the same file keeps the ID. OpenMetrics recommends an `_info` metric for descriptive labels. A display name exists only if the operator typed one. |
 | D7 | Do not reuse `buildQuotaOverview` | It can clear stored cooldown evidence and makes extra CPA calls. A scrape must be read-only. |
 | D8 | Labels are limited to `model`, `provider`, `auth_index`, `type`, `window`, `name`, `version` | Unbounded labels exhaust memory (yopass, GHSA-6r69-c6wg-7g8m). CPA rejects unregistered models with 400 before routing. Client keys are left out. Window IDs can hold raw provider or plugin text (`internal/quota/antigravity.go`, `fetchPluginQuota`), spaces included, so a window whose ID contains `@`, a URL or a key is skipped, and a display name that does is blank. Usage labels are masked as the Trends page masks them, because a provider label can be an endpoint URL (added while building). `sample_limit` on the scrape is the backstop. |
 | D9 | Durations are summaries with `_sum` and `_count` only | The facts store sums and counts, so averages are exact and percentiles are impossible. |
@@ -215,7 +215,7 @@ func TestMetricsFailWhenUsageCannotBeRead(t *testing.T) {
 
 - [ ] **Step 2: Run** `go test ./internal/api -run TestMetrics` → the new tests FAIL.
 - [ ] **Step 3: Implement `collectCredentials(ctx context.Context, ch chan<- prometheus.Metric)`**, called after usage with a child of the scrape context limited to `cpaTimeout`.
-  - If the instance lookup, `clientForInstance` or the list fails, send `omcpa_cpa_up 0` and return. Do not log it: the metric reports it, and a log line per scrape would bury the service log.
+  - If the instance lookup, `clientForInstance` or the list fails, or the collector says CPA rejected the key, send `omcpa_cpa_up 0` and return. Do not log it: the metric reports it, and a log line per scrape would bury the service log.
   - Count trimmed `auth_index` values first and skip any that is empty or appears more than once.
   - Read snapshots, attempts and names once for all logins. If one of those reads fails, log it and omit only its metrics.
   - Skip a snapshot unless `snapshotMatchesFile`. Skip a window with a nil `UsedPercent` or an ID that is empty, repeated or contains `@`. Keep spaces in IDs.
@@ -226,12 +226,13 @@ func TestMetricsFailWhenUsageCannotBeRead(t *testing.T) {
 ### Task 4: The separate port
 
 **Files:**
-- Modify: `internal/app/app.go` (`App` struct, `Run`, `wrapListenError`)
+- Create: `internal/app/metrics.go` (`startMetrics`)
+- Modify: `internal/app/app.go` (`Run`, `wrapListenError`)
 - Test: `internal/app/app_test.go`
 
 **Interfaces:**
 - Consumes: `cfg.MetricsListenAddr`, `handler.MetricsHandler()`.
-- Produces: `App.metricsServer *http.Server`, nil when off.
+- Produces: `startMetrics`, which returns the running `*http.Server`, nil when off.
 
 - [ ] **Step 1: Write the failing tests**, with the environment setup of `TestRunReportsProcessListenAddressConflictWithoutLoggingListening`. Set `application.refreshScheduler = nil` before `Run`: on a new database those loops start by fetching exchange rates and holidays from the internet. Reserving a port and releasing it before `Run` leaves a small race, which these tests accept.
   - `TestRunServesOnlyMetricsOnTheMetricsAddress`: reserve two free loopback ports, run the app in a goroutine, poll until ready. `GET /metrics` is 200 and contains `omcpa_build_info` and `omcpa_cpa_up 0`. `GET /`, `/api/healthz` and `/debug/pprof/` on that port are 404. `POST /metrics` is 405. After cancelling the context, `Run` returns nil and both ports can be bound again.
@@ -256,9 +257,9 @@ func TestMetricsFailWhenUsageCannotBeRead(t *testing.T) {
   - The warning: the port has no sign-in. Anyone who can reach it can read models, spend, quota and the display names you set. Keep it off public networks, do not publish it or route a proxy to it, and admit only Prometheus.
   - What is exported, in one sentence, and that every metric describes itself in its `HELP` line. No metric table: the code owns the list.
   - A static `scrape_configs` example with `sample_limit: 20000` (raised in review: each model, provider and login combination is 11 samples).
-  - These queries: spend per day by login name, `sum by (name) (increase(omcpa_usage_cost_usd_total[1d]) * on (job, instance, auth_index) group_left (name) omcpa_credential_info)`; average duration by model, `sum by (model) (rate(omcpa_usage_request_duration_seconds_sum[5m])) / sum by (model) (rate(omcpa_usage_request_duration_seconds_count[5m]))`; and alert expressions for `omcpa_cpa_up == 0`, `omcpa_usage_collector_up == 0`, `omcpa_credential_quota_used_ratio > 0.9` and `omcpa_credential_quota_refresh_success == 0`.
+  - These queries: spend per day by login, `sum by (auth_index, name) (increase(omcpa_usage_cost_usd_total[1d]) * on (job, instance, auth_index) group_left (name) omcpa_credential_info)`; average duration by model, `sum by (model) (rate(omcpa_usage_request_duration_seconds_sum[5m])) / sum by (model) (rate(omcpa_usage_request_duration_seconds_count[5m]))`; and alert expressions for `omcpa_cpa_up == 0`, `omcpa_usage_collector_up == 0`, `omcpa_credential_quota_used_ratio > 0.9` and `omcpa_credential_quota_refresh_success == 0`, the last two without disabled logins, and `up == 0` for a failed scrape.
   - What to know: quota changes only when the console refreshes it (every six hours and after a reset by default), so check the observed timestamp. Pricing old unpriced requests raises the cost counter at once. An ID changes if its login file is renamed or moved. `omcpa_credential_unavailable 0` means CPA did not report the login unavailable; older gateways may not report it at all. Usage of a removed login stays in the counters but drops out of a query joined to `omcpa_credential_info`.
-- [ ] **Step 2: Update the other files.** Both Compose files and `docs/install/compose.md` pass `OMCPA_METRICS_LISTEN_ADDR: ${OMCPA_METRICS_LISTEN_ADDR:-}` and publish no port. The deviations row names `internal/api/metrics.go`, the listener in `internal/app/app.go` and the setting, with the verdict: keep ours; if upstream adds metrics, compare before adopting.
+- [ ] **Step 2: Update the other files.** Both Compose files and `docs/install/compose.md` pass `OMCPA_METRICS_LISTEN_ADDR: ${OMCPA_METRICS_LISTEN_ADDR:-}` and publish no port. The deviations row names `internal/api/metrics.go`, the listener in `internal/app/metrics.go` and the setting, with the verdict: keep ours; if upstream adds metrics, compare before adopting.
 - [ ] **Step 3: Run the checks**, in parallel where they do not share build output:
 
 ```bash

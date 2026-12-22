@@ -145,7 +145,7 @@ provider for quota.
 
 ### Queries and alerts
 
-Spend per login over the last day:
+Spend per login over the last day, without API connections:
 
 ```text
 sum by (auth_index, name) (
@@ -183,8 +183,11 @@ last values would keep an alert firing.
   file keeps it.
 - **`omcpa_credential_unavailable 0` means CPA did not report the login unavailable.** An older
   gateway may not report it at all.
-- **A removed login keeps its usage counters** but drops out of a query joined to
-  `omcpa_credential_info`.
+- **The spend query covers logins only.** `omcpa_credential_info` lists the logins CPA holds now,
+  so the join leaves out API connections and removed logins. For all spend, use
+  `sum by (provider) (increase(omcpa_usage_cost_usd_total[1d]))`.
+- **Short windows can read low.** A model, provider and login combination first appears with its
+  usage so far, and `increase()` does not count that first value. The console has the exact figure.
 - **Private values are hidden.** A model, provider or login ID that holds a URL, an email or
   a key in a recognized format appears as `redacted:` and a hash. A display name that holds one is
   blank, and a quota window whose ID holds one is left out. Not every provider's key format is
