@@ -51,6 +51,7 @@ type OpenAICompatibility struct {
 	ConnectionPool *ConnectionPoolConfig `json:"connection-pool,omitempty"`
 	Name           string                `json:"name"`
 	AuthIndex      string                `json:"auth-index,omitempty"`
+	AccountID      string                `json:"account-id,omitempty"`
 	Disabled       bool                  `json:"disabled"`
 	Prefix         string                `json:"prefix,omitempty"`
 	Priority       *int                  `json:"priority,omitempty"`
@@ -151,6 +152,7 @@ type APIKeyEntry struct {
 	ConnectionPool *ConnectionPoolConfig `json:"connection-pool,omitempty"`
 	APIKey         string                `json:"api-key"`
 	AuthIndex      string                `json:"auth-index,omitempty"`
+	AccountID      string                `json:"account-id,omitempty"`
 	ProxyURL       string                `json:"proxy-url,omitempty"`
 	Weight         *int                  `json:"weight,omitempty"`
 
@@ -264,6 +266,7 @@ func configuredModelRoutes(models []ModelAlias, prefix string) []ConfiguredModel
 type ConfiguredModelProvider struct {
 	EndpointHost   string
 	ID             string
+	AuthIndex      string
 	Family         string
 	Name           string
 	Prefix         string
@@ -703,7 +706,7 @@ func (c *Client) listConfiguredModelSnapshot(ctx context.Context, maxModelReads 
 			for _, model := range entry.Models {
 				identities = append(identities, model.Name, model.Alias)
 			}
-			addProvider(ConfiguredModelProvider{ID: fmt.Sprintf("%s-%d", family, entryIndex), Family: string(family), Prefix: entry.Prefix, EndpointHost: pricingEndpointHost(entry.ProviderRuntimeView().BaseURL), Channel: string(family), Priority: priorityOf(entry.Priority), Routes: configuredModelRoutes(entry.Models, entry.Prefix), ExcludedModels: entry.ExcludedModels}, identities)
+			addProvider(ConfiguredModelProvider{ID: fmt.Sprintf("%s-%d", family, entryIndex), AuthIndex: entry.AuthIndex, Family: string(family), Prefix: entry.Prefix, EndpointHost: pricingEndpointHost(entry.ProviderRuntimeView().BaseURL), Channel: string(family), Priority: priorityOf(entry.Priority), Routes: configuredModelRoutes(entry.Models, entry.Prefix), ExcludedModels: entry.ExcludedModels}, identities)
 			for _, m := range entry.Models {
 				name := strings.TrimSpace(m.Name)
 				if name != "" {

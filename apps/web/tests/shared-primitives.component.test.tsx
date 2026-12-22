@@ -14,6 +14,11 @@ import { RequestTooltipLayer } from '../src/features/usage/components/RequestToo
 import { resetHintWarmup } from '../src/shared/components/common/tooltipIntent';
 import { progressTasks } from '../src/shared/utils/progressTasks';
 import { AppDrawer } from '../src/shared/components/common/AppDrawer';
+import { recordPager } from '../src/shared/components/common/DrawerPager';
+import { recordProps } from '../src/shared/keyboard/useRecordKeys';
+import { buildNavGroups } from '../src/shared/components/common/navigation';
+import { CommandLauncher } from '../src/features/command/CommandLauncher';
+import { DataTable } from '../src/shared/components/common/DataTable';
 import { ConfirmAction } from '../src/shared/components/common/ConfirmAction';
 import { EmptyState } from '../src/shared/components/common/EmptyState';
 import { Fold } from '../src/shared/components/common/Fold';
@@ -89,6 +94,138 @@ describe('SectionHeading', () => {
   });
 });
 
+describe('CommandLauncher', () => {
+  beforeEach(() => { window.localStorage.setItem('omc-lang', 'en'); });
+
+  const navGroups = buildNavGroups([]);
+
+  it('opens on its key, lists what was typed and goes where Enter points', async () => {
+    installOmcApi();
+    const onNavigate = vi.fn();
+    renderWithOmc(<ThemeProvider><CommandLauncher navGroups={navGroups} isGatewayReady onNavigate={onNavigate} onRefresh={vi.fn()} /></ThemeProvider>, { route: '/' });
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    const field = await screen.findByRole('combobox', { name: 'Search and commands' });
+    expect(screen.getAllByRole('option')[0].textContent).toBe('Dashboard');
+
+    fireEvent.change(field, { target: { value: 'request-retry' } });
+    const [first] = screen.getAllByRole('option');
+    expect(first.getAttribute('aria-selected')).toBe('true');
+    expect(field.getAttribute('aria-activedescendant')).toBe(first.id);
+
+    // Enter that confirms an input method's candidate is not a choice from the list.
+    fireEvent.keyDown(field, { key: 'Enter', isComposing: true });
+    expect(onNavigate).not.toHaveBeenCalled();
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(onNavigate).toHaveBeenCalledExactlyOnceWith('/config?field=requestRetry');
+    await waitFor(() => expect(screen.queryByRole('combobox', { name: 'Search and commands' })).toBeNull());
+  });
+
+  it('leads to a model by the name people say, whatever it is called by', async () => {
+    const api = installOmcApi();
+    api.on('GET', '/management/model-square', () => ({
+      models: [{ id: 'coding-best', call_point: 'coding-best', vision: 'unknown' }], providers: [], partial: [],
+      routes: [{ provider_id: 'relay', upstream_model: 'claude-opus-5-6', call_point: 'coding-best' }],
+      model_info: { 'claude-opus-5-6': { id: 'anthropic/claude-opus-5.6', name: 'Anthropic: Claude Opus 5.6', input_modalities: [], output_modalities: [], supported_parameters: [] } },
+    }));
+    const onNavigate = vi.fn();
+    renderWithOmc(<ThemeProvider><CommandLauncher navGroups={navGroups} isGatewayReady onNavigate={onNavigate} onRefresh={vi.fn()} /></ThemeProvider>, { route: '/' });
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    const field = await screen.findByRole('combobox', { name: 'Search and commands' });
+    fireEvent.change(field, { target: { value: 'opus 5.6' } });
+    await waitFor(() => expect(screen.getAllByRole('option')[0].textContent).toBe('coding-bestAnthropic'));
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(onNavigate).toHaveBeenCalledExactlyOnceWith('/model-square?model=coding-best');
+  });
+
+  it('hands focus back after a command that acts in place', async () => {
+    installOmcApi();
+    const onRefresh = vi.fn();
+    renderWithOmc(<ThemeProvider><button type="button">before</button><CommandLauncher navGroups={navGroups} isGatewayReady onNavigate={vi.fn()} onRefresh={onRefresh} /></ThemeProvider>, { route: '/usage/events' });
+    const before = screen.getByRole('button', { name: 'before' });
+    act(() => before.focus());
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    const field = await screen.findByRole('combobox');
+    fireEvent.change(field, { target: { value: 'request records' } });
+    await waitFor(() => expect(screen.getAllByRole('option')[0].textContent).toContain('Request Records'));
+    // It is the page already on screen, so there is nowhere to move on to.
+    fireEvent.keyDown(field, { key: 'Enter' });
+    await waitFor(() => expect(document.activeElement).toBe(before));
+
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    const again = await screen.findByRole('combobox');
+    fireEvent.change(again, { target: { value: 'refresh' } });
+    fireEvent.keyDown(again, { key: 'Enter' });
+    expect(onRefresh).toHaveBeenCalledOnce();
+    await waitFor(() => expect(document.activeElement).toBe(before));
+  });
+
+  it('unfolds a header that has folded its search away before giving the search focus', async () => {
+    installOmcApi();
+    const Page = () => {
+      const [isFolded, setIsFolded] = React.useState(true);
+      return (
+        <main>
+          <div inert={isFolded}><input className="search-input" aria-label="Page search" /></div>
+          <button type="button" data-fold-control="restore" onClick={() => setIsFolded(false)}>Unfold</button>
+        </main>
+      );
+    };
+    renderWithOmc(<ThemeProvider><Page /><CommandLauncher navGroups={navGroups} isGatewayReady onNavigate={vi.fn()} onRefresh={vi.fn()} /></ThemeProvider>, { route: '/' });
+    fireEvent.keyDown(window, { key: '/' });
+    const search = screen.getByLabelText('Page search');
+    await waitFor(() => expect(document.activeElement).toBe(search));
+    expect(search.closest('[inert]')).toBeNull();
+  });
+
+  it('offers nothing that needs the gateway while CPA cannot be managed', async () => {
+    installOmcApi();
+    renderWithOmc(<ThemeProvider><CommandLauncher navGroups={navGroups} isGatewayReady={false} onNavigate={vi.fn()} onRefresh={vi.fn()} /></ThemeProvider>, { route: '/' });
+    fireEvent.click(screen.getByTestId('command-open'));
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Search and commands' }), { target: { value: 'request-retry' } });
+    expect(screen.queryByRole('option')).toBeNull();
+    expect(screen.getByText('No matches')).toBeTruthy();
+  });
+
+  it('stays shut over a drawer, whose unsaved draft it could otherwise leave behind', async () => {
+    installOmcApi();
+    renderWithOmc(
+      <ThemeProvider>
+        <AppDrawer open widthKey="record" title="Record">draft</AppDrawer>
+        <CommandLauncher navGroups={navGroups} isGatewayReady={false} onNavigate={vi.fn()} onRefresh={vi.fn()} />
+      </ThemeProvider>,
+      { route: '/' },
+    );
+    await waitFor(() => expect(document.querySelector('[data-slot="sheet-content"][data-open]')).toBeTruthy());
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    expect(screen.queryByTestId('command-palette')).toBeNull();
+  });
+
+  it('walks the rows that open something with J and K, and opens the focused one on Enter', () => {
+    installOmcApi();
+    const onOpen = vi.fn();
+    renderWithOmc(
+      <main>
+        <input aria-label="Filter" />
+        <DataTable
+          rowKey="id"
+          dataSource={[{ id: 'a' }, { id: 'b' }]}
+          columns={[{ key: 'id', dataIndex: 'id', title: 'Id' }]}
+          onRow={(row) => ({ onClick: () => onOpen(row.id) })}
+        />
+        <CommandLauncher navGroups={navGroups} isGatewayReady onNavigate={vi.fn()} onRefresh={vi.fn()} />
+      </main>,
+    );
+    fireEvent.keyDown(screen.getByLabelText('Filter'), { key: 'j' });
+    expect(document.activeElement).toBe(document.body);
+    fireEvent.keyDown(document.body, { key: 'j' });
+    fireEvent.keyDown(document.activeElement!, { key: 'j' });
+    expect(document.activeElement?.getAttribute('data-record')).toBe('b');
+    fireEvent.keyDown(document.activeElement!, { key: 'k' });
+    fireEvent.keyDown(document.activeElement!, { key: 'Enter' });
+    expect(onOpen).toHaveBeenCalledExactlyOnceWith('a');
+  });
+});
+
 describe('AppDrawer', () => {
   beforeEach(() => { window.localStorage.setItem('omc-lang', 'en'); });
 
@@ -127,6 +264,70 @@ describe('AppDrawer', () => {
     expect(screen.getByText('Body of request 42')).toBeTruthy();
     expect(document.querySelector('[data-slot="sheet-title"]')?.textContent).toBe('request 42');
     expect(document.querySelector('.app-drawer-footer-actions button')?.textContent).toBe('Copy request 42');
+  });
+
+  it('pages through its list from the keyboard, but not while something is being typed', () => {
+    installOmcApi();
+    const onStep = vi.fn();
+    const Host = () => {
+      const [record, setRecord] = React.useState('b');
+      const pager = recordPager(['a', 'b', 'c'], record, setRecord)!;
+      return (
+        <AppDrawer open widthKey="record" title={`Record ${record}`} pager={{ ...pager, onStep: (direction) => { onStep(direction); pager.onStep(direction); } }}>
+          <input aria-label="Note" />
+        </AppDrawer>
+      );
+    };
+    renderWithOmc(<Host />);
+    const panel = document.querySelector<HTMLElement>('[data-slot="sheet-content"]')!;
+    const title = () => document.querySelector('[data-slot="sheet-title"]')?.textContent;
+    expect(screen.getByRole('group', { name: '2 of 3' })).toBeTruthy();
+
+    fireEvent.keyDown(panel, { key: 'j' });
+    expect(title()).toBe('Record c');
+    const next = screen.getByRole<HTMLButtonElement>('button', { name: 'Next' });
+    expect(next.getAttribute('aria-disabled')).toBe('true');
+    // The button clicked to get here keeps focus at the end of the list, and the keys page from it.
+    expect(next.disabled).toBe(false);
+    onStep.mockClear();
+    fireEvent.click(next);
+    expect(onStep).not.toHaveBeenCalled();
+    fireEvent.keyDown(next, { key: 'k' });
+    expect(title()).toBe('Record b');
+    fireEvent.keyDown(panel, { key: 'j' });
+    // Past the end there is nowhere to go, and a caller that guards a draft is not asked about one.
+    onStep.mockClear();
+    fireEvent.keyDown(panel, { key: 'j' });
+    expect(onStep).not.toHaveBeenCalled();
+    // The keys these drawers had before still page them.
+    fireEvent.keyDown(panel, { key: '[' });
+    fireEvent.keyDown(panel, { key: 'ArrowUp', altKey: true });
+    expect(title()).toBe('Record a');
+
+    fireEvent.keyDown(screen.getByLabelText('Note'), { key: 'j' });
+    expect(title()).toBe('Record a');
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(title()).toBe('Record b');
+  });
+
+  it('returns focus to the record it last showed, not the one it was opened from', async () => {
+    installOmcApi();
+    const Host = () => {
+      const [record, setRecord] = React.useState<string | null>(null);
+      return (
+        <main>
+          {['a', 'b'].map((key) => <div key={key} {...recordProps(key, () => setRecord(key))}>{key}</div>)}
+          <AppDrawer open={record !== null} widthKey="record" title={record} pager={recordPager(['a', 'b'], record, setRecord)} record={record ?? undefined} onClose={() => setRecord(null)} />
+        </main>
+      );
+    };
+    const { container } = renderWithOmc(<Host />);
+    const row = container.querySelector<HTMLElement>('[data-record="a"]')!;
+    act(() => row.focus());
+    fireEvent.keyDown(row, { key: 'Enter' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(document.activeElement?.getAttribute('data-record')).toBe('b'));
   });
 
   it('remembers a dragged width per panel within the window\'s bounds, and forgets it on a click', async () => {
@@ -1126,7 +1327,11 @@ describe('Delegated tooltip cards', () => {
     render(
       <div>
         <DelegatedTooltipLayer />
-        <span data-testid="card" {...tipCard({ heading: 'Versus the previous period', rows: [{ label: 'Change', value: '+40.2%', tone: 'up' }], notes: ['Scaled from the robust average'] })}>40.2%</span>
+        <span data-testid="card" {...tipCard({ heading: 'Versus the previous period', rows: [
+          { label: 'Change', value: '+40.2%', tone: 'up' },
+          { label: 'North Relay', value: 'OAuth', mark: { iconId: 'Claude' } },
+          { label: 'Efforts', value: 'Low, xHigh', efforts: ['low', 'xhigh'] },
+        ], notes: ['Scaled from the robust average'] })}>40.2%</span>
         <span data-testid="echo" data-tip="1,234">1,234</span>
       </div>,
     );
@@ -1139,6 +1344,8 @@ describe('Delegated tooltip cards', () => {
     expect(popup.textContent).toContain('Change');
     expect(popup.textContent).toContain('+40.2%');
     expect(popup.textContent).toContain('Scaled from the robust average');
+    await waitFor(() => expect(within(popup as HTMLElement).getByText('North Relay').parentElement?.querySelector('img, svg, [style*="mask"]')).not.toBeNull());
+    expect([...popup.querySelectorAll('.effort-tag')].map(tag => tag.textContent)).toEqual(['Low', 'xHigh']);
 
     // The exact count equals what the element already prints, so the tap closes the card and opens nothing.
     const echo = screen.getByTestId('echo');
@@ -2324,7 +2531,7 @@ describe('InfoHint and SettingRow', () => {
       />,
     );
 
-    expect(container.querySelector('.settings-toggle-desc')).toBeNull();
+    expect(container.querySelector('.setting-desc')).toBeNull();
     const trigger = screen.getByRole('button', { name: 'More info: Time zone' });
 
     // Touch tap opens and closes the tooltip via Tooltip's `isTapReadable` contract.

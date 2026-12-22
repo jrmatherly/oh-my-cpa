@@ -4,7 +4,7 @@ const connections = [
   { name: 'Acceptance Keyless Relay', baseURL: 'https://keyless.acceptance.test/v1' },
 ];
 
-export async function runApiConnectionsAcceptance({ appURL, page, checkEventually }) {
+export async function runApiConnectionsAcceptance({ appURL, page, check, checkEventually }) {
   const connectionsPath = `${appURL}/api-connections`;
   const list = page.locator('.api-connections-page');
   const drawer = page.getByRole('dialog');
@@ -37,11 +37,16 @@ export async function runApiConnectionsAcceptance({ appURL, page, checkEventuall
 
   const queryAndHash = `?provider=${encodeURIComponent(keyedConnectionId)}&source=acceptance%20route#details`;
   for (const [entry, path] of [['canonical', connectionsPath], ['legacy', `${appURL}/ai-providers`]]) {
+    // The page spends `?provider=` as it opens the connection, so the address is caught as it passes.
+    const canonicalTarget = page.waitForURL(({ href }) => href === `${connectionsPath}${queryAndHash}`, { waitUntil: 'commit', timeout: 15_000 })
+      .then(() => true, () => false);
     await page.goto(`${path}${queryAndHash}`, { waitUntil: 'domcontentloaded' });
-    await checkEventually(`${entry} deep link keeps the query and hash on the canonical URL`,
-      () => page.url() === `${connectionsPath}${queryAndHash}`);
+    check(`${entry} deep link keeps the query and hash on the canonical URL`, await canonicalTarget);
     await checkEventually(`${entry} deep link opens the same connection drawer`,
       async () => await connectionName.isVisible() && (await connectionName.inputValue()) === connections[0].name);
+    const { searchParams } = new URL(page.url());
+    check(`${entry} deep link spends only its own parameter`,
+      !searchParams.has('provider') && searchParams.get('source') === 'acceptance route');
     if (await drawer.isVisible()) {
       await drawer.getByRole('button', { name: /^Cancel$/ }).click();
       await drawer.waitFor({ state: 'hidden' });
