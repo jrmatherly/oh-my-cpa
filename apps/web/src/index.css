@@ -1664,6 +1664,8 @@ body.is-row-dragging, body.is-row-dragging * { cursor: grabbing !important; user
     padding-inline: 4px;
     background: var(--bg);
   }
+  /* A record reached with J or K stops clear of that row; a list with its own dock sets its own. */
+  :where([data-record]) { scroll-margin-top: 72px; }
 }
 .toolbar-end { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-inline-start: auto; }
 

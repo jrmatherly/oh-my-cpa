@@ -88,6 +88,7 @@ export const ConfigPage: React.FC = () => {
   const draft = useConfigDraft();
   const isPhone = useIsPhoneViewport();
   const [isSourceFocused, setIsSourceFocused] = React.useState(false);
+  const [isBlockingDeparture, setIsBlockingDeparture] = React.useState(false);
   const [wordWrapOverride, setWordWrapOverride] = React.useState<SourceWrap | null>(null);
   const configRef = React.useRef<HTMLDivElement>(null);
   const sourceRef = React.useRef<HTMLDivElement>(null);
@@ -210,6 +211,7 @@ export const ConfigPage: React.FC = () => {
     setSearchParams(next, { replace: true });
   }, [requestedSection, requestedGroup, requestedField, searchParams, setActiveSection, setSearchParams, setSearchQuery, goToField, goToGroup]);
 
+  const isSaveSubmitted = saveMutation.isPending || !isDirty;
   React.useEffect(() => {
     if (!isDirty) return undefined;
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); };
@@ -643,13 +645,15 @@ export const ConfigPage: React.FC = () => {
       <ConfigSaveDialog review={saveReview} onCancel={cancelSaveReview} />
       {/* This page is not one the shell keeps (`HOT_ACTIVITY_ROUTES`): leaving unmounts it, and the
           draft and this guard with it, so there is nothing to clean up on the way out. */}
-      {isDirty && (
+      {(isDirty || isBlockingDeparture) && (
         <DepartureGuard
           when={isDirty}
-          // A save already on its way is not discarded by leaving, so it is not offered as one.
-          title={t(saveMutation.isPending ? 'cfg.leave_saving_title' : 'cfg.leave_title')}
-          description={t(saveMutation.isPending ? 'cfg.leave_saving_desc' : 'cfg.leave_desc')}
-          confirmLabel={t(saveMutation.isPending ? 'cfg.leave_saving_confirm' : 'cfg.dirty_bar_discard')}
+          // A save already on its way is not discarded by leaving, so it is not offered as one. When it
+          // lands while the question is open, the question stays as asked until it is answered.
+          title={t(isSaveSubmitted ? 'cfg.leave_saving_title' : 'cfg.leave_title')}
+          description={t(isSaveSubmitted ? 'cfg.leave_saving_desc' : 'cfg.leave_desc')}
+          confirmLabel={t(isSaveSubmitted ? 'cfg.leave_saving_confirm' : 'cfg.dirty_bar_discard')}
+          onBlockedChange={setIsBlockingDeparture}
         />
       )}
 

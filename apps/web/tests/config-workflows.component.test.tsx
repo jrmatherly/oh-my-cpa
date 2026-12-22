@@ -2,7 +2,9 @@ import React from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { createMemoryRouter, Link, RouterProvider } from 'react-router-dom';
 import { parseDocument } from 'yaml';
+import { ConfigPage } from '../src/features/config/ConfigPage';
 import { useConfigDraft } from '../src/features/config/components/useConfigDraft';
 import { ConfigGroupPanel } from '../src/features/config/components/ConfigGroupPanel';
 import { ConfigChangesButton } from '../src/features/config/components/ConfigChangesButton';
@@ -13,7 +15,9 @@ import { CONFIG_GROUPS } from '../src/shared/types/configSchema';
 import { getGoogleUltraPreset } from '../src/features/config/components/googleUltraPresets';
 import { I18nProvider } from '../src/shared/i18n';
 import { ApiError, api } from '../src/shared/api/client';
+import { ThemeProvider } from '../src/shared/theme';
 import type { ConfigScalarsResponse } from '../src/shared/types/configManagement';
+import { installOmcApi } from './support/omcApi';
 import { createTestQueryClient, renderWithOmc } from './support/render';
 
 const TEST_SCALARS_STUB: Pick<ConfigScalarsResponse, 'scalars' | 'supported_keys'> = {
@@ -1853,4 +1857,37 @@ describe('Config setting rows', () => {
       client.clear();
     }
   });
+});
+
+it('keeps the question about leaving open when the save it asks about lands', async () => {
+  installOmcApi().on('GET', '/management/config/backups', () => ({ backups: [] }));
+  const config = (port: number, revision: string) => ({ ...TEST_SCALARS_STUB, stored_layout: 'v8', revision, safe_yaml: `server:\n  port: ${port}\n` }) as unknown as ConfigScalarsResponse;
+  const read = vi.spyOn(api, 'getConfigScalars').mockResolvedValue(config(8317, 'r1'));
+  type Saved = Awaited<ReturnType<typeof api.patchConfig>>;
+  let land: (saved: Saved) => void = () => undefined;
+  const patch = vi.spyOn(api, 'patchConfig').mockImplementation(() => new Promise<Saved>((resolve) => { land = resolve; }));
+  const router = createMemoryRouter([
+    { path: '/config', element: <><Link to="/other">Elsewhere</Link><ConfigPage /></> },
+    { path: '/other', element: <p>Other page</p> },
+  ], { initialEntries: ['/config?field=port'] });
+  try {
+    renderWithOmc(<ThemeProvider><RouterProvider router={router} /></ThemeProvider>);
+    fireEvent.change(await screen.findByLabelText('Port'), { target: { value: '9000' } });
+    fireEvent.keyDown(window, { key: 's', ctrlKey: true });
+    const review = await screen.findByRole('dialog');
+    fireEvent.click(within(review).getByRole('button', { name: /save/i }));
+    await waitFor(() => expect(patch).toHaveBeenCalledOnce());
+    fireEvent.click(screen.getByText('Elsewhere'));
+    await screen.findByText('Leave while saving?');
+
+    read.mockResolvedValue(config(9000, 'r2'));
+    await act(async () => { land({ ...config(9000, 'r2'), status: 'ok' } as unknown as Saved); });
+    await waitFor(() => expect(document.querySelector('.has-dirty-bar')).toBeNull());
+    expect(screen.getByText('Leave while saving?')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Leave page' }));
+    expect(await screen.findByText('Other page')).toBeTruthy();
+  } finally {
+    read.mockRestore();
+    patch.mockRestore();
+  }
 });

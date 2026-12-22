@@ -159,6 +159,24 @@ describe('CommandLauncher', () => {
     await waitFor(() => expect(document.activeElement).toBe(before));
   });
 
+  it('unfolds a header that has folded its search away before giving the search focus', async () => {
+    installOmcApi();
+    const Page = () => {
+      const [isFolded, setIsFolded] = React.useState(true);
+      return (
+        <main>
+          <div inert={isFolded}><input className="search-input" aria-label="Page search" /></div>
+          <button type="button" data-fold-control="restore" onClick={() => setIsFolded(false)}>Unfold</button>
+        </main>
+      );
+    };
+    renderWithOmc(<ThemeProvider><Page /><CommandLauncher navGroups={navGroups} isGatewayReady onNavigate={vi.fn()} onRefresh={vi.fn()} /></ThemeProvider>, { route: '/' });
+    fireEvent.keyDown(window, { key: '/' });
+    const search = screen.getByLabelText('Page search');
+    await waitFor(() => expect(document.activeElement).toBe(search));
+    expect(search.closest('[inert]')).toBeNull();
+  });
+
   it('offers nothing that needs the gateway while CPA cannot be managed', async () => {
     installOmcApi();
     renderWithOmc(<ThemeProvider><CommandLauncher navGroups={navGroups} isGatewayReady={false} onNavigate={vi.fn()} onRefresh={vi.fn()} /></ThemeProvider>, { route: '/' });

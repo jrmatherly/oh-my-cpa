@@ -44,6 +44,9 @@ export async function runApiConnectionsAcceptance({ appURL, page, check, checkEv
     check(`${entry} deep link keeps the query and hash on the canonical URL`, await canonicalTarget);
     await checkEventually(`${entry} deep link opens the same connection drawer`,
       async () => await connectionName.isVisible() && (await connectionName.inputValue()) === connections[0].name);
+    const { searchParams } = new URL(page.url());
+    check(`${entry} deep link spends only its own parameter`,
+      !searchParams.has('provider') && searchParams.get('source') === 'acceptance route');
     if (await drawer.isVisible()) {
       await drawer.getByRole('button', { name: /^Cancel$/ }).click();
       await drawer.waitFor({ state: 'hidden' });

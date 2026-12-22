@@ -20,8 +20,15 @@ function focusPageSearch(): boolean {
   const search = [...document.querySelectorAll<HTMLInputElement>('main .search-input input, main input.search-input')]
     .find((input) => input.checkVisibility?.() ?? true);
   if (!search) return false;
-  search.focus();
-  search.select();
+  const focus = () => {
+    search.focus();
+    search.select();
+  };
+  // Request Records folds its header away as the list scrolls, and a folded search takes no focus.
+  if (search.closest('[inert]')) {
+    document.querySelector<HTMLElement>('main [data-fold-control="restore"]')?.click();
+    requestAnimationFrame(focus);
+  } else focus();
   return true;
 }
 
