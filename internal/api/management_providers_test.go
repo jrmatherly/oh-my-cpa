@@ -43,6 +43,12 @@ type providerFakeServerState struct {
 	unreadableGroups map[string]bool
 	// viewReads counts reads of the v8 view.
 	viewReads int
+	// patchStatusOverride makes PATCH /v8/management/config fail with the given
+	// HTTP status code without mutating storedGroups.
+	patchStatusOverride int
+	// configETagOverride overrides the strong ETag returned on the v8 view when a
+	// test simulates CPA advancing its configuration revision.
+	configETagOverride string
 	// hooksMu guards the hooks below, which a test installs before issuing any
 	// request and the serving goroutines read per request.
 	hooksMu sync.Mutex
@@ -207,6 +213,11 @@ func newProviderTestFixture(t *testing.T) providerTestFixture {
 		}
 		state.mu.Lock()
 		defer state.mu.Unlock()
+		if request.Method == http.MethodPatch && request.URL.Path == "/v8/management/config" && state.patchStatusOverride != 0 {
+			writer.WriteHeader(state.patchStatusOverride)
+			_, _ = writer.Write([]byte(`{"error":"simulated gateway patch failure"}`))
+			return
+		}
 		if serveProviderGroups(writer, request, state.providerList, func(family string) {
 			state.putCount++
 			if state.onGroupWrite != nil {
@@ -221,6 +232,9 @@ func newProviderTestFixture(t *testing.T) providerTestFixture {
 		switch {
 		case path == "/v8/management/config" && request.Method == http.MethodGet:
 			state.viewReads++
+			if state.configETagOverride != "" {
+				writer.Header().Set("ETag", state.configETagOverride)
+			}
 			view := map[string]any{"access": map[string]any{"api-keys": state.clientKeys}}
 			groups := map[string]any{}
 			for family, stored := range providerGroupsView(state.providerList, state.storedGroups) {
