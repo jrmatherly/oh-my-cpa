@@ -289,8 +289,9 @@ describe('AppDrawer', () => {
     expect(next.getAttribute('aria-disabled')).toBe('true');
     // The button clicked to get here keeps focus at the end of the list, and the keys page from it.
     expect(next.disabled).toBe(false);
+    onStep.mockClear();
     fireEvent.click(next);
-    expect(title()).toBe('Record c');
+    expect(onStep).not.toHaveBeenCalled();
     fireEvent.keyDown(next, { key: 'k' });
     expect(title()).toBe('Record b');
     fireEvent.keyDown(panel, { key: 'j' });

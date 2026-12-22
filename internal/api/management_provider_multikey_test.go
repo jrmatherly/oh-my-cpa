@@ -4023,6 +4023,21 @@ func TestGroupedConnectionsRound3HardeningRegressions(t *testing.T) {
 		applyFixture.handler.pendingRemapMu.Lock()
 		applyFixture.handler.pendingRemaps[0].Committed = true
 		applyFixture.handler.pendingRemapMu.Unlock()
+		// A failed local save is not the gateway's failure, and keeps the intent for another try.
+		if _, err := applyFixture.handler.repo.SQL().Exec(`CREATE TRIGGER block_prefs_insert BEFORE INSERT ON ui_preferences BEGIN SELECT RAISE(ABORT, 'disk full'); END; CREATE TRIGGER block_prefs_update BEFORE UPDATE ON ui_preferences BEGIN SELECT RAISE(ABORT, 'disk full'); END;`); err != nil {
+			t.Fatal(err)
+		}
+		resp, body = doJSON(t, applyFixture.client, http.MethodPost, applyRemapsURL+"/apply-shift-delete/resolve",
+			fmt.Sprintf(`{"action":"apply_shift","expected_config_version":%q,"expected_membership_tokens":%s}`, applyPending.Remaps[0].ConfigVersion, applyTokJSON))
+		if resp.StatusCode != http.StatusInternalServerError || !strings.Contains(string(body), providerPartialCommitCode) {
+			t.Fatalf("apply_shift with SQLite failure = %d %s, want 500 %s", resp.StatusCode, body, providerPartialCommitCode)
+		}
+		if !applyFixture.handler.hasPendingConnectionRemaps(ctx) {
+			t.Fatal("apply_shift lost the pending remap after a SQLite failure")
+		}
+		if _, err := applyFixture.handler.repo.SQL().Exec(`DROP TRIGGER block_prefs_insert; DROP TRIGGER block_prefs_update;`); err != nil {
+			t.Fatal(err)
+		}
 		resp, body = doJSON(t, applyFixture.client, http.MethodPost, applyRemapsURL+"/apply-shift-delete/resolve",
 			fmt.Sprintf(`{"action":"apply_shift","expected_config_version":%q,"expected_membership_tokens":%s}`, applyPending.Remaps[0].ConfigVersion, applyTokJSON))
 		if resp.StatusCode != http.StatusOK {

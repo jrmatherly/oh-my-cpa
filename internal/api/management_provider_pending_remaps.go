@@ -583,7 +583,7 @@ func (h *Handler) resolvePendingProviderRemap(writer http.ResponseWriter, reques
 		case remapApplied:
 			if commitErr != nil {
 				_ = h.recordAudit(request, "provider.pending_remap.resolve", "provider_pending_remap", remapID, "failure", auditDetails)
-				writeProviderWriteError(writer, commitErr)
+				h.writePendingRemapCommitError(writer, remapID, commitErr)
 				return
 			}
 			outcome = "applied"
@@ -701,7 +701,7 @@ func (h *Handler) resolvePendingProviderRemap(writer http.ResponseWriter, reques
 		cancel()
 		if commitErr != nil {
 			_ = h.recordAudit(request, "provider.pending_remap.resolve", "provider_pending_remap", remapID, "failure", auditDetails)
-			writeProviderWriteError(writer, commitErr)
+			h.writePendingRemapCommitError(writer, remapID, commitErr)
 			return
 		}
 		outcome = "applied"
@@ -759,4 +759,13 @@ func (h *Handler) resolvePendingProviderRemap(writer http.ResponseWriter, reques
 		Outcome:   outcome,
 		Remaining: remainingCount,
 	})
+}
+
+// writePendingRemapCommitError answers for overlays that could not be saved here
+// after CPA was read, which the facade's default would blame on the gateway.
+func (h *Handler) writePendingRemapCommitError(writer http.ResponseWriter, remapID string, err error) {
+	if h.logger != nil {
+		h.logger.Warn("failed to save a resolved pending provider metadata remap", "error", err.Error(), "id", remapID)
+	}
+	writeProviderWriteError(writer, &providerPartialCommitError{err: err})
 }

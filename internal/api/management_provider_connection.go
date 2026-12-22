@@ -2046,6 +2046,14 @@ func (h *Handler) hasPendingConnectionRemapsFor(ctx context.Context, families ..
 	return false
 }
 
+// logPendingRemapSaveFailure names the local failure behind a family that otherwise
+// only answers that it awaits the gateway.
+func (h *Handler) logPendingRemapSaveFailure(item pendingConnectionRemap, err error) {
+	if h.logger != nil {
+		h.logger.Warn("failed to save a reconciled pending provider metadata remap", "error", err.Error(), "id", item.ID, "family", item.TargetFamily)
+	}
+}
+
 // tryReconcilePendingConnectionRemaps retries any pending metadata remap once
 // CPA is readable again, serialized under the provider write gate without
 // blocking a caller that already holds the gate.
@@ -2160,6 +2168,7 @@ func (h *Handler) reconcilePendingConnectionRemapsWithClient(ctx context.Context
 		switch outcome {
 		case remapApplied:
 			if commitErr != nil {
+				h.logPendingRemapSaveFailure(item, commitErr)
 				markBlocked(item)
 				remaining = append(remaining, item)
 				continue
@@ -2171,6 +2180,7 @@ func (h *Handler) reconcilePendingConnectionRemapsWithClient(ctx context.Context
 				err := h.repo.PutPreference(sqliteCtx, repository.PreferencePendingProviderRemaps, nextPendingJSON)
 				sqliteCancel()
 				if err != nil {
+					h.logPendingRemapSaveFailure(item, err)
 					markBlocked(item)
 					remaining = append(remaining, item)
 					continue
