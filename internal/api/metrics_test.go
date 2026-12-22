@@ -142,8 +142,9 @@ func TestMetricsUsageValues(t *testing.T) {
 func TestMetricsFailWhenUsageCannotBeRead(t *testing.T) {
 	h := newMetricsTestHandler(t, credentialList())
 	_ = h.repo.ReadSQL().Close()
-	if code, _ := scrapeMetrics(h.MetricsHandler()); code != http.StatusInternalServerError {
-		t.Fatalf("status = %d, want 500", code)
+	code, body := scrapeMetrics(h.MetricsHandler())
+	if code != http.StatusInternalServerError || !strings.Contains(body, "usage could not be read") || strings.Contains(body, "sql:") {
+		t.Fatalf("want a 500 that hides the database error, got %d: %s", code, body)
 	}
 }
 
@@ -312,6 +313,15 @@ func TestMetricsDoNotWaitForAWriter(t *testing.T) {
 	if waited := time.Since(started); waited > 2*time.Second {
 		t.Errorf("the scrape waited %s for a writer", waited)
 	}
+}
+
+func TestMetricsDoNotResendARejectedKey(t *testing.T) {
+	h := newMetricsTestHandler(t, func(writer http.ResponseWriter, request *http.Request) {
+		t.Errorf("the scrape called %s", request.URL.Path)
+		credentialList(metricsTestLogin)(writer, request)
+	})
+	h.SetUsagePipeline(metricsTestPipeline{status: ingest.Status{AuthRejected: true}})
+	assertScrape(t, h, "omcpa_cpa_up 0")
 }
 
 func TestMetricsWithoutAnInstance(t *testing.T) {
