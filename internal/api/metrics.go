@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -51,13 +52,6 @@ var (
 	metricQuotaUsed      = prometheus.NewDesc("omcpa_credential_quota_used_ratio", "Share of the quota window used at the last reading, where 1 is all of it.", metricWindowLabels, nil)
 	metricQuotaReset     = prometheus.NewDesc("omcpa_credential_quota_reset_timestamp_seconds", "When the quota window resets.", metricWindowLabels, nil)
 	metricQuotaObserved  = prometheus.NewDesc("omcpa_credential_quota_observed_timestamp_seconds", "When the quota window was last read.", metricWindowLabels, nil)
-
-	metricDescs = []*prometheus.Desc{
-		metricBuildInfo, metricCPAUp,
-		metricRequests, metricFailures, metricTokens, metricCacheTokens, metricCost, metricPriced, metricDuration, metricTTFT,
-		metricCollectorUp, metricLastCapture, metricCoverageGaps,
-		metricCredentialInfo, metricDisabled, metricUnavailable, metricRefreshSuccess, metricQuotaUsed, metricQuotaReset, metricQuotaObserved,
-	}
 )
 
 // MetricsHandler serves Prometheus metrics without authentication, so it must never be
@@ -79,11 +73,9 @@ func (c metricsCollector) handler() http.Handler {
 	return promhttp.HandlerFor(registry, promhttp.HandlerOpts{})
 }
 
-func (c metricsCollector) Describe(ch chan<- *prometheus.Desc) {
-	for _, desc := range metricDescs {
-		ch <- desc
-	}
-}
+// Describe sends nothing, which registers the collector as unchecked: the metrics exist only
+// once a scrape has read them.
+func (c metricsCollector) Describe(chan<- *prometheus.Desc) {}
 
 func (c metricsCollector) Collect(ch chan<- prometheus.Metric) {
 	ctx, cancel := context.WithTimeout(context.Background(), metricsScrapeTimeout)
@@ -92,7 +84,7 @@ func (c metricsCollector) Collect(ch chan<- prometheus.Metric) {
 	if !c.collectUsage(ctx, ch) {
 		return
 	}
-	c.collectPipeline(ctx, ch)
+	c.collectPipeline(ch)
 	c.collectCredentials(ctx, ch)
 }
 
@@ -141,18 +133,14 @@ func (c metricsCollector) isPlainText(value string) bool {
 	return !strings.Contains(value, "@") && c.safeID(repository.UsageDimensionCredential, value) == value
 }
 
-func (c metricsCollector) collectPipeline(ctx context.Context, ch chan<- prometheus.Metric) {
+func (c metricsCollector) collectPipeline(ch chan<- prometheus.Metric) {
 	if c.h.usage == nil {
 		return
 	}
-	status, err := c.h.usage.Status(ctx)
-	if err != nil {
-		c.h.logger.Warn("metrics scrape could not read the usage collector's status", "error", err)
-		return
-	}
-	sendGauge(ch, metricCollectorUp, metricBool(status.Healthy))
-	sendCounter(ch, metricCoverageGaps, float64(status.Collector.CoverageGaps))
-	if captured := status.Collector.LastCaptureAt; captured != nil {
+	status, isHealthy := c.h.usage.CollectorStatus()
+	sendGauge(ch, metricCollectorUp, metricBool(isHealthy))
+	sendCounter(ch, metricCoverageGaps, float64(status.CoverageGaps))
+	if captured := status.LastCaptureAt; captured != nil {
 		sendGauge(ch, metricLastCapture, float64(captured.UnixMilli())/1000)
 	}
 }
@@ -167,19 +155,9 @@ func (c metricsCollector) collectCredentials(ctx context.Context, ch chan<- prom
 	}
 	// Two logins sharing an ID cannot be told apart in the stored readings, so neither is
 	// exported.
-	seen := map[string]int{}
-	for _, file := range files {
-		seen[strings.TrimSpace(file.AuthIndex)]++
-	}
-	files = slices.DeleteFunc(files, func(file management.AuthFile) bool {
-		index := strings.TrimSpace(file.AuthIndex)
-		return index == "" || seen[index] > 1
-	})
-	indexes := make([]string, len(files))
-	for position := range files {
-		files[position].AuthIndex = strings.TrimSpace(files[position].AuthIndex)
-		indexes[position] = files[position].AuthIndex
-	}
+	byIndex, claims := indexAuthFilesByAuthIndex(files)
+	maps.DeleteFunc(byIndex, func(index string, _ management.AuthFile) bool { return claims[index] > 1 })
+	indexes := slices.Collect(maps.Keys(byIndex))
 
 	names, namesErr := c.h.repo.ListCredentialDisplayNames(ctx, defaultInstanceID())
 	attempts, attemptsErr := c.h.repo.GetQuotaRefreshAttempts(ctx, indexes)
@@ -188,9 +166,9 @@ func (c metricsCollector) collectCredentials(ctx context.Context, ch chan<- prom
 		c.h.logger.Warn("metrics scrape could not read stored login state", "error", err)
 	}
 
-	for _, file := range files {
+	for index, file := range byIndex {
 		labels := []string{
-			c.safeID(repository.UsageDimensionCredential, file.AuthIndex),
+			c.safeID(repository.UsageDimensionCredential, index),
 			c.safeID(repository.UsageDimensionProvider, quota.DetectProvider(file.Type, file.Provider)),
 		}
 		if namesErr == nil {
@@ -202,11 +180,11 @@ func (c metricsCollector) collectCredentials(ctx context.Context, ch chan<- prom
 		}
 		sendGauge(ch, metricDisabled, metricBool(file.Disabled), labels...)
 		sendGauge(ch, metricUnavailable, metricBool(file.Unavailable), labels...)
-		if attempt, ok := attempts[file.AuthIndex]; ok && attemptsErr == nil {
+		if attempt, ok := attempts[index]; ok {
 			sendGauge(ch, metricRefreshSuccess, metricBool(attempt.Outcome == repository.QuotaRefreshAttemptSucceeded), labels...)
 		}
-		if snapshot, ok := snapshots[file.AuthIndex]; ok && snapshotsErr == nil && snapshotMatchesFile(file, snapshot) {
-			c.sendQuotaWindows(ch, normalizedQuotaFromSnapshot(file.AuthIndex, snapshot), labels)
+		if snapshot, ok := snapshots[index]; ok && snapshotMatchesFile(file, snapshot) {
+			c.sendQuotaWindows(ch, normalizedQuotaFromSnapshot(index, snapshot), labels)
 		}
 	}
 }
@@ -214,11 +192,7 @@ func (c metricsCollector) collectCredentials(ctx context.Context, ch chan<- prom
 func (c metricsCollector) listCredentials(ctx context.Context) ([]management.AuthFile, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.cpaTimeout)
 	defer cancel()
-	instance, err := c.h.repo.GetInstance(ctx, defaultInstanceID())
-	if err != nil {
-		return nil, err
-	}
-	client, err := c.h.clientForInstance(ctx, instance)
+	client, err := c.h.capabilityClient(ctx)
 	if err != nil {
 		return nil, err
 	}

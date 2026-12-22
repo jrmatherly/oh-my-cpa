@@ -673,36 +673,17 @@ func (a *App) Run(ctx context.Context) error {
 	if err != nil {
 		return wrapListenError("OMCPA_LISTEN_ADDR", a.cfg.ListenAddr, err)
 	}
-	var metricsListener net.Listener
-	var metricsServer *http.Server
-	if a.cfg.MetricsListenAddr != "" {
-		metricsListener, err = net.Listen("tcp", a.cfg.MetricsListenAddr)
-		if err != nil {
-			_ = listener.Close()
-			return wrapListenError("OMCPA_METRICS_LISTEN_ADDR", a.cfg.MetricsListenAddr, err)
-		}
-		// This port has no sign-in, so it serves nothing but the metrics.
-		mux := http.NewServeMux()
-		mux.Handle("GET /metrics", a.handler.MetricsHandler())
-		metricsServer = &http.Server{
-			Handler:           mux,
-			ReadHeaderTimeout: a.httpServer.ReadHeaderTimeout,
-			ReadTimeout:       a.httpServer.ReadTimeout,
-			WriteTimeout:      a.httpServer.WriteTimeout,
-			IdleTimeout:       a.httpServer.IdleTimeout,
-		}
+	// Two servers can each report one failure, so neither goroutine blocks.
+	serverErrors := make(chan error, 2)
+	metricsServer, err := a.startMetrics(serverErrors)
+	if err != nil {
+		_ = listener.Close()
+		return err
 	}
 	a.logger.Info("HTTP server listening", "addr", listener.Addr().String(), "base_path", a.cfg.BasePath)
-	serverErrors := make(chan error, 2)
 	go func() {
 		serverErrors <- a.httpServer.Serve(listener)
 	}()
-	if metricsServer != nil {
-		a.logger.Info("metrics server listening", "addr", metricsListener.Addr().String())
-		go func() {
-			serverErrors <- metricsServer.Serve(metricsListener)
-		}()
-	}
 
 	// Background loops run under a context this function owns, so every way out -
 	// a signal, a failed pipeline, a failed listener - stops them the same way.

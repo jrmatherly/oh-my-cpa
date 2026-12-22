@@ -146,7 +146,7 @@ func (r *Repository) GetInstance(ctx context.Context, id string) (domain.CPAInst
 	var lastSeen sql.NullInt64
 	var lastError sql.NullString
 	var createdAt, updatedAt int64
-	err := r.db.SQL.QueryRowContext(ctx, `
+	err := r.ReadSQL().QueryRowContext(ctx, `
 		SELECT id, name, base_url, usage_addr, management_key_ciphertext,
 		       management_key_nonce, status, last_seen_at, last_error, created_at, updated_at
 		FROM cpa_instances WHERE id = ?

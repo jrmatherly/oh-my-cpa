@@ -53,18 +53,14 @@ func newMetricsTestHandler(t *testing.T, cpa http.HandlerFunc) *Handler {
 	return NewHandler(config.Config{Version: "test", RequestTimeout: 5 * time.Second}, repo, cipher, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
 }
 
-func emptyCredentialList(writer http.ResponseWriter, _ *http.Request) {
-	_, _ = io.WriteString(writer, `{"files":[]}`)
-}
-
-func insertUsage(t *testing.T, h *Handler, model string, n int, ageMS int64) {
+func insertUsage(t *testing.T, h *Handler, provider, model string, n int, ageMS int64) {
 	t.Helper()
 	for index := range n {
 		if _, err := h.repo.SQL().Exec(`
 			INSERT INTO usage_events (instance_id, event_key, api_group_key, provider, model, auth_index,
 				timestamp_ms, latency_ms, cost_nanos, pricing_status, created_at_ms)
-			VALUES ('default', ?, 'group', 'claude', ?, 'a1', ?, 1500, 2500000000, 'priced', 0)`,
-			fmt.Sprintf("%s-%d-%d", model, ageMS, index), model, time.Now().UnixMilli()-ageMS); err != nil {
+			VALUES ('default', ?, 'group', ?, ?, 'a1', ?, 1500, 2500000000, 'priced', 0)`,
+			fmt.Sprintf("%s-%s-%d-%d", provider, model, ageMS, index), provider, model, time.Now().UnixMilli()-ageMS); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -92,10 +88,10 @@ func assertScrape(t *testing.T, h *Handler, lines ...string) string {
 }
 
 func TestMetricsUsageSurvivesFoldAndRetention(t *testing.T) {
-	h := newMetricsTestHandler(t, emptyCredentialList)
+	h := newMetricsTestHandler(t, credentialList())
 	const day = int64(86_400_000)
-	insertUsage(t, h, "opus", 5, 1000)
-	insertUsage(t, h, "opus", 5, 10*day)
+	insertUsage(t, h, "claude", "opus", 5, 1000)
+	insertUsage(t, h, "claude", "opus", 5, 10*day)
 	const requests = `omcpa_usage_requests_total{auth_index="a1",model="opus",provider="claude"} 10`
 	assertScrape(t, h, requests,
 		`omcpa_usage_cost_usd_total{auth_index="a1",model="opus",provider="claude"} 25`,
@@ -121,25 +117,48 @@ func TestMetricsUsageSurvivesFoldAndRetention(t *testing.T) {
 	assertScrape(t, h, requests)
 }
 
+func TestMetricsUsageValues(t *testing.T) {
+	h := newMetricsTestHandler(t, credentialList())
+	if _, err := h.repo.SQL().Exec(`
+		INSERT INTO usage_events (instance_id, event_key, api_group_key, provider, model, auth_index, timestamp_ms, created_at_ms,
+			input_tokens, output_tokens, cache_read_tokens, latency_ms, ttft_ms, failed, cost_nanos, pricing_status)
+		VALUES ('default', 'e1', 'g', 'claude', 'opus', 'a1', 1, 0, 100, 20, 7, 1500, 400, 0, 2500000000, 'priced'),
+			('default', 'e2', 'g', 'claude', 'opus', 'a1', 1, 0, 100, 20, 7, 1500, NULL, 0, 2500000000, 'priced'),
+			('default', 'e3', 'g', 'claude', 'opus', 'a1', 1, 0, 100, 20, 7, 1500, NULL, 1, NULL, 'unpriced')`); err != nil {
+		t.Fatal(err)
+	}
+	const labels = `{auth_index="a1",model="opus",provider="claude"}`
+	assertScrape(t, h, "omcpa_usage_requests_total"+labels+" 3",
+		"omcpa_usage_failures_total"+labels+" 1",
+		"omcpa_usage_priced_requests_total"+labels+" 2",
+		"omcpa_usage_cost_usd_total"+labels+" 5",
+		"omcpa_usage_cache_read_tokens_total"+labels+" 21",
+		`omcpa_usage_tokens_total{auth_index="a1",model="opus",provider="claude",type="prompt"} 321`,
+		`omcpa_usage_tokens_total{auth_index="a1",model="opus",provider="claude",type="completion"} 60`,
+		"omcpa_usage_time_to_first_token_seconds_sum"+labels+" 0.4",
+		"omcpa_usage_time_to_first_token_seconds_count"+labels+" 1")
+}
+
 func TestMetricsFailWhenUsageCannotBeRead(t *testing.T) {
-	h := newMetricsTestHandler(t, emptyCredentialList)
+	h := newMetricsTestHandler(t, credentialList())
 	_ = h.repo.ReadSQL().Close()
 	if code, _ := scrapeMetrics(h.MetricsHandler()); code != http.StatusInternalServerError {
 		t.Fatalf("status = %d, want 500", code)
 	}
 }
 
+// metricsTestPipeline leaves every other method nil: Status counts whole tables on the write
+// connection, so a scrape that called it would panic here.
 type metricsTestPipeline struct {
 	usagePipeline
-	status ingest.PipelineStatus
+	status    ingest.Status
+	isHealthy bool
 }
 
-func (p metricsTestPipeline) Status(context.Context) (ingest.PipelineStatus, error) {
-	return p.status, nil
-}
+func (p metricsTestPipeline) CollectorStatus() (ingest.Status, bool) { return p.status, p.isHealthy }
 
 func TestMetricsCollectorHealth(t *testing.T) {
-	h := newMetricsTestHandler(t, emptyCredentialList)
+	h := newMetricsTestHandler(t, credentialList())
 	body := assertScrape(t, h, `omcpa_build_info{version="test"} 1`)
 	for _, name := range []string{"omcpa_usage_collector_up", "omcpa_usage_last_capture_timestamp_seconds", "omcpa_usage_coverage_gaps_total"} {
 		if strings.Contains(body, name) {
@@ -147,20 +166,11 @@ func TestMetricsCollectorHealth(t *testing.T) {
 		}
 	}
 	captured := time.Unix(1_790_000_000, 0)
-	h.SetUsagePipeline(metricsTestPipeline{status: ingest.PipelineStatus{
-		Healthy: true, Collector: ingest.Status{CoverageGaps: 2, LastCaptureAt: &captured},
-	}})
+	h.SetUsagePipeline(metricsTestPipeline{isHealthy: true, status: ingest.Status{CoverageGaps: 2, LastCaptureAt: &captured}})
 	assertScrape(t, h, "omcpa_usage_collector_up 1", "omcpa_usage_coverage_gaps_total 2",
 		"omcpa_usage_last_capture_timestamp_seconds 1.79e+09")
-}
-
-// client_golang rejects a label that is not UTF-8, so one such name would fail every scrape.
-func TestMetricsSurviveInvalidUTF8(t *testing.T) {
-	h := newMetricsTestHandler(t, emptyCredentialList)
-	insertUsage(t, h, "bad\xffname", 1, 1000)
-	if body := assertScrape(t, h); !strings.Contains(body, "\nomcpa_usage_requests_total{") {
-		t.Errorf("the usage is missing:\n%s", body)
-	}
+	h.SetUsagePipeline(metricsTestPipeline{})
+	assertScrape(t, h, "omcpa_usage_collector_up 0")
 }
 
 const (
@@ -184,6 +194,15 @@ func saveMetricsSnapshot(t *testing.T, h *Handler, provider, windows string) {
 	}
 }
 
+func saveMetricsAttempt(t *testing.T, h *Handler, outcome string) {
+	t.Helper()
+	if err := h.repo.SaveQuotaRefreshAttempt(context.Background(), repository.QuotaRefreshAttemptRecord{
+		AuthIndex: "a1", AttemptedAtMS: 1_790_000_000_000, Outcome: outcome, Error: "person@example.com refused",
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func assertNoSample(t *testing.T, body, prefix string) {
 	t.Helper()
 	for line := range strings.Lines(body) {
@@ -196,11 +215,7 @@ func assertNoSample(t *testing.T, body, prefix string) {
 func TestMetricsQuota(t *testing.T) {
 	h := newMetricsTestHandler(t, credentialList(metricsTestLogin))
 	saveMetricsSnapshot(t, h, "claude", `[{"id":"five_hour","used_percent":0.5,"reset_at_ms":1800000000000}]`)
-	if err := h.repo.SaveQuotaRefreshAttempt(context.Background(), repository.QuotaRefreshAttemptRecord{
-		AuthIndex: "a1", AttemptedAtMS: 1_790_000_000_000, Outcome: repository.QuotaRefreshAttemptFailed, Error: "person@example.com refused",
-	}); err != nil {
-		t.Fatal(err)
-	}
+	saveMetricsAttempt(t, h, repository.QuotaRefreshAttemptFailed)
 	body := assertScrape(t, h, "omcpa_cpa_up 1",
 		`omcpa_credential_info{auth_index="a1",name="",provider="claude"} 1`,
 		`omcpa_credential_disabled{auth_index="a1",provider="claude"} 0`,
@@ -214,34 +229,34 @@ func TestMetricsQuota(t *testing.T) {
 	}
 }
 
-func TestMetricsNeverExposeAnEmail(t *testing.T) {
+func TestMetricsLoginStateAndWindowReadingTime(t *testing.T) {
+	h := newMetricsTestHandler(t, credentialList(strings.NewReplacer(`"disabled":false`, `"disabled":true`, `"unavailable":false`, `"unavailable":true`).Replace(metricsTestLogin)))
+	saveMetricsSnapshot(t, h, "claude", `[{"id":"five_hour","used_percent":10,"observed_at_ms":1780000000000}]`)
+	assertScrape(t, h, `omcpa_credential_disabled{auth_index="a1",provider="claude"} 1`,
+		`omcpa_credential_unavailable{auth_index="a1",provider="claude"} 1`,
+		`omcpa_credential_quota_observed_timestamp_seconds{auth_index="a1",provider="claude",window="five_hour"} 1.78e+09`)
+}
+
+func TestMetricsExportOnlyPlainDisplayNames(t *testing.T) {
 	h := newMetricsTestHandler(t, credentialList(metricsTestLogin))
-	stored, err := h.repo.SetCredentialDisplayName(context.Background(), "default", metricsTestLoginName, "Primary seat", 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	first := assertScrape(t, h, `omcpa_credential_info{auth_index="a1",name="Primary seat",provider="claude"} 1`)
-	if _, err := h.repo.SetCredentialDisplayName(context.Background(), "default", metricsTestLoginName, "me@example.com", stored.Version); err != nil {
-		t.Fatal(err)
-	}
-	second := assertScrape(t, h, `omcpa_credential_info{auth_index="a1",name="",provider="claude"} 1`)
-	if strings.Contains(first+second, "example.com") {
-		t.Errorf("an email reached the metrics:\n%s\n%s", first, second)
+	var version int64
+	for name, want := range map[string]string{"Primary seat": "Primary seat", "me@example.com": "", "https://example.com": "", "sk-abcdefgh12345678": ""} {
+		stored, err := h.repo.SetCredentialDisplayName(context.Background(), "default", metricsTestLoginName, name, version)
+		if err != nil {
+			t.Fatal(err)
+		}
+		version = stored.Version
+		assertScrape(t, h, fmt.Sprintf(`omcpa_credential_info{auth_index="a1",name=%q,provider="claude"} 1`, want))
 	}
 }
 
-func TestMetricsSkipDuplicateWindowIDs(t *testing.T) {
+func TestMetricsExportOnlyPlainUniqueWindowIDs(t *testing.T) {
 	h := newMetricsTestHandler(t, credentialList(metricsTestLogin))
-	saveMetricsSnapshot(t, h, "claude", `[{"id":"w","used_percent":1},{"id":"w","used_percent":2}]`)
-	assertScrape(t, h, `omcpa_credential_quota_used_ratio{auth_index="a1",provider="claude",window="w"} 0.01`)
-}
-
-func TestMetricsSkipWindowIDsWithAnEmail(t *testing.T) {
-	h := newMetricsTestHandler(t, credentialList(metricsTestLogin))
-	saveMetricsSnapshot(t, h, "claude", `[{"id":"ag_Gemini Models_week","used_percent":1},{"id":"pool me@example.com","used_percent":2}]`)
+	saveMetricsSnapshot(t, h, "claude", `[{"id":"ag_Gemini Models_week","used_percent":1},{"id":"ag_Gemini Models_week","used_percent":2},
+		{"id":"pool me@example.com","used_percent":3},{"id":"https://pool.example.com","used_percent":4},{"id":"sk-abcdefgh12345678","used_percent":5}]`)
 	body := assertScrape(t, h, `omcpa_credential_quota_used_ratio{auth_index="a1",provider="claude",window="ag_Gemini Models_week"} 0.01`)
-	if strings.Contains(body, "@") {
-		t.Errorf("an email reached the metrics:\n%s", body)
+	if series := strings.Count(body, "\nomcpa_credential_quota_used_ratio{"); series != 1 {
+		t.Errorf("%d windows exported, want 1:\n%s", series, body)
 	}
 }
 
@@ -264,7 +279,7 @@ func TestMetricsIgnoreAnotherLoginsReading(t *testing.T) {
 
 func TestMetricsKeepUsageWhenCPAHangs(t *testing.T) {
 	h := newMetricsTestHandler(t, func(_ http.ResponseWriter, request *http.Request) { <-request.Context().Done() })
-	insertUsage(t, h, "opus", 1, 1000)
+	insertUsage(t, h, "claude", "opus", 1, 1000)
 	started := time.Now()
 	code, body := scrapeMetrics(metricsCollector{h: h, cpaTimeout: 50 * time.Millisecond}.handler())
 	if code != http.StatusOK || time.Since(started) > 2*time.Second {
@@ -278,8 +293,29 @@ func TestMetricsKeepUsageWhenCPAHangs(t *testing.T) {
 	assertNoSample(t, body, "omcpa_credential_")
 }
 
+// Fact folds and retention can hold the single write connection for seconds.
+func TestMetricsDoNotWaitForAWriter(t *testing.T) {
+	h := newMetricsTestHandler(t, credentialList(metricsTestLogin))
+	saveMetricsAttempt(t, h, repository.QuotaRefreshAttemptSucceeded)
+	tx, err := h.repo.SQL().Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Exec(`UPDATE quota_refresh_attempts SET error = 'open'`); err != nil {
+		t.Fatal(err)
+	}
+	started := time.Now()
+	assertScrape(t, h, "omcpa_cpa_up 1",
+		`omcpa_credential_info{auth_index="a1",name="",provider="claude"} 1`,
+		`omcpa_credential_quota_refresh_success{auth_index="a1",provider="claude"} 1`)
+	if waited := time.Since(started); waited > 2*time.Second {
+		t.Errorf("the scrape waited %s for a writer", waited)
+	}
+}
+
 func TestMetricsWithoutAnInstance(t *testing.T) {
-	h := newMetricsTestHandler(t, emptyCredentialList)
+	h := newMetricsTestHandler(t, credentialList())
 	if _, err := h.repo.SQL().Exec(`DELETE FROM cpa_instances`); err != nil {
 		t.Fatal(err)
 	}
@@ -307,7 +343,7 @@ func TestMetricsDoNotWrite(t *testing.T) {
 
 func TestMetricsPassPrometheusLint(t *testing.T) {
 	h := newMetricsTestHandler(t, credentialList(metricsTestLogin))
-	insertUsage(t, h, "opus", 1, 1000)
+	insertUsage(t, h, "claude", "opus", 1, 1000)
 	saveMetricsSnapshot(t, h, "claude", `[{"id":"five_hour","used_percent":10,"reset_at_ms":1800000000000}]`)
 	if _, err := h.repo.SetCredentialDisplayName(context.Background(), "default", metricsTestLoginName, "Primary seat", 0); err != nil {
 		t.Fatal(err)
@@ -319,28 +355,17 @@ func TestMetricsPassPrometheusLint(t *testing.T) {
 }
 
 func TestMetricsHideSensitiveUsageLabels(t *testing.T) {
-	h := newMetricsTestHandler(t, emptyCredentialList)
-	for _, provider := range []string{"https://one.example.com/v1?key=abc", "https://two.example.com/v1", "me@example.com", "you@example.com"} {
-		insertUsage(t, h, provider, 1, 1000)
-		if _, err := h.repo.SQL().Exec(`UPDATE usage_events SET provider = model, model = 'opus' WHERE model = ?`, provider); err != nil {
-			t.Fatal(err)
-		}
+	h := newMetricsTestHandler(t, credentialList())
+	// client_golang rejects a label that is not UTF-8, so the last one would fail every scrape.
+	providers := []string{"https://one.example.com/v1?key=abc", "https://two.example.com/v1", "me@example.com", "you@example.com", "bad\xffname"}
+	for _, provider := range providers {
+		insertUsage(t, h, provider, "opus", 1, 1000)
 	}
 	body := assertScrape(t, h)
 	if strings.Contains(body, "example.com") {
 		t.Errorf("a URL or email reached the metrics:\n%s", body)
 	}
-	if series := strings.Count(body, "\nomcpa_usage_requests_total{"); series != 4 {
+	if series := strings.Count(body, "\nomcpa_usage_requests_total{"); series != len(providers) {
 		t.Errorf("%d request series, want one per provider:\n%s", series, body)
 	}
-}
-
-func TestMetricsHideSensitiveNamesAndWindows(t *testing.T) {
-	h := newMetricsTestHandler(t, credentialList(metricsTestLogin))
-	saveMetricsSnapshot(t, h, "claude", `[{"id":"https://pool.example.com","used_percent":1},{"id":"sk-abcdefgh12345678","used_percent":2}]`)
-	if _, err := h.repo.SetCredentialDisplayName(context.Background(), "default", metricsTestLoginName, "sk-abcdefgh12345678", 0); err != nil {
-		t.Fatal(err)
-	}
-	body := assertScrape(t, h, `omcpa_credential_info{auth_index="a1",name="",provider="claude"} 1`)
-	assertNoSample(t, body, "omcpa_credential_quota_used_ratio")
 }

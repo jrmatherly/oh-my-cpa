@@ -190,6 +190,7 @@ const dashboardTailBuckets = 4
 // it to drain CPA's queue. Wired by app.New; nil when ingestion is disabled.
 type usagePipeline interface {
 	Status(ctx context.Context) (ingest.PipelineStatus, error)
+	CollectorStatus() (status ingest.Status, isHealthy bool)
 	RefreshNow(ctx context.Context) (ingest.RefreshNowResult, error)
 }
 

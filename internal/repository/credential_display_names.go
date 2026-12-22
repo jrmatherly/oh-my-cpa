@@ -46,7 +46,7 @@ func (r *Repository) ListCredentialDisplayNames(ctx context.Context, instanceID 
 	if instanceID == "" {
 		return result, nil
 	}
-	rows, err := r.SQL().QueryContext(ctx, `
+	rows, err := r.ReadSQL().QueryContext(ctx, `
 		SELECT file_name, display_name, version, created_at_ms, updated_at_ms
 		FROM credential_display_names
 		WHERE instance_id = ?`, instanceID)
