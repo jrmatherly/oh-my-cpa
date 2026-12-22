@@ -55,7 +55,7 @@ table says why each override with a recorded advisory exists.
 | Dependency | Advisory | Dependency path |
 | --- | --- | --- |
 | KaTeX | GHSA-238p-pmpm-9mq7 | Markdown math rendering through OpenUI |
-| parse5 | GHSA-wp8c-jm64-5g84 | HTML parsing in the Scalar API reference, `rehype-katex` and jsdom |
+| parse5 | GHSA-wp8c-jm64-5g84 | jsdom, the DOM the component tests render into, and `rehype-katex` outside a browser |
 | semver 6 and 7 | GHSA-rfgr-cjwv-66j6 | `@babel/core` and sharp build tooling |
 | sharp | GHSA-wq5f-xc86-pv6w | Wrangler / Miniflare demonstration tooling and the Next.js docs site |
 | source-map-js | GHSA-68fv-2mgg-jv7q | Vite / PostCSS source-map processing |
@@ -71,7 +71,9 @@ the resolved graph. The KaTeX override crosses the minor version requested by it
 parents, so check their mathematical rendering when changing it. The zod override
 crosses the major version the same way — `@ag-ui/core@0.0.53` asks for `^3.22.4` —
 so Agent and Playground event parsing is what to exercise when changing it. The parse5
-override lifts `hast-util-from-html` from 7 to 8; build the API reference when changing it.
+override crosses the major version `hast-util-from-html` asks for; run `pnpm test:components`
+when changing it. It does not reach the console, which parses with the browser's own
+`DOMParser`, or the API reference page, which ships Scalar's prebuilt bundle.
 
 ## Trusted plugin pages
 

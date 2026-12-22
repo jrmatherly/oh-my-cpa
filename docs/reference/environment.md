@@ -3,8 +3,8 @@
 Everything is an environment variable. The binary also reads `.env` from its working
 directory (`OMCPA_ENV_FILE` names another file); real environment variables win.
 `internal/config/config.go` is authoritative, and a malformed value stops start-up with
-a message naming the variable. Exceptions include: an unrecognised `OMCPA_ANALYTICS_CACHE`,
-`OMCPA_STATE_CONDITIONAL_REFRESH` or `TZ` falls back to the default,
+a message naming the variable. Exceptions include: an unrecognised `OMCPA_ANALYTICS_CACHE`
+or `OMCPA_STATE_CONDITIONAL_REFRESH` falls back to the default,
 `OMCPA_GOOGLE_FONTS_URL` is checked only when a font is installed, and `OMCPA_PUBLIC_URL`
 is not checked: anything but an `https://` URL leaves the session cookie without `Secure`.
 
