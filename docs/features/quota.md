@@ -67,7 +67,7 @@ credential-wide CPA reset, leaving independent model cooldowns intact.
 
 ## Window warmup
 
-OAuth management's **Warmup settings** drawer holds warmup
+OAuth Management's **Warmup settings** drawer holds warmup
 tasks. A task names one credential and one trigger: after a quota window resets, daily at
 a chosen time and zone, or every N hours from an anchor. Its model stays empty by default:
 the run then uses the credential's cheapest model priced above zero, so the request neither
@@ -95,7 +95,7 @@ automatically. Each task keeps its newest 50 run records.
 
 ## Auto-pause
 
-OAuth management's **Auto-pause** drawer (`omc_quota_auto_pause`) configures global 5-hour,
+OAuth Management's **Auto-pause** drawer (`omc_quota_auto_pause`) configures global 5-hour,
 weekly, and monthly used-percentage thresholds (`1–99%` active; `100%` or unset disables
 pausing), with optional per-credential overrides (`inherit`, `custom`, or `off`) in the
 credential details drawer. The console states each rule as remaining quota with a per-window

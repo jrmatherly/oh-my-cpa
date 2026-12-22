@@ -51,8 +51,8 @@ body:
     id: cpa-version
     attributes:
       label: CLIProxyAPI version
-      description: Shown on the System Information page. Oh My CPA requires CPA v8.0.0 or later.
-      placeholder: v8.0.0
+      description: Shown on the System Information page. Oh My CPA requires CPA v8.1.29 or later.
+      placeholder: v8.1.29
     validations:
       required: true
   - type: dropdown

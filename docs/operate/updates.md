@@ -81,7 +81,7 @@ Security boundary:
 - The token is an HMAC of `OMCPA_MASTER_KEY`. Neither container stores it, and it is
   not logged. Changing the master key needs no step here: the updater reads the
   console's current value from Docker.
-- The updater accepts a product name and an optional route from OMC Settings → Network
+- The updater accepts a product name, the signed release manifest and an optional route from OMC Settings → Network
   proxy: a proxy URL, `direct`, or nothing for the daemon's own configuration. It
   validates the proxy's protocol and address before downloading.
   It never takes an image, a container name or a command from the console.

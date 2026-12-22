@@ -100,7 +100,7 @@ Every script under `scripts/` lives in a purpose-scoped subdirectory. No loose s
 - `native-release-smoke.mjs`: Extracts and smoke-tests the packaged Linux native archive built during release.
 - `native-release.mjs`: Cross-compiles and packages all 8 native release targets (`--web-only`, `--target`, `--finalize`, `--verify`).
 - `native-release.test.mjs`: Unit tests for native release planning, archive staging, embedded console checks and checksum verification.
-- `readme-screenshot-readiness.mjs`: Browser helpers that wait for settled page content before a README capture.
+- `readme-screenshot-readiness.mjs`: Browser helpers that check font coverage and wait for settled content before a README capture.
 - `readme-screenshots.mjs`: Captures README screenshots (`docs/images/readme/*.webp`) from a demo-mode OMC binary.
 - `release-identity.mjs`: Verifies release tag-to-commit immutability against GitHub refs at each publication step.
 - `release-plan.mjs`: Validates semver release tags, package manifest versions and Docker/GitHub `latest` promotion eligibility.
