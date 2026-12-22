@@ -38,8 +38,10 @@ if changed '^(apps/web/src|apps/web/tests|scripts/acceptance)/'; then
   changed '^apps/web/src/.*\.tsx?$' && add "pnpm check:feedback"
   changed '^apps/web/src/shared/i18n/' && add "pnpm check-i18n"
 fi
-changed '^scripts/.*\.(mjs|ts)$' && add "pnpm type-check:tooling" && add "pnpm test:self"
-changed '\.md$' && add "pnpm check-docs"
+changed '^scripts/.*\.(mjs|ts)$' && add "pnpm type-check:tooling"
+changed '^scripts/.*\.(mjs|ts)$|^(apps/site|deploy)/' && add "pnpm test:self"
+if changed '^(docs|apps/site)/'; then add "pnpm verify:docs"   # runs check-docs first
+elif changed '\.md$'; then add "pnpm check-docs"; fi
 changed '^\.github/workflows/' && add "pnpm verify:workflow:lint"
 changed '^(internal/api|internal/demo)/' && add "pnpm check:demo"
 changed '^internal/api/' && add "pnpm check:openapi"
