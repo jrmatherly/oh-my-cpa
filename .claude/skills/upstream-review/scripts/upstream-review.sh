@@ -182,7 +182,7 @@ case "$cmd" in
       rc=$?
       [ "$rc" -eq 1 ] || { echo "ERROR: merge-tree failed (exit $rc): $out" >&2; exit 2; }
       echo "  CONFLICTS in:"; echo "$out" | sed '1d;/^$/,$d' | sed 's/^/    /'
-      echo "  Resolve per the deviations table in SKILL.md, or cherry-pick around them."
+      echo "  Resolve per the table in .claude/skills/upstream-review/deviations.md, or cherry-pick around them."
       exit 1
     fi ;;
   --github)

@@ -7,8 +7,8 @@
 # their link to the Chinese source. Run this after `git merge` (conflicts and all) and it
 # converges the tree again. It is idempotent: a second run changes nothing.
 #
-# It does three things, and nothing else (the hand-edited files are in the skill's "English only"
-# section):
+# It does three things, and nothing else (the hand-edited files are in the skill's
+# english-only.md):
 #   1. removes the catalogs this fork does not ship;
 #   2. makes each English domain file a plain object, since it is now the source it was checked against;
 #   3. removes the Chinese number style's label from en/settings.ts.

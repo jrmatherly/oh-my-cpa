@@ -153,7 +153,7 @@ draft_pull_request() {
   if [ -n "$conflicts" ]; then
     git merge --abort
     git checkout -q --detach "$base"
-    draft="No draft: the merge conflicts in files the English-only script does not settle. Resolve them per the deviations table in a session.$(fenced "$(head -50 <<<"$conflicts")")"
+    draft="No draft: the merge conflicts in files the English-only script does not settle. Resolve them per \`.claude/skills/upstream-review/deviations.md\` in a session.$(fenced "$(head -50 <<<"$conflicts")")"
     return 0
   fi
   # The rewrite exits 1 while Chinese it has no phrase for remains; the check below reports it.

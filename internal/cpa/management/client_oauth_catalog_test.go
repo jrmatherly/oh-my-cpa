@@ -433,7 +433,7 @@ func TestOAuthCatalogWatermarkCacheSkipsUnchangedCredentials(t *testing.T) {
 			snapshot := slices.Clone(files)
 			mu.Unlock()
 			_ = json.NewEncoder(writer).Encode(map[string]any{"files": snapshot})
-		case "/v8/management/config": // the fork reads aliases from the view (upstream-review SKILL.md)
+		case "/v8/management/config": // the fork reads aliases from the view (upstream-review deviations.md)
 			mu.Lock()
 			etag := configETag
 			mu.Unlock()
