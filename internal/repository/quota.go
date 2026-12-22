@@ -513,7 +513,7 @@ func (r *Repository) LatestErrorEventID(ctx context.Context) (int64, error) {
 		return 0, errors.New("repository is not initialized")
 	}
 	var maxID int64
-	// Every credential-list read takes this mark, so it must not wait for a writer. Missing an
+	// Every shared credential-list read takes this mark, so it must not wait for a writer. Missing an
 	// uncommitted event only lowers it.
 	if err := r.ReadSQL().QueryRowContext(ctx, `SELECT COALESCE(MAX(id), 0) FROM error_events`).Scan(&maxID); err != nil {
 		return 0, fmt.Errorf("read latest error event id: %w", err)

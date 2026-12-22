@@ -3969,6 +3969,7 @@ func TestAuthFilesSharedCacheCoalescesQuotaAndConsoleReadsWithoutStaleCooldownCl
 		disabled       bool
 		credName       = "codex-1.json"
 		includeAdded   bool
+		cooling        bool
 		failCredRead   bool
 		credReads      atomic.Int64
 		cooldownResets atomic.Int64
@@ -4026,10 +4027,14 @@ func TestAuthFilesSharedCacheCoalescesQuotaAndConsoleReadsWithoutStaleCooldownCl
 			time.Sleep(5 * time.Millisecond)
 			mu.Lock()
 			isDisabled := disabled
+			isCooling := cooling
 			curName := credName
 			withAdded := includeAdded
 			mu.Unlock()
 			status := "active"
+			if isCooling {
+				status = "error"
+			}
 			if isDisabled {
 				status = "disabled"
 			}
@@ -4042,7 +4047,7 @@ func TestAuthFilesSharedCacheCoalescesQuotaAndConsoleReadsWithoutStaleCooldownCl
 				"account_type": "oauth",
 				"status":       status,
 				"disabled":     isDisabled,
-				"unavailable":  false,
+				"unavailable":  isCooling,
 			}}
 			if withAdded {
 				files = append(files, map[string]any{
@@ -4331,6 +4336,9 @@ func TestAuthFilesSharedCacheCoalescesQuotaAndConsoleReadsWithoutStaleCooldownCl
 				}},
 			},
 		},
+	})
+	// In a batch of its own: idx-added alone already forces the live check.
+	appHandler.processAutoPauseSignals(context.Background(), map[string]quotaAutoPauseSignal{
 		"idx-1": {
 			timestampMS: currentNow.UnixMilli(),
 			signal: &usage.QuotaSignalSnapshot{
@@ -4394,6 +4402,10 @@ func TestAuthFilesSharedCacheCoalescesQuotaAndConsoleReadsWithoutStaleCooldownCl
 	nowMu.Lock()
 	currentNow = currentNow.Add(10 * time.Second)
 	nowMu.Unlock()
+	// CPA still lists the credential as cooling down; one it lists as active is not due a reset.
+	mu.Lock()
+	cooling = true
+	mu.Unlock()
 	// Prime warm snapshot with enabled codex-1.json at idx-1.
 	if resp, raw := getJSON(t, client, baseURL+"/omc/api/v1/management/auth-files"); resp.StatusCode != http.StatusOK {
 		t.Fatalf("prime warm /auth-files status = %d body = %s", resp.StatusCode, raw)

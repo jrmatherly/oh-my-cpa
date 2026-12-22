@@ -139,8 +139,8 @@ var OPENAI_COMPATIBILITY_GROUPS_PATH = []string{"api-keys", "openai-compatibilit
 
 // configViewValueAt decodes one path of the v8 view into output, which stays
 // untouched when the path is not set. It reads the whole view because CPA
-// answers a single unset path with 404, logs a warning for it, and that answer
-// makes the client forget the gateway serves v8.
+// answers a single unset path with 404 and logs a warning for it, and one view
+// serves every setting a caller reads.
 func (c *Client) configViewValueAt(ctx context.Context, path []string, output any) error {
 	_, _, err := c.configViewValueAtWithMeta(ctx, path, output)
 	return err
