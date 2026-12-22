@@ -230,7 +230,7 @@ func newApp(ctx context.Context, cfg config.Config, logger *slog.Logger) (*App, 
 	pricingService := pricing.NewService(repo, pricing.NewOpenRouterClientWithTransport(outboundTransport, pricing.OpenRouterModelsURL), logger)
 	pricingService.SetNotifyPolicy(config.DefaultCatalogRefreshDebounce, cfg.Catalog.RefreshCooldown)
 	pricingService.SetCatalogRefreshInterval(cfg.Catalog.PricingCatalogInterval)
-	pricingService.SetModelLister(&cpaModelLister{repo: repo, cipher: cipher, cfg: cfg})
+	pricingService.SetModelLister(&cpaModelLister{repo: repo, cipher: cipher, cfg: cfg, gateway: handler.GatewayState()})
 	handler.SetPricing(pricingService)
 	exchangeRateService := exchangerate.NewService(repo, exchangerate.NewFrankfurterClientWithTransport(outboundTransport), logger)
 	exchangeRateService.SetIntervalPolicy(func(ctx context.Context) time.Duration {
@@ -273,7 +273,7 @@ func newApp(ctx context.Context, cfg config.Config, logger *slog.Logger) (*App, 
 			InstanceID: "default",
 			ServiceURL: cfg.RankingServiceURL,
 			ResolveServerID: func(resolveCtx context.Context) (string, error) {
-				return resolveDefaultCPAServerID(resolveCtx, repo, cipher, cfg)
+				return resolveDefaultCPAServerID(resolveCtx, repo, cipher, cfg, handler.GatewayState())
 			},
 			IsIngestActive: func() bool {
 				return hasUsagePipeline && cfg.Usage.Enabled && !strings.EqualFold(strings.TrimSpace(cfg.Usage.Mode), string(ingest.ModeOff))
@@ -481,7 +481,7 @@ func (u usageUpstream) UsageQueueJSON(ctx context.Context, count int) ([]string,
 	return u.client.UsageQueueJSON(ctx, count)
 }
 
-func resolveDefaultCPAServerID(ctx context.Context, repo *repository.Repository, cipher *crypto.Cipher, cfg config.Config) (string, error) {
+func resolveDefaultCPAServerID(ctx context.Context, repo *repository.Repository, cipher *crypto.Cipher, cfg config.Config, gateway *management.GatewayState) (string, error) {
 	instance, err := repo.GetInstance(ctx, "default")
 	if err != nil {
 		return "", err
@@ -502,7 +502,7 @@ func resolveDefaultCPAServerID(ctx context.Context, repo *repository.Repository,
 	if err != nil {
 		return "", err
 	}
-	identity, _, err := client.ServerID(ctx)
+	identity, _, err := client.WithGatewayState(gateway).ServerID(ctx)
 	if err != nil {
 		// Only accept deployment identities from authenticated CPA responses;
 		// never trust X-CPA-SERVER-ID carried on failed/unauthenticated responses.
@@ -517,9 +517,10 @@ func resolveDefaultCPAServerID(ctx context.Context, repo *repository.Repository,
 // cpaModelLister satisfies pricing.ModelLister by discovering all models and
 // aliases configured across all providers and auth-files in the default CPA instance.
 type cpaModelLister struct {
-	repo   *repository.Repository
-	cipher *crypto.Cipher
-	cfg    config.Config
+	repo    *repository.Repository
+	cipher  *crypto.Cipher
+	cfg     config.Config
+	gateway *management.GatewayState
 }
 
 func (l *cpaModelLister) ListConfiguredModelCatalog(ctx context.Context) (map[string]string, error) {
@@ -551,7 +552,7 @@ func (l *cpaModelLister) ListConfiguredModelSnapshot(ctx context.Context) (prici
 	if err != nil {
 		return pricing.ModelCatalogSnapshot{}, fmt.Errorf("build CPA management client: %w", err)
 	}
-	snapshot, err := client.ListConfiguredModelSnapshot(ctx)
+	snapshot, err := client.WithGatewayState(l.gateway).ListConfiguredModelSnapshot(ctx)
 	if err != nil {
 		return pricing.ModelCatalogSnapshot{}, err
 	}
@@ -597,6 +598,9 @@ func buildUsagePipeline(cfg config.Config, repo *repository.Repository, handler 
 	client, err := management.NewClient(cfg.CPA.BaseURL, cfg.CPA.ManagementKey, cfg.RequestTimeout, cfg.TLSSkipVerify)
 	if err != nil {
 		return nil, fmt.Errorf("build CPA usage client: %w", err)
+	}
+	if handler != nil {
+		client.WithGatewayState(handler.GatewayState())
 	}
 	var errorSink ingest.ErrorSink = repo
 	if !cfg.IsDemoMode && handler != nil {
