@@ -182,7 +182,7 @@ Still to do before this merges, per \`.claude/skills/upstream-review/SKILL.md\`:
 ## Safety
 
 - [ ] No keys, tokens, auth files or production data in the diff, description or screenshots.
-- [ ] User-facing copy is translated in every supported locale.
+- [ ] User-facing copy is in the English catalog, not hardcoded.
 - [ ] Persistence changes preserve forward migrations and immutable history.
 - [ ] Response changes preserve the documented DTO and credential boundaries."
 
