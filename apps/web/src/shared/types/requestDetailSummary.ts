@@ -24,16 +24,17 @@ export type RequestFailureCause =
   | 'unknown';
 
 export function requestFailureCause(status: number | null | undefined, code?: string | null): RequestFailureCause {
-  if (code === 'request_scoped' || code === 'stream_truncated') return code;
+  if (code === 'stream_truncated') return code;
   if (code === 'force_cooldown') return 'forced_cooldown';
+  // CPA reads 499 as a client cancellation, and marks some of them request-scoped too.
+  if (status === 499) return 'client_closed';
+  if (code === 'request_scoped') return code;
   if (!status) return 'unknown';
   if (status === 429) return 'rate_limited';
   if (status === 401) return 'auth';
   if (status === 403) return 'forbidden';
   if (status === 404) return 'not_found';
   if (status === 408 || status === 504) return 'timeout';
-  // CPA reads 499 as a client cancellation (`IsClientCancellation`).
-  if (status === 499) return 'client_closed';
   if (status === 503) return 'unavailable';
   if (status >= 500) return 'upstream';
   if (status >= 400) return 'bad_request';
