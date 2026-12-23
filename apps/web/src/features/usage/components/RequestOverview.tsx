@@ -1,7 +1,6 @@
 import React from 'react';
 import { Button } from '@/shared/components/ui/button';
 import { useT } from '../../../shared/i18n';
-import type { MessageKey } from '../../../shared/i18n/catalog';
 import { ArrowRightOutlined, DesktopOutlined, KeyOutlined, SafetyCertificateOutlined, SwapOutlined, ThunderboltFilled } from '../../../shared/components/icons';
 import { ProviderBrandIcon } from '../../../shared/components/LobeIcon';
 import { ClientMark } from '../../../shared/components/common/ClientMark';
@@ -149,12 +148,12 @@ function FailureSummary({ event, onShowDiagnostics }: { event: DetailEvent; onSh
   return (
     <section className="req-failure" aria-label={t('events.error_banner_title')}>
       <div className="req-failure-head">
-        <strong className="req-failure-title">{t(`events.cause_${cause}` as MessageKey)}</strong>
+        <strong className="req-failure-title">{t(`events.cause_${cause}`)}</strong>
         <span className="req-failure-evidence">
           {status ? `HTTP ${status}` : t('events.filter_failed')}
         </span>
       </div>
-      <p className="req-failure-hint">{t(`events.cause_${cause}_hint` as MessageKey)}</p>
+      <p className="req-failure-hint">{t(`events.cause_${cause}_hint`)}</p>
       {body && <pre className="req-failure-body">{body}</pre>}
       <div className="req-failure-actions">
         {body && <CopyButton showLabel text={body} label={t('events.copy_error')} />}

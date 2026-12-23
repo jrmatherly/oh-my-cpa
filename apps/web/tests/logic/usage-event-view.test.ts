@@ -1153,14 +1153,18 @@ test('usage event view preferences, grouping, filter draft, and cache scales', (
   assert.deepEqual(tokenComposition(undefined).segments, []);
   assert.equal(tokenComposition(undefined).isReconciled, false);
 
-  // Request-local classification takes precedence over status; diagnostics can also resolve
-  // a classification without an HTTP status and leave unknown codes untranslated.
+  // Request-local classification takes precedence over status, except that a 499 outranks
+  // request_scoped. Diagnostics can also resolve a classification without an HTTP status
+  // and leave unknown codes untranslated.
   assert.equal(requestFailureCause(503), 'unavailable');
   assert.equal(requestFailureCause(429), 'rate_limited');
   assert.equal(requestFailureCause(401), 'auth');
   assert.equal(requestFailureCause(504), 'timeout');
   assert.equal(requestFailureCause(502), 'upstream');
   assert.equal(requestFailureCause(422), 'bad_request');
+  assert.equal(requestFailureCause(499), 'client_closed');
+  assert.equal(requestFailureCause(499, 'request_scoped'), 'client_closed');
+  assert.equal(requestFailureCause(499, 'force_cooldown'), 'forced_cooldown');
   assert.equal(requestFailureCause(undefined), 'unknown');
   assert.equal(requestFailureCause(400), 'bad_request');
   assert.equal(requestFailureCause(400, 'request_scoped'), 'request_scoped');
