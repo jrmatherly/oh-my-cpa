@@ -17,6 +17,7 @@ export type RequestFailureCause =
   | 'forbidden'
   | 'not_found'
   | 'bad_request'
+  | 'client_closed'
   | 'timeout'
   | 'unavailable'
   | 'upstream'
@@ -31,6 +32,8 @@ export function requestFailureCause(status: number | null | undefined, code?: st
   if (status === 403) return 'forbidden';
   if (status === 404) return 'not_found';
   if (status === 408 || status === 504) return 'timeout';
+  // CPA reads 499 as a client cancellation (`IsClientCancellation`).
+  if (status === 499) return 'client_closed';
   if (status === 503) return 'unavailable';
   if (status >= 500) return 'upstream';
   if (status >= 400) return 'bad_request';

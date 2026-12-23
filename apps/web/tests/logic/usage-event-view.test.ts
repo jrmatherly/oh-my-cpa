@@ -1161,6 +1161,7 @@ test('usage event view preferences, grouping, filter draft, and cache scales', (
   assert.equal(requestFailureCause(504), 'timeout');
   assert.equal(requestFailureCause(502), 'upstream');
   assert.equal(requestFailureCause(422), 'bad_request');
+  assert.equal(requestFailureCause(499), 'client_closed');
   assert.equal(requestFailureCause(undefined), 'unknown');
   assert.equal(requestFailureCause(400), 'bad_request');
   assert.equal(requestFailureCause(400, 'request_scoped'), 'request_scoped');

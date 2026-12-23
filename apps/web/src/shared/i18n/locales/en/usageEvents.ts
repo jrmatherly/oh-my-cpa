@@ -490,6 +490,8 @@ export default {
   'events.cause_forced_cooldown_hint': 'A configured error rule put this credential into cooldown; the response provides the details.',
   'events.cause_bad_request': 'Request refused upstream',
   'events.cause_bad_request_hint': 'The upstream found something wrong with the request itself, such as a bad parameter or an over-long context. Its response below says what.',
+  'events.cause_client_closed': 'Client closed the request',
+  'events.cause_client_closed_hint': 'The client cancelled or disconnected before the response finished, possibly because its own timeout ran out.',
   'events.cause_timeout': 'Upstream timed out',
   'events.cause_timeout_hint': 'The upstream did not answer in time, possibly under heavy load. Try again later.',
   'events.cause_unavailable': 'No credential or service available',
