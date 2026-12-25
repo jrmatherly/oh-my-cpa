@@ -288,14 +288,14 @@ func (p *Processor) processOnce(ctx context.Context) (int, error) {
 		}
 	}
 	if len(failures) > 0 {
-		marked, errMark := p.store.MarkUsageUndecodable(ctx, failures, lastReason)
+		discarded, errMark := p.store.MarkUsageUndecodable(ctx, failures, lastReason)
 		if errMark != nil {
 			return handled, fmt.Errorf("mark undecodable inbox rows: %w", errMark)
 		}
 		p.mu.Lock()
-		p.status.Discarded += int64(marked)
+		p.status.Discarded += int64(discarded)
 		p.mu.Unlock()
-		handled += marked
+		handled += len(failures)
 	}
 	return handled, nil
 }

@@ -568,8 +568,8 @@ func TestProcessorRetriesPoisonThenDiscardsKeepingRaw(t *testing.T) {
 			if events != 0 {
 				t.Fatalf("poison row produced events: %d", events)
 			}
-			if processor.Status().Discarded == 0 {
-				t.Fatal("discard counter never moved")
+			if got := processor.Status().Discarded; got != 1 {
+				t.Fatalf("discarded = %d after %d attempts on one record, want 1", got, attempts)
 			}
 			return
 		}

@@ -294,7 +294,7 @@ func (r *Repository) CommitUsageDecoded(ctx context.Context, decoded []UsageDeco
 }
 
 // MarkUsageUndecodable records a failed decode attempt for a batch of rows and
-// returns how many were updated.
+// returns how many of them ran out of attempts and were discarded.
 func (r *Repository) MarkUsageUndecodable(ctx context.Context, ids []int64, reason string) (int, error) {
 	if r == nil || r.SQL() == nil {
 		return 0, errors.New("repository is not initialized")
@@ -313,23 +313,30 @@ func (r *Repository) MarkUsageUndecodable(ctx context.Context, ids []int64, reas
 		SET attempt_count = attempt_count + 1,
 		    last_error = ?,
 		    status = CASE WHEN attempt_count + 1 >= ? THEN ? ELSE ? END
-		WHERE id = ?`)
+		WHERE id = ?
+		RETURNING status`)
 	if err != nil {
 		return 0, fmt.Errorf("prepare undecodable inbox update: %w", err)
 	}
 	defer stmt.Close()
 
 	redacted := security.RedactText(truncate(reason, 500))
-	for index, id := range ids {
-		if _, errExec := stmt.ExecContext(ctx, redacted, maxInboxAttempts, InboxDiscarded, InboxPending, id); errExec != nil {
-			return index, fmt.Errorf("mark usage inbox failure: %w", errExec)
+	discarded := 0
+	for _, id := range ids {
+		var status string
+		errMark := stmt.QueryRowContext(ctx, redacted, maxInboxAttempts, InboxDiscarded, InboxPending, id).Scan(&status)
+		if errMark != nil && !errors.Is(errMark, sql.ErrNoRows) {
+			return 0, fmt.Errorf("mark usage inbox failure: %w", errMark)
+		}
+		if status == InboxDiscarded {
+			discarded++
 		}
 	}
 	if err := tx.Commit(); err != nil {
 		return 0, fmt.Errorf("commit undecodable inbox update: %w", err)
 	}
 	r.bumpAnalyticsRevision()
-	return len(ids), nil
+	return discarded, nil
 }
 
 // MarkUsageInboxProcessed links a captured payload to the event it produced.

@@ -118,6 +118,9 @@ func (p *Pipeline) CollectorStatus() (status Status, isHealthy bool) {
 	return status, status.Mode != "" && status.Mode != ModeOff && status.Running && !status.Failing
 }
 
+// DecoderStatus reports the decode stage, also from memory alone.
+func (p *Pipeline) DecoderStatus() ProcessorStatus { return p.processor.Status() }
+
 // Status aggregates every stage plus the stored-data summary.
 func (p *Pipeline) Status(ctx context.Context) (PipelineStatus, error) {
 	status := PipelineStatus{Enabled: p.runner != nil}

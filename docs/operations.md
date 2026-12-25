@@ -165,12 +165,18 @@ sum by (model) (rate(omcpa_usage_request_duration_seconds_sum[5m]))
 | The console is down or gone, or a scrape failed | `up{job="oh-my-cpa"} == 0 or absent(up{job="oh-my-cpa"})` |
 | The console cannot read CPA's login list | `omcpa_cpa_up == 0` |
 | Usage collection has stopped or is failing | `omcpa_usage_collector_up == 0` |
-| Usage records were lost | `increase(omcpa_usage_coverage_gaps_total[1h]) > 0` |
-| A login has used more than 90% of a quota window | `omcpa_credential_quota_used_ratio > 0.9 unless on (job, instance, auth_index) omcpa_credential_disabled == 1` |
-| The latest quota refresh of a login failed | `omcpa_credential_quota_refresh_success == 0 unless on (job, instance, auth_index) omcpa_credential_disabled == 1` |
+| Usage records were lost | `increase(omcpa_usage_coverage_gaps_total[1h]) > 0 or (omcpa_usage_coverage_gaps_total > 0 unless last_over_time(omcpa_usage_coverage_gaps_total[1h] offset 1h))` |
+| Usage records could not be decoded | `increase(omcpa_usage_undecodable_records_total[1h]) > 0 or (omcpa_usage_undecodable_records_total > 0 unless last_over_time(omcpa_usage_undecodable_records_total[1h] offset 1h))` |
+| A login has used more than 90% of a quota window | `omcpa_credential_quota_used_ratio > 0.9 unless on (job, instance, auth_index) omcpa_credential_disabled == 1 unless omcpa_credential_quota_reset_timestamp_seconds < time()` |
+| The latest quota refresh of a login failed, with no reading since | `omcpa_credential_quota_refresh_success == 0 unless on (job, instance, auth_index) omcpa_credential_disabled == 1` |
 
 The quota alerts leave out disabled logins, because the console does not refresh those and their
-last values would keep an alert firing.
+last values would keep an alert firing. The 90% alert also leaves out a window whose reset time has
+passed, because its last reading describes the window that ended.
+
+In the two alerts on usage records, the part after `or` catches a loss before the first scrape of a
+new series, such as a replaced pod with a new address. `increase()` does not count the first value it
+sees.
 
 ### Reading the values
 
@@ -178,9 +184,10 @@ last values would keep an alert firing.
   refreshes quota every six hours and after a window resets, and Codex and Claude responses can
   update it in between. Compare
   `omcpa_credential_quota_observed_timestamp_seconds` with the current time.
-- **`omcpa_usage_collector_up` covers collecting usage, not reading it.** If the last capture time
-  keeps rising while the request counters stand still under traffic, records arrive but cannot be
-  read.
+- **`omcpa_usage_collector_up` covers collecting usage, not decoding it.** A record that cannot be
+  decoded is retried, then counted in `omcpa_usage_undecodable_records_total` and left out of the
+  usage totals. If the last capture time keeps rising while the request counters stand still under
+  traffic, decoding itself has stopped: look for `usage decode failed` in the log.
 - **A quota alert also clears when its values are missing.** If quota series vanish while
   `omcpa_cpa_up` is 1, look for `metrics scrape could not read stored login state` in the log.
 - **`omcpa_cpa_up` can stay 0 after you fix a rejected management key.** OMC waits before it tries

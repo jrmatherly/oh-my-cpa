@@ -45,11 +45,12 @@ var (
 	metricCollectorUp  = prometheus.NewDesc("omcpa_usage_collector_up", "Whether usage collection from CPA is running and its latest attempt succeeded.", nil, nil)
 	metricLastCapture  = prometheus.NewDesc("omcpa_usage_last_capture_timestamp_seconds", "When usage was last captured from CPA.", nil, nil)
 	metricCoverageGaps = prometheus.NewDesc("omcpa_usage_coverage_gaps_total", "Times since startup that usage taken from CPA could not be stored. CPA outages are not counted.", nil, nil)
+	metricUndecodable  = prometheus.NewDesc("omcpa_usage_undecodable_records_total", "Usage records since startup that were stored but could not be decoded, so the usage totals leave them out.", nil, nil)
 
 	metricCredentialInfo = prometheus.NewDesc("omcpa_credential_info", "A login CPA holds, with the display name set in the console. The name is blank when none is set or it holds an at sign, a URL or a recognized key format.", []string{"auth_index", "provider", "name"}, nil)
 	metricDisabled       = prometheus.NewDesc("omcpa_credential_disabled", "Whether the login is disabled.", metricCredentialLabels, nil)
 	metricUnavailable    = prometheus.NewDesc("omcpa_credential_unavailable", "Whether CPA reports the login unavailable.", metricCredentialLabels, nil)
-	metricRefreshSuccess = prometheus.NewDesc("omcpa_credential_quota_refresh_success", "Whether the console's latest quota refresh of the login succeeded.", metricCredentialLabels, nil)
+	metricRefreshSuccess = prometheus.NewDesc("omcpa_credential_quota_refresh_success", "Whether the console's latest quota refresh of the login succeeded, or a later reading has replaced a failed one.", metricCredentialLabels, nil)
 	metricQuotaUsed      = prometheus.NewDesc("omcpa_credential_quota_used_ratio", "Share of the quota window used at the last reading, where 1 is all of it.", metricWindowLabels, nil)
 	metricQuotaReset     = prometheus.NewDesc("omcpa_credential_quota_reset_timestamp_seconds", "When the quota window resets.", metricWindowLabels, nil)
 	metricQuotaObserved  = prometheus.NewDesc("omcpa_credential_quota_observed_timestamp_seconds", "When the quota window was last read.", metricWindowLabels, nil)
@@ -148,6 +149,7 @@ func (c metricsCollector) collectPipeline(ch chan<- prometheus.Metric) {
 	status, isHealthy := c.h.usage.CollectorStatus()
 	sendGauge(ch, metricCollectorUp, metricBool(isHealthy))
 	sendCounter(ch, metricCoverageGaps, float64(status.CoverageGaps))
+	sendCounter(ch, metricUndecodable, float64(c.h.usage.DecoderStatus().Discarded))
 	if captured := status.LastCaptureAt; captured != nil {
 		sendGauge(ch, metricLastCapture, float64(captured.UnixMilli())/1000)
 	}
@@ -188,11 +190,16 @@ func (c metricsCollector) collectCredentials(ctx context.Context, ch chan<- prom
 		}
 		sendGauge(ch, metricDisabled, metricBool(file.Disabled), labels...)
 		sendGauge(ch, metricUnavailable, metricBool(file.Unavailable), labels...)
-		if attempt, ok := attempts[index]; ok {
-			sendGauge(ch, metricRefreshSuccess, metricBool(attempt.Outcome == repository.QuotaRefreshAttemptSucceeded), labels...)
+		snapshot, ok := snapshots[index]
+		hasReading := ok && snapshotMatchesFile(file, snapshot)
+		reading := normalizedQuotaFromSnapshot(index, snapshot)
+		if hasReading {
+			c.sendQuotaWindows(ch, reading, labels)
 		}
-		if snapshot, ok := snapshots[index]; ok && snapshotMatchesFile(file, snapshot) {
-			c.sendQuotaWindows(ch, normalizedQuotaFromSnapshot(index, snapshot), labels)
+		// Without the readings a recovered login would look failed.
+		if attempt, ok := attempts[index]; ok && snapshotsErr == nil {
+			quota.ApplyReadingHealth(reading, quotaAttemptOf(attempt), hasReading, c.h.now().UnixMilli())
+			sendGauge(ch, metricRefreshSuccess, metricBool(!reading.HasFailedRead), labels...)
 		}
 	}
 }

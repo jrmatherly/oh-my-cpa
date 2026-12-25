@@ -155,22 +155,25 @@ func TestMetricsFailWhenUsageCannotBeRead(t *testing.T) {
 type metricsTestPipeline struct {
 	usagePipeline
 	status    ingest.Status
+	decoder   ingest.ProcessorStatus
 	isHealthy bool
 }
 
 func (p metricsTestPipeline) CollectorStatus() (ingest.Status, bool) { return p.status, p.isHealthy }
+func (p metricsTestPipeline) DecoderStatus() ingest.ProcessorStatus  { return p.decoder }
 
 func TestMetricsCollectorHealth(t *testing.T) {
 	h := newMetricsTestHandler(t, credentialList())
 	body := assertScrape(t, h, `omcpa_build_info{version="test"} 1`)
-	for _, name := range []string{"omcpa_usage_collector_up", "omcpa_usage_last_capture_timestamp_seconds", "omcpa_usage_coverage_gaps_total"} {
+	for _, name := range []string{"omcpa_usage_collector_up", "omcpa_usage_last_capture_timestamp_seconds", "omcpa_usage_coverage_gaps_total", "omcpa_usage_undecodable_records_total"} {
 		if strings.Contains(body, name) {
 			t.Errorf("%s is exported although collection is off", name)
 		}
 	}
 	captured := time.Unix(1_790_000_000, 0)
-	h.SetUsagePipeline(metricsTestPipeline{isHealthy: true, status: ingest.Status{CoverageGaps: 2, LastCaptureAt: &captured}})
+	h.SetUsagePipeline(metricsTestPipeline{isHealthy: true, status: ingest.Status{CoverageGaps: 2, LastCaptureAt: &captured}, decoder: ingest.ProcessorStatus{Discarded: 3}})
 	assertScrape(t, h, "omcpa_usage_collector_up 1", "omcpa_usage_coverage_gaps_total 2",
+		"omcpa_usage_undecodable_records_total 3",
 		"omcpa_usage_last_capture_timestamp_seconds 1.79e+09")
 	h.SetUsagePipeline(metricsTestPipeline{})
 	assertScrape(t, h, "omcpa_usage_collector_up 0", "omcpa_cpa_up 1")
@@ -197,10 +200,10 @@ func saveMetricsSnapshot(t *testing.T, h *Handler, provider, windows string) {
 	}
 }
 
-func saveMetricsAttempt(t *testing.T, h *Handler, outcome string) {
+func saveMetricsAttempt(t *testing.T, h *Handler, outcome string, attemptedAtMS int64) {
 	t.Helper()
 	if err := h.repo.SaveQuotaRefreshAttempt(context.Background(), repository.QuotaRefreshAttemptRecord{
-		AuthIndex: "a1", AttemptedAtMS: 1_790_000_000_000, Outcome: outcome, Error: "person@example.com refused",
+		AuthIndex: "a1", AttemptedAtMS: attemptedAtMS, Outcome: outcome, Error: "person@example.com refused",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -218,7 +221,7 @@ func assertNoSample(t *testing.T, body, prefix string) {
 func TestMetricsQuota(t *testing.T) {
 	h := newMetricsTestHandler(t, credentialList(metricsTestLogin))
 	saveMetricsSnapshot(t, h, "claude", `[{"id":"five_hour","used_percent":0.5,"reset_at_ms":1800000000000}]`)
-	saveMetricsAttempt(t, h, repository.QuotaRefreshAttemptFailed)
+	saveMetricsAttempt(t, h, repository.QuotaRefreshAttemptFailed, 1_790_000_000_000)
 	body := assertScrape(t, h, "omcpa_cpa_up 1",
 		`omcpa_credential_info{auth_index="a1",name="",provider="claude"} 1`,
 		`omcpa_credential_disabled{auth_index="a1",provider="claude"} 0`,
@@ -230,6 +233,20 @@ func TestMetricsQuota(t *testing.T) {
 	if strings.Contains(body, "@") {
 		t.Errorf("an email reached the metrics:\n%s", body)
 	}
+}
+
+func TestMetricsQuotaRefreshRecoversWithALaterReading(t *testing.T) {
+	h := newMetricsTestHandler(t, credentialList(metricsTestLogin))
+	const refresh = `omcpa_credential_quota_refresh_success{auth_index="a1",provider="claude"} `
+	saveMetricsAttempt(t, h, repository.QuotaRefreshAttemptFailed, 1_789_999_999_999)
+	assertScrape(t, h, refresh+"0")
+	// A reading left by another login that held this ID says nothing about this one.
+	saveMetricsSnapshot(t, h, "codex", `[]`)
+	assertScrape(t, h, refresh+"0")
+	saveMetricsSnapshot(t, h, "claude", `[]`)
+	assertScrape(t, h, refresh+"1")
+	saveMetricsAttempt(t, h, repository.QuotaRefreshAttemptFailed, 1_790_000_000_001)
+	assertScrape(t, h, refresh+"0")
 }
 
 func TestMetricsLoginStateAndWindowReadingTime(t *testing.T) {
@@ -302,7 +319,7 @@ func TestMetricsKeepUsageWhenCPAHangs(t *testing.T) {
 // Fact folds and retention can hold the single write connection for seconds.
 func TestMetricsDoNotWaitForAWriter(t *testing.T) {
 	h := newMetricsTestHandler(t, credentialList(metricsTestLogin))
-	saveMetricsAttempt(t, h, repository.QuotaRefreshAttemptSucceeded)
+	saveMetricsAttempt(t, h, repository.QuotaRefreshAttemptSucceeded, 1_790_000_000_000)
 	tx, err := h.repo.SQL().Begin()
 	if err != nil {
 		t.Fatal(err)

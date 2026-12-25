@@ -47,6 +47,8 @@ func (f *fakeUsagePipeline) CollectorStatus() (ingest.Status, bool) {
 	return f.status.Collector, f.status.Healthy
 }
 
+func (f *fakeUsagePipeline) DecoderStatus() ingest.ProcessorStatus { return f.status.Decoder }
+
 func (f *fakeUsagePipeline) RefreshNow(context.Context) (ingest.RefreshNowResult, error) {
 	f.refreshCall.Add(1)
 	return f.refresh, f.refreshErr
