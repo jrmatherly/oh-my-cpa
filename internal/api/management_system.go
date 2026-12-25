@@ -312,7 +312,6 @@ func (h *Handler) getSystemInfo(writer http.ResponseWriter, request *http.Reques
 				read()
 			}()
 		}
-		run(func() { res.OMCVersion = h.productVersionDTO(loadCtx, release.ProductOMC, h.omcVersion()) })
 		run(func() {
 			// One read of the credential list answers reachability, latency, version
 			// and server-identity headers, and credential count without issuing a
@@ -320,7 +319,6 @@ func (h *Handler) getSystemInfo(writer http.ResponseWriter, request *http.Reques
 			cpaDTO, version, headerID, count := h.systemGatewayHealthAndCredentials(loadCtx, gateway)
 			res.CPA = cpaDTO
 			cpaVersion, headerServerID, credentials = version, headerID, count
-			res.CPAVersion = h.productVersionDTO(loadCtx, release.ProductCPA, cpaVersion)
 		})
 		// On real CPA v8.1+ with an active StateCoordinator, every authenticated
 		// response already stamps X-CPA-SERVER-ID in Middleware(); reuse that
@@ -367,7 +365,6 @@ func (h *Handler) getSystemInfo(writer http.ResponseWriter, request *http.Reques
 			}
 			providers = gatewayProviderCount(loadCtx, gateway.client)
 		})
-		run(func() { res.Database = h.databaseDTO(loadCtx) })
 		run(func() { res.Collector = h.collectorDTO(loadCtx) })
 		run(func() { volumes = h.localDataVolumesDTO(loadCtx) })
 		wg.Wait()
@@ -379,6 +376,7 @@ func (h *Handler) getSystemInfo(writer http.ResponseWriter, request *http.Reques
 			cpaServerID = gatewayServerID(loadCtx, gateway.client)
 		}
 		res.CPA.ServerID = cpaServerID
+		res.CPAVersion.RunningVersion = cpaVersion
 		volumes.Credentials = credentials
 		volumes.Plugins = plugins
 		volumes.Providers = providers
@@ -401,6 +399,11 @@ func (h *Handler) getSystemInfo(writer http.ResponseWriter, request *http.Reques
 	} else {
 		computed, _ = buildGatewayPart(ctx)
 	}
+	// Read outside the cache: the page asks again as soon as its own check or maintenance job
+	// finishes, and a cached answer would replace the new one.
+	computed.OMCVersion = h.productVersionDTO(ctx, release.ProductOMC, h.omcVersion())
+	computed.CPAVersion = h.productVersionDTO(ctx, release.ProductCPA, computed.CPAVersion.RunningVersion)
+	computed.Database = h.databaseDTO(ctx)
 	computed.UptimeSeconds = dto.UptimeSeconds
 	computed.Maintenance = dto.Maintenance
 	computed.MaintenanceAdmission = h.maintenanceAdmissionDTO(ctx)
