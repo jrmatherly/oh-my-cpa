@@ -210,7 +210,9 @@ type AuthFileModelsResponseDTO struct {
 // @Security CookieAuth
 // @Param name query string false "Filter by auth file name or ID"
 // @Param auth_index query string false "Filter by runtime auth_index"
+// @Param If-None-Match header string false "ETag from a previous response"
 // @Success 200 {object} managementAuthFilesResponse
+// @Success 304 "Not Modified"
 // @Failure 401 {object} ErrorResponseDTO
 // @Failure 500 {object} ErrorResponseDTO
 // @Failure 502 {object} ErrorResponseDTO
@@ -233,9 +235,10 @@ func (h *Handler) loadManagementAuthFiles(
 	if isTargetedLookup {
 		// Exact-name and auth_index lookups (e.g. upload collision checks) must
 		// inspect live CPA inventory rather than the short-lived list cache or a
-		// stale coordinator snapshot.
+		// stale coordinator snapshot. Use CPA's native ?name=/auth_index= server
+		// filter so 500-credential fleets transfer 1 record instead of 500.
 		var resp management.AuthFilesResponse
-		resp, err = client.AuthFiles(management.WithFreshAuthFiles(ctx))
+		resp, err = client.AuthFilesBySelector(management.WithFreshAuthFiles(ctx), nameFilter, authIndexFilter)
 		if err == nil {
 			files = resp.Files
 		}
@@ -339,7 +342,7 @@ func (h *Handler) listManagementAuthFiles(writer http.ResponseWriter, request *h
 		return
 	}
 	setStateVersionHeader(writer, stateVersion)
-	writeJSON(writer, http.StatusOK, resp)
+	h.writePrivateCachedJSON(writer, request, "management-auth-files", resp)
 }
 
 // @Summary Enable or disable a credential auth file
@@ -631,7 +634,7 @@ func (h *Handler) readManagementAuthFileSafeFields(ctx context.Context, client *
 }
 
 func findManagementAuthFileFromClient(ctx context.Context, client *management.Client, name, authIndex string) (management.AuthFile, error) {
-	files, err := client.AuthFiles(management.WithFreshAuthFiles(ctx))
+	files, err := client.AuthFilesBySelector(management.WithFreshAuthFiles(ctx), name, authIndex)
 	if err != nil {
 		return management.AuthFile{}, err
 	}

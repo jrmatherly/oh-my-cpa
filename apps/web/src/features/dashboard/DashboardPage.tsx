@@ -21,6 +21,7 @@ import { DEFAULT_SWR_STALE_TIME_MS } from '../../shared/api/queryKeys';
 import { useT } from '../../shared/i18n';
 import { PRICING_QUERY_KEYS } from '../pricing/components/pricingQueries';
 import { usePreference } from '../../shared/hooks/usePreference';
+import { useLocalPreference } from '../../shared/hooks/useLocalPreference';
 import { useLiveRevision } from '../../shared/hooks/useLiveRevision';
 import { useIsPhoneViewport } from '../../shared/hooks/useIsPhoneViewport';
 import { type ChartTone } from '../../shared/charts/chartTheme';
@@ -221,12 +222,12 @@ export const DashboardPage: React.FC = () => {
   const { currency } = useDisplayCurrency();
   const formatTrendCost = React.useCallback((value: number) => formatCurrency(value, currency), [currency]);
 
-  const { value: range, ready: rangeReady, loaded: isRangeStored, set: applyRange } = usePreference<DashboardRange>(
+  const { value: range, ready: rangeReady, loaded: isRangeStored, set: applyRange } = useLocalPreference<DashboardRange>(
     DASHBOARD_RANGE_PREFERENCE,
     DEFAULT_DASHBOARD_RANGE,
     parseDashboardRange,
   );
-  const { value: showComparisonBadge, loaded: isComparisonStored, set: setShowComparisonBadge } = usePreference<boolean>(
+  const { value: showComparisonBadge, loaded: isComparisonStored, set: setShowComparisonBadge } = useLocalPreference<boolean>(
     DASHBOARD_COMPARISON_PREFERENCE,
     DEFAULT_DASHBOARD_COMPARISON,
     parseDashboardComparisonPreference,
@@ -335,9 +336,17 @@ export const DashboardPage: React.FC = () => {
     isBusyRef: tailBusyRef,
   });
 
+  // SSE pushes new usage immediately via useLiveRevision; keep a slower
+  // bucket-aligned clock tick so quiet sliding windows still age out expired
+  // requests at the left boundary without duplicating high-frequency polling.
+  const slidingWindowTickMs =
+    full && Number.isFinite(full.window.bucket_ms) && full.window.bucket_ms > 0
+      ? Math.min(Math.max(full.window.bucket_ms, 60_000), 120_000)
+      : false;
+
   const tailQuery = useSwrQuery(dashboardTailSwr, query, {
     enabled: tailEnabled,
-    refetchInterval: full ? livePollInterval(full.window.bucket_ms) : false,
+    refetchInterval: slidingWindowTickMs,
     refetchOnWindowFocus: false,
   });
 

@@ -7,7 +7,6 @@ import {
   DownOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
-  RightOutlined,
 } from '../icons';
 import {
   UNSAFE_DataRouterStateContext,
@@ -49,6 +48,7 @@ import {
 import { useTimeZone } from '../../utils/TimeZoneProvider';
 import { collectPluginPages, PLUGIN_PAGE_ROUTE_PREFIX } from '../../../features/plugins/components/pluginPages';
 import { clearMirroredCPAMCCredential } from '../../../features/plugins/components/pluginHostCredential';
+import { clearPersistedQueryCache } from '../../api/queryPersistence';
 import { buildNavGroups } from './navigation';
 import {
   DEFAULT_FOLDED_NAV,
@@ -63,7 +63,7 @@ import {
   type NavEntry,
   type NavGroup,
 } from '../../types/sidebarNav';
-import { usePreference } from '../../hooks/usePreference';
+import { useLocalPreference } from '../../hooks/useLocalPreference';
 import { useNavLayout } from '../../hooks/useNavLayout';
 import { usePendingUpdates } from '../../hooks/useUpdateNotice';
 import { Tooltip } from './Tooltip';
@@ -336,14 +336,16 @@ export const AppLayout: React.FC = () => {
   const routeContext = React.useContext(UNSAFE_RouteContext);
   const queryClient = useQueryClient();
   const timeZone = useTimeZone();
-  const sidebarPreference = usePreference('omc_sidebar_collapsed', false, parseSidebarCollapsed);
+  const sidebarPreference = useLocalPreference('omc_sidebar_collapsed', false, parseSidebarCollapsed);
   const isCollapsed = sidebarPreference.value;
   const setIsCollapsed = (next: boolean) => {
-    // A toggle derived from the fallback must not overwrite a stored choice still being read.
     if (sidebarPreference.loaded) void sidebarPreference.set(next);
   };
-  const siderWidthPreference = usePreference<number>(SIDER_WIDTH_PREFERENCE, SIDER_WIDTH.default, parseSiderWidth);
+  const siderWidthPreference = useLocalPreference<number>(SIDER_WIDTH_PREFERENCE, SIDER_WIDTH.default, parseSiderWidth);
   const siderRef = React.useRef<HTMLElement>(null);
+  const [searchSlot, setSearchSlot] = React.useState<HTMLElement | null>(null);
+  const [searchResultsSlot, setSearchResultsSlot] = React.useState<HTMLElement | null>(null);
+  const [isSidebarSearching, setIsSidebarSearching] = React.useState(false);
   const [isMobile, setIsMobile] = React.useState(isNarrowViewport);
   const [isMobileNavOpen, setIsMobileNavOpen] = React.useState(false);
 
@@ -507,9 +509,7 @@ export const AppLayout: React.FC = () => {
           if (!resizeObserver) return;
           const currentChildren = new Set<Element>([node]);
           for (const child of Array.from(node.children)) {
-            if (!child.classList.contains('data-progress')) {
-              currentChildren.add(child);
-            }
+            currentChildren.add(child);
           }
           for (const existing of observedNodes) {
             if (!currentChildren.has(existing)) {
@@ -581,12 +581,20 @@ export const AppLayout: React.FC = () => {
   const { data: health } = useQuery({
     queryKey: ['health'],
     queryFn: api.getHealth,
-    refetchInterval: 15000,
+    // Poll every 60s when the gateway is healthy and connected, tightening to 15s
+    // automatically whenever CPA is degraded, offline, disabled, or unsupported.
+    refetchInterval: (query) => {
+      const data = query.state.data;
+      if (data?.status === 'ok' && data.cpa_connected && data.cpa_management_api === 'v8') {
+        return 60_000;
+      }
+      return 15_000;
+    },
   });
 
   const logoutMutation = useMutation({
     mutationFn: api.logout,
-    onSuccess: () => {
+    onSuccess: async () => {
       isLoggingOutRef.current = true;
       if (scrollSaveTimerRef.current !== null) {
         window.clearTimeout(scrollSaveTimerRef.current);
@@ -595,6 +603,7 @@ export const AppLayout: React.FC = () => {
       pendingBootScrollRef.current = null;
       clearMirroredCPAMCCredential();
       clearReloadRecoveryState();
+      await clearPersistedQueryCache();
       window.location.reload();
     },
     onError: (err: Error) => toast.error(t('shell.logout_failed', { msg: err.message })),
@@ -616,19 +625,21 @@ export const AppLayout: React.FC = () => {
   const navEntries = React.useMemo(() => navGroups.flatMap((group) => group.items), [navGroups]);
   // The rail draws the entries the operator has not hidden, in the order they arranged them.
   // Everything else on this shell reads the full model, so a page reached by a URL - or by a link
-  // into it - still names itself in the breadcrumb, the document title and the group it belongs to.
+  // into it - still names itself in the document title and the group it belongs to.
   const { visibleGroups: visibleNavGroups } = useNavLayout(navGroups);
 
   const currentEntry = navEntries
     .filter((entry) => location.pathname === entry.key || location.pathname.startsWith(`${entry.key}/`))
     .sort((a, b) => b.key.length - a.key.length)[0];
   const selectedKey = currentEntry?.key ?? '/dashboard';
-  const currentGroup = navGroups.find((group) => group.items.some((entry) => entry.key === selectedKey));
   const currentLabel = currentEntry ? navEntryLabel(currentEntry, t) : t('common.management');
   useDocumentTitle(currentLabel);
   const { products: pendingProducts, hasPluginUpdate } = usePendingUpdates();
   const hasSystemUpdate = pendingProducts.length > 0;
   const isCollapsedRail = !isMobile && isCollapsed;
+  // A page is named once: by its own heading, or by the top bar where it has none. Under 900px the
+  // rail is away and a heading scrolls off, so there the bar always says where the reader is.
+  const isNamedInTopBar = isMobile || consoleRouteRegistry.resolve(location.pathname)?.isTitledByShell === true;
   const pendingUpdateRoutes = React.useMemo(() => {
     const routes = new Set<string>();
     if (hasSystemUpdate) routes.add('/system');
@@ -728,7 +739,7 @@ export const AppLayout: React.FC = () => {
   // Which groups are folded is the operator's, per account. Arriving on a page in a folded group -
   // by a link, the address bar or the collapsed rail's flyout - opens that group once so the rail
   // shows where they are; folding it again afterwards holds until they go somewhere else.
-  const foldPreference = usePreference<readonly string[]>(NAV_FOLDED_PREFERENCE, DEFAULT_FOLDED_NAV, parseFoldedNavGroups);
+  const foldPreference = useLocalPreference<readonly string[]>(NAV_FOLDED_PREFERENCE, DEFAULT_FOLDED_NAV, parseFoldedNavGroups);
   const foldedGroups = foldPreference.value;
   const setFoldedGroups = foldPreference.set;
   const foldedSet = React.useMemo(() => new Set(foldedGroups), [foldedGroups]);
@@ -816,7 +827,7 @@ export const AppLayout: React.FC = () => {
   // A page in a folded group has no row: the collapsed rail marks the group's own mark instead, and
   // the open rail marks nothing, its heading saying the page is inside.
   const isSelectedFolded = selectedGroupKey !== null && foldedSet.has(selectedGroupKey);
-  const highlightKey = !isSelectedFolded ? menuSelectedKey : isCollapsedRail ? `group:${selectedGroupKey}` : '';
+  const highlightKey = isSidebarSearching ? '' : !isSelectedFolded ? menuSelectedKey : isCollapsedRail ? `group:${selectedGroupKey}` : '';
   const navLayoutKey = [
     isCollapsedRail ? 'collapsed' : 'expanded',
     ...visibleNavGroups.map((group) => `${group.key}:${foldedSet.has(group.key) ? '' : group.items.map((entry) => entry.key).join(',')}`),
@@ -919,10 +930,11 @@ export const AppLayout: React.FC = () => {
     onTouchStart: preloadMenuTargetImmediate,
   };
 
-  const menu = (
+  const renderMenu = (withRailResults: boolean) => (
     <nav aria-label={t('header.nav_sheet')} className="app-menu-nav" {...navTargets}>
       <OverlayScrollArea className="app-sider-scroll" viewportClassName="app-sider-viewport">
-        <NavSelectionHighlight selectedKey={highlightKey} layoutKey={navLayoutKey}>
+        {withRailResults && <div ref={setSearchResultsSlot} hidden={!isSidebarSearching} />}
+        <NavSelectionHighlight selectedKey={highlightKey} layoutKey={navLayoutKey} hidden={withRailResults && isSidebarSearching}>
           <div className="app-menu">
             {isCollapsedRail ? (
               <CollapsedNavGroups
@@ -1003,6 +1015,8 @@ export const AppLayout: React.FC = () => {
       className="app-shell"
       style={{ '--sider-width': `${siderWidth}px` } as React.CSSProperties}
     >
+      {/* App-wide in-flight indicator along the shell's top edge, so no page needs its own spinner swap. */}
+      <DataProgress activeRouteKey={activeRouteKey} />
       {!isMobile && (
         <aside ref={siderRef} className={cn('app-sider', isCollapsed && 'app-sider-collapsed')}>
           {isCollapsed ? (
@@ -1017,7 +1031,8 @@ export const AppLayout: React.FC = () => {
               <BrandArtwork shape="mark" height={20} />
             </button>
           ) : brand}
-          {menu}
+          <div ref={setSearchSlot} className="app-sider-search" />
+          {renderMenu(true)}
         </aside>
       )}
       {/* The handle sits beside the rail rather than in it: the rail clips its contents, and the
@@ -1047,25 +1062,21 @@ export const AppLayout: React.FC = () => {
                   <Button variant="ghost" icon={isCollapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />} onClick={() => setIsCollapsed(!isCollapsed)} disabled={!sidebarPreference.loaded} aria-label={t(isCollapsed ? 'header.expand_sidebar' : 'header.collapse_sidebar')} />
                 </Tooltip>
               )}
-              <nav aria-label="Breadcrumb" className="app-breadcrumb">
-                <ol className="app-breadcrumb-list">
-                  {currentGroup && (
-                    <>
-                      <li className="app-breadcrumb-group">{t(currentGroup.labelKey)}</li>
-                      <li className="app-breadcrumb-sep" aria-hidden="true"><RightOutlined /></li>
-                    </>
-                  )}
-                  <li className="app-breadcrumb-item" aria-current="page">
-                    <span className="app-breadcrumb-current" data-tip={currentLabel} data-tip-overflow="">{currentLabel}</span>
-                  </li>
-                </ol>
-              </nav>
+              {isNamedInTopBar && (
+                <span className="app-header-title glyph-label is-clipped" data-tip={currentLabel} data-tip-overflow="">{currentLabel}</span>
+              )}
             </div>
             <HeaderNav
               launcher={(
+                // Keyed, as the phone's row puts it in another place among its neighbours.
                 <CommandLauncher
+                  key="launcher"
                   navGroups={navGroups}
                   isGatewayReady={isCpaManageable}
+                  railSlot={searchSlot}
+                  railResultsSlot={searchResultsSlot}
+                  isRailCollapsed={isCollapsedRail}
+                  onSidebarSearchActiveChange={setIsSidebarSearching}
                   onNavigate={runNavigate}
                   onRefresh={refreshAll}
                   onToggleSidebar={isMobile ? undefined : runToggleSidebar}
@@ -1101,8 +1112,6 @@ export const AppLayout: React.FC = () => {
             }
           }}
         >
-          {/* App-wide in-flight indicator, so no page needs its own spinner swap. */}
-          <DataProgress activeRouteKey={activeRouteKey} />
           {isCpaUnsupported ? (
             <RouteView key={activeRouteKey} isWorkspace={isWorkspaceView}>
               <CpaUpgradeRequired />
@@ -1155,7 +1164,7 @@ export const AppLayout: React.FC = () => {
             <SheetTitle className="sr-only">{t('header.nav_sheet')}</SheetTitle>
             <SheetBody className="flex flex-col p-0">
               {brand}
-              {menu}
+              {renderMenu(false)}
             </SheetBody>
           </SheetContent>
         </Sheet>

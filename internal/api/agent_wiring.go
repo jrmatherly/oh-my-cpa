@@ -32,8 +32,11 @@ type agentState struct {
 	lastCleanup time.Time
 	catalogMu   sync.Mutex
 	catalog     *clientKeyCatalog
+	mcpAllowed  map[string]bool
 	mcpMu       sync.Mutex
 	mcp         http.Handler
+	mcpStream   http.Handler
+	mcpServers  map[string]any
 }
 
 // clientKeyCatalog is the fingerprint-to-key join, held for a moment.
@@ -69,7 +72,7 @@ func (h *Handler) cachedClientKeyForResolution(ctx context.Context, client *mana
 	}
 	h.agent.catalogMu.Unlock()
 
-	keys, err := client.ClientAPIKeys(ctx)
+	keys, err := h.readClientAPIKeys(ctx, client)
 	if err != nil {
 		return "", err
 	}
@@ -92,6 +95,13 @@ func (h *Handler) cachedClientKeyForResolution(ctx context.Context, client *mana
 		return "", errClientKeyMissing
 	}
 	return key, nil
+}
+
+// DefaultManagementClient returns the cached CPA management client for the
+// default instance, sharing transport pools, v8 gate state, passive header
+// observations, and credential/config singleflight caches across subsystems.
+func (h *Handler) DefaultManagementClient(ctx context.Context) (*management.Client, error) {
+	return h.capabilityClient(ctx)
 }
 
 func (h *Handler) capabilityClient(ctx context.Context) (*management.Client, error) {
@@ -146,6 +156,10 @@ func (h *Handler) operationsService() *operations.Service {
 		service.OnQuotaAutoPauseSync = h.recordOperationsAutoPauseSync
 	}
 	service.ModelSquareProvenance = h.cachedModelSquareProvenance
+	service.ClientAPIKeys = h.readClientAPIKeys
+	service.ListGatewayModels = func(ctx context.Context, client *management.Client, rawKey string) ([]gateway.Model, error) {
+		return h.readCachedGatewayModels(ctx, client, "", rawKey)
+	}
 	service.ListProviders = func(ctx context.Context) ([]operations.Provider, error) {
 		client, err := h.capabilityClient(ctx)
 		if err != nil {
@@ -537,6 +551,7 @@ func (h *Handler) operationsService() *operations.Service {
 	}
 	h.bindProviderOperations(service)
 	h.bindWarmupOperations(service)
+	h.bindAnalyticsOperations(service)
 	return service
 }
 func (h *Handler) ensureAgent() error {
@@ -555,6 +570,11 @@ func (h *Handler) ensureAgent() error {
 		store := repository.AgentStore{Repo: h.repo, Cipher: h.cipher}
 		executor := &capability.Executor{Registry: registry, Store: store, Authorize: func(_ context.Context, id, _ string) bool { return h.auth != nil && id == h.auth.CapabilityIdentity() }, VerifyHuman: h.verifyAgentOAuth}
 		h.agent.executor = executor
+		allowed := map[string]bool{}
+		for _, def := range registry.List(capability.Principal{Adapter: "mcp", IsAdmin: true}) {
+			allowed[def.Name] = true
+		}
+		h.agent.mcpAllowed = allowed
 		h.agent.runtime = &agent.Runtime{Executor: executor, Store: store, Location: h.repo.Timezone().Location, Slots: h.playgroundSlots, Client: func(ctx context.Context, fingerprint string) (agent.ModelClient, error) {
 			return h.inferenceClient(ctx, fingerprint)
 		}}

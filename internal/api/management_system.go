@@ -290,81 +290,122 @@ func (h *Handler) getSystemInfo(writer http.ResponseWriter, request *http.Reques
 	// requests. The gateway client is resolved once and the reads run side by side; each
 	// writes only its own variable, and they are assembled after the last one returns.
 	gateway := h.systemGatewayClient(ctx)
-	var (
-		wg             sync.WaitGroup
-		cpaVersion     = "unknown"
-		cpaServerID    string
-		headerServerID string
-		credentials    *int
-		plugins        *int
-		providers      *int
-		volumes        SystemDataVolumesDTO
-	)
-	run := func(read func()) {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			read()
-		}()
-	}
-	run(func() { dto.OMCVersion = h.productVersionDTO(ctx, release.ProductOMC, h.omcVersion()) })
-	run(func() {
-		// One read of the credential list answers reachability, latency, version
-		// and server-identity headers, and credential count without issuing a
-		// parallel second GET /v8/management/credentials call.
-		cpaDTO, version, headerID, count := h.systemGatewayHealthAndCredentials(ctx, gateway)
-		dto.CPA = cpaDTO
-		cpaVersion, headerServerID, credentials = version, headerID, count
-		dto.CPAVersion = h.productVersionDTO(ctx, release.ProductCPA, cpaVersion)
-	})
-	run(func() { cpaServerID = gatewayServerID(ctx, gateway.client) })
-	run(func() {
-		if gateway.client != nil {
-			if snap, err := h.loadPluginsSnapshotWithClient(ctx, gateway.client); err == nil {
-				count := snap.Total
-				plugins = &count
-				return
-			}
-		}
-		plugins = gatewayPluginCount(ctx, gateway.client)
-	})
-	run(func() {
-		if h.stateCoord != nil && gateway.client != nil {
-			if env, err := statecoord.ProjectTyped(ctx, h.stateCoord, func(state projectedConfigState, _ uint64) (*int, error) {
-				total, anyRead := 0, false
-				for _, spec := range providerConfigFamilies {
-					if state.FailedProviderFamilies[spec.Family] {
-						continue
-					}
-					total += len(state.ConfigFamilies[spec.Family])
-					anyRead = true
-				}
-				if !anyRead {
-					return nil, nil
-				}
-				return &total, nil
-			}); err == nil && env.Data != nil {
-				providers = env.Data
-				return
-			}
-		}
-		providers = gatewayProviderCount(ctx, gateway.client)
-	})
-	run(func() { dto.Database = h.databaseDTO(ctx) })
-	run(func() { dto.Collector = h.collectorDTO(ctx) })
-	run(func() { volumes = h.localDataVolumesDTO(ctx) })
-	run(func() { dto.MaintenanceAdmission = h.maintenanceAdmissionDTO(ctx) })
-	wg.Wait()
 
-	if cpaServerID == "" {
-		cpaServerID = headerServerID
+	buildGatewayPart := func(loadCtx context.Context) (SystemInfoDTO, error) {
+		var (
+			wg             sync.WaitGroup
+			cpaVersion     = "unknown"
+			cpaServerID    string
+			headerServerID string
+			credentials    *int
+			plugins        *int
+			providers      *int
+			volumes        SystemDataVolumesDTO
+			res            = SystemInfoDTO{
+				UpdateCheckOnPageLoad: h.cfg.Release.AutoCheck,
+			}
+		)
+		run := func(read func()) {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				read()
+			}()
+		}
+		run(func() { res.OMCVersion = h.productVersionDTO(loadCtx, release.ProductOMC, h.omcVersion()) })
+		run(func() {
+			// One read of the credential list answers reachability, latency, version
+			// and server-identity headers, and credential count without issuing a
+			// parallel second GET /v8/management/credentials call.
+			cpaDTO, version, headerID, count := h.systemGatewayHealthAndCredentials(loadCtx, gateway)
+			res.CPA = cpaDTO
+			cpaVersion, headerServerID, credentials = version, headerID, count
+			res.CPAVersion = h.productVersionDTO(loadCtx, release.ProductCPA, cpaVersion)
+		})
+		// On real CPA v8.1+ with an active StateCoordinator, every authenticated
+		// response already stamps X-CPA-SERVER-ID in Middleware(); reuse that
+		// passively observed identity instead of spending an extra /server/server-id
+		// round trip. When StateCoordinator is absent (or no header was observed),
+		// query /server/server-id directly.
+		if h.stateCoord != nil && gateway.client != nil {
+			if observed := gateway.client.ObservedServerID(); observed != "" {
+				cpaServerID = observed
+			}
+		}
+		if cpaServerID == "" && h.stateCoord == nil {
+			run(func() { cpaServerID = gatewayServerID(loadCtx, gateway.client) })
+		}
+		run(func() {
+			if gateway.client != nil {
+				if snap, err := h.loadPluginsSnapshotWithClient(loadCtx, gateway.client); err == nil {
+					count := snap.Total
+					plugins = &count
+					return
+				}
+			}
+			plugins = gatewayPluginCount(loadCtx, gateway.client)
+		})
+		run(func() {
+			if h.stateCoord != nil && gateway.client != nil {
+				if env, err := statecoord.ProjectTyped(loadCtx, h.stateCoord, func(state projectedConfigState, _ uint64) (*int, error) {
+					total, anyRead := 0, false
+					for _, spec := range providerConfigFamilies {
+						if state.FailedProviderFamilies[spec.Family] {
+							continue
+						}
+						total += len(state.ConfigFamilies[spec.Family])
+						anyRead = true
+					}
+					if !anyRead {
+						return nil, nil
+					}
+					return &total, nil
+				}); err == nil && env.Data != nil {
+					providers = env.Data
+					return
+				}
+			}
+			providers = gatewayProviderCount(loadCtx, gateway.client)
+		})
+		run(func() { res.Database = h.databaseDTO(loadCtx) })
+		run(func() { res.Collector = h.collectorDTO(loadCtx) })
+		run(func() { volumes = h.localDataVolumesDTO(loadCtx) })
+		wg.Wait()
+
+		if cpaServerID == "" {
+			cpaServerID = headerServerID
+		}
+		if cpaServerID == "" && h.stateCoord != nil && gateway.client != nil {
+			cpaServerID = gatewayServerID(loadCtx, gateway.client)
+		}
+		res.CPA.ServerID = cpaServerID
+		volumes.Credentials = credentials
+		volumes.Plugins = plugins
+		volumes.Providers = providers
+		res.DataVolumes = volumes
+		return res, nil
 	}
-	dto.CPA.ServerID = cpaServerID
-	volumes.Credentials = credentials
-	volumes.Plugins = plugins
-	volumes.Providers = providers
-	dto.DataVolumes = volumes
-	writeJSON(writer, http.StatusOK, dto)
+
+	var computed SystemInfoDTO
+	if h.readCaches != nil && gateway.client != nil {
+		key := h.readCacheStateKey(
+			h.readCaches.authFilesGen.Load(),
+			h.readCaches.pluginGen.Load(),
+			gateway.client.AuthFilesCacheGen(),
+		) + "|" + gateway.client.CacheScope()
+		var cacheErr error
+		computed, cacheErr = h.readCaches.systemInfo.GetOrLoad(ctx, key, h.readCacheTTL(2*time.Second), buildGatewayPart)
+		if cacheErr != nil && ctx.Err() != nil {
+			return
+		}
+	} else {
+		computed, _ = buildGatewayPart(ctx)
+	}
+	computed.UptimeSeconds = dto.UptimeSeconds
+	computed.Maintenance = dto.Maintenance
+	computed.MaintenanceAdmission = h.maintenanceAdmissionDTO(ctx)
+	computed.Runtime = dto.Runtime
+	writeJSON(writer, http.StatusOK, computed)
 }
 
 // systemGateway is the gateway as the system page reaches it: the masked endpoint it
@@ -438,13 +479,31 @@ func gatewayPluginCount(ctx context.Context, client *management.Client) *int {
 }
 
 // gatewayProviderCount counts providers the way the provider page does, from the config
-// API-key families, so this number cannot disagree with the page it summarizes. The
-// families share one read of the configuration view.
+// API-key families, so this number cannot disagree with the page it summarizes. On real
+// CPA v8 gateways a single ConfigView answers all 7 families under one ConfigV8 lock;
+// partial mock gateways fall back to parallel per-family reads.
 func gatewayProviderCount(ctx context.Context, client *management.Client) *int {
 	if client == nil {
 		return nil
 	}
-	ctx = management.WithSharedConfigView(ctx)
+	if client.HasStrongConfigViewETag() {
+		if view, meta, err := client.ConfigView(ctx); err == nil {
+			if apiKeysView, etag, ok := client.ResolveAuthoritativeAPIKeysView(ctx, view, meta.Header.Get("ETag")); ok {
+				total, anyRead := 0, false
+				for _, spec := range providerConfigFamilies {
+					entries, famErr := management.EditableConfigAPIKeysFromView(apiKeysView, etag, spec.Family)
+					if famErr != nil {
+						continue
+					}
+					total += len(entries)
+					anyRead = true
+				}
+				if anyRead {
+					return &total
+				}
+			}
+		}
+	}
 	counts := make([]int, len(providerConfigFamilies))
 	isRead := make([]bool, len(providerConfigFamilies))
 	var wg sync.WaitGroup
@@ -486,7 +545,9 @@ func gatewayProviderCount(ctx context.Context, client *management.Client) *int {
 // @Tags System
 // @Produce json
 // @Security CookieAuth
+// @Param If-None-Match header string false "ETag from a previous response"
 // @Success 200 {object} SystemRepositoryDTO
+// @Success 304 "Not Modified"
 // @Failure 401 {object} ErrorResponseDTO
 // @Router /v1/management/system/repository [get]
 func (h *Handler) getSystemRepository(writer http.ResponseWriter, request *http.Request) {
@@ -497,7 +558,7 @@ func (h *Handler) getSystemRepository(writer http.ResponseWriter, request *http.
 			dto.StargazersCount = &count
 		}
 	}
-	writeJSON(writer, http.StatusOK, dto)
+	h.writePrivateCachedJSON(writer, request, "system-repository", dto)
 }
 
 // SystemUpdatesDTO contains the observations used by the shell's update indicators.
@@ -519,17 +580,27 @@ type SystemUpdatesDTO struct {
 // @Tags System
 // @Produce json
 // @Security CookieAuth
+// @Param If-None-Match header string false "ETag from a previous response"
 // @Success 200 {object} SystemUpdatesDTO
+// @Success 304 "Not Modified"
 // @Failure 401 {object} ErrorResponseDTO
 // @Router /v1/management/system/updates [get]
 func (h *Handler) getSystemUpdates(writer http.ResponseWriter, request *http.Request) {
 	writer.Header().Set("Cache-Control", "no-store")
 	ctx := request.Context()
-	writeJSON(writer, http.StatusOK, SystemUpdatesDTO{
+	omcDTO, omcOK := h.productVersionDTOWithStatus(ctx, release.ProductOMC, h.omcVersion())
+	cpaVersion, cpaObsOK := h.observedCPAVersionWithStatus(ctx)
+	cpaDTO, cpaOK := h.productVersionDTOWithStatus(ctx, release.ProductCPA, cpaVersion)
+	dto := SystemUpdatesDTO{
 		PluginUpdateAvailable: h.pluginIdentities.hasPendingUpdates(),
-		OMCVersion:            h.productVersionDTO(ctx, release.ProductOMC, h.omcVersion()),
-		CPAVersion:            h.productVersionDTO(ctx, release.ProductCPA, h.observedCPAVersion(ctx)),
-	})
+		OMCVersion:            omcDTO,
+		CPAVersion:            cpaDTO,
+	}
+	if !omcOK || !cpaOK || !cpaObsOK {
+		writeJSON(writer, http.StatusOK, dto)
+		return
+	}
+	h.writePrivateCachedJSON(writer, request, "system-updates", dto)
 }
 
 // getSystemReleases serves one product's merged change log.
@@ -540,7 +611,9 @@ func (h *Handler) getSystemUpdates(writer http.ResponseWriter, request *http.Req
 // @Produce json
 // @Security CookieAuth
 // @Param product query string false "Product identifier" Enums(omc, cpa)
+// @Param If-None-Match header string false "ETag from a previous response"
 // @Success 200 {object} SystemReleasesDTO
+// @Success 304 "Not Modified"
 // @Failure 400 {object} ErrorResponseDTO
 // @Failure 401 {object} ErrorResponseDTO
 // @Failure 500 {object} ErrorResponseDTO
@@ -598,7 +671,7 @@ func (h *Handler) getSystemReleases(writer http.ResponseWriter, request *http.Re
 			BodyAvailable: entry.BodyAvailable,
 		})
 	}
-	writeJSON(writer, http.StatusOK, dto)
+	h.writePrivateCachedJSON(writer, request, "system-releases", dto)
 }
 
 // postSystemCheckUpdates reads the feed when `release.CheckFloor` allows it and answers with
@@ -811,7 +884,39 @@ func (h *Handler) omcVersion() string {
 // internet-dependent version lookup, so a deployment that could not reach GitHub
 // could not say which gateway version it was running.
 func (h *Handler) observedCPAVersion(ctx context.Context) string {
+	version, _ := h.observedCPAVersionWithStatus(ctx)
+	return version
+}
+
+// observedCPAVersionWithStatus returns ok=false when reading the instance, client,
+// or credential snapshot fails, distinguishing an upstream failure from an ordinary
+// response that simply omits the version header.
+func (h *Handler) observedCPAVersionWithStatus(ctx context.Context) (string, bool) {
 	if h.repo == nil {
+		return "unknown", false
+	}
+	instance, err := h.repo.GetInstance(ctx, defaultInstanceID())
+	if err != nil {
+		return "unknown", false
+	}
+	client, err := h.clientForInstance(ctx, instance)
+	if err != nil {
+		return "unknown", false
+	}
+	// The version is reported on this endpoint's response headers, and reading it here
+	// shares the coalesced credential-list snapshot used by concurrent reads.
+	snap, err := h.readCachedAuthFilesSnapshot(ctx, client)
+	if err != nil {
+		return "unknown", false
+	}
+	return safeVersionHeader(snap.meta.Header), true
+}
+
+// peekObservedCPAVersion reads the gateway version strictly from an already-warm
+// auth-files read cache without issuing any upstream CPA network request, suitable
+// for non-blocking HTML bootstrap assembly.
+func (h *Handler) peekObservedCPAVersion(ctx context.Context) string {
+	if h == nil || h.repo == nil || h.readCaches == nil {
 		return "unknown"
 	}
 	instance, err := h.repo.GetInstance(ctx, defaultInstanceID())
@@ -819,20 +924,26 @@ func (h *Handler) observedCPAVersion(ctx context.Context) string {
 		return "unknown"
 	}
 	client, err := h.clientForInstance(ctx, instance)
-	if err != nil {
+	if err != nil || client == nil {
 		return "unknown"
 	}
-	// The version is reported on this endpoint's response headers, and reading it here
-	// shares the coalesced credential-list snapshot used by concurrent reads.
-	snap, err := h.readCachedAuthFilesSnapshot(ctx, client)
-	if err != nil {
-		return "unknown"
+	key := h.readCacheStateKey(h.readCaches.authFilesGen.Load(), client.AuthFilesCacheGen()) + "|" + client.CacheScope()
+	if snap, ok := h.readCaches.authFiles.Peek(key); ok {
+		return safeVersionHeader(snap.meta.Header)
 	}
-	return safeVersionHeader(snap.meta.Header)
+	return "unknown"
 }
 
 // productVersionDTO assembles one product's card.
 func (h *Handler) productVersionDTO(ctx context.Context, product, runningVersion string) SystemProductVersionDTO {
+	dto, _ := h.productVersionDTOWithStatus(ctx, product, runningVersion)
+	return dto
+}
+
+// productVersionDTOWithStatus assembles one product's card and returns ok=false
+// only when reading release status from local storage fails (an ordinary stored
+// failed-check outcome still returns ok=true so healthy reads stay cacheable).
+func (h *Handler) productVersionDTOWithStatus(ctx context.Context, product, runningVersion string) (SystemProductVersionDTO, bool) {
 	dto := SystemProductVersionDTO{
 		Product:        product,
 		RunningVersion: runningVersion,
@@ -842,11 +953,11 @@ func (h *Handler) productVersionDTO(ctx context.Context, product, runningVersion
 		RangeComplete:  true,
 	}
 	if h.release == nil {
-		return dto
+		return dto, true
 	}
 	status, err := h.release.Status(ctx, product, runningVersion)
 	if err != nil {
-		return dto
+		return dto, false
 	}
 	dto.LatestVersion = status.LatestVersion
 	dto.State = status.Comparison.State
@@ -860,7 +971,7 @@ func (h *Handler) productVersionDTO(ctx context.Context, product, runningVersion
 	dto.MergeCount = status.MergeCount
 	dto.RangeComplete = status.RangeComplete
 	dto.NotesAvailable = status.NotesAvailable
-	return dto
+	return dto, true
 }
 
 func (h *Handler) releaseProduct(product string) (release.Product, bool) {

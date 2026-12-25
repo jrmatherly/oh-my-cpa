@@ -21,7 +21,7 @@ import {
   type NavGroupSpec,
 } from '../../types/sidebarNav';
 import { consoleRouteRegistry, currentConsolePathname } from '../../../routePreload';
-import { RightOutlined } from '../icons';
+import { readLocalPreferenceValue } from '../../hooks/useLocalPreference';
 import { BrandArtwork } from './BrandArtwork';
 import { AuthorizeCardSkeleton, RouteSkeleton } from './PageLoading';
 import { Placeholder } from './Placeholder';
@@ -65,11 +65,15 @@ function resolveSelectedNavItem(
 }
 
 function readCachedFoldedGroups(queryClient: React.ContextType<typeof QueryClientContext>): ReadonlySet<string> {
+  const local = readLocalPreferenceValue(NAV_FOLDED_PREFERENCE, parseFoldedNavGroups);
+  if (local !== undefined) return new Set(local);
   const stored = queryClient?.getQueryData<Record<string, unknown>>(['preferences'])?.[NAV_FOLDED_PREFERENCE];
   return new Set(parseFoldedNavGroups(stored) ?? DEFAULT_FOLDED_NAV);
 }
 
 function readCachedSiderWidth(queryClient: React.ContextType<typeof QueryClientContext>): number {
+  const local = readLocalPreferenceValue(SIDER_WIDTH_PREFERENCE, parseSiderWidth);
+  if (local !== undefined) return local;
   const stored = parseSiderWidth(queryClient?.getQueryData<Record<string, unknown>>(['preferences'])?.[SIDER_WIDTH_PREFERENCE]);
   if (stored !== undefined) return stored;
   // A shell that has already drawn in this page left its width on the document.
@@ -78,6 +82,8 @@ function readCachedSiderWidth(queryClient: React.ContextType<typeof QueryClientC
 }
 
 function readCachedCollapsedState(queryClient: React.ContextType<typeof QueryClientContext>): boolean {
+  const local = readLocalPreferenceValue('omc_sidebar_collapsed', (raw) => (typeof raw === 'boolean' ? raw : undefined));
+  if (local !== undefined) return local;
   const stored = queryClient?.getQueryData<Record<string, unknown>>(['preferences'])?.omc_sidebar_collapsed;
   if (typeof stored === 'boolean') return stored;
   if (typeof document !== 'undefined') {
@@ -129,7 +135,7 @@ export const ShellLoading: React.FC = () => {
   // The shell opens the current page's group on arrival, so the stand-in draws it open too.
   const storedFolds = readCachedFoldedGroups(queryClient);
   const isFolded = (groupKey: string) => groupKey !== selectedGroupKey && storedFolds.has(groupKey);
-  const loadingBody = consoleRouteRegistry.resolve(pathname)?.loadingBody ?? 'list';
+  const { loadingBody = 'list', isTitledByShell = false } = consoleRouteRegistry.resolve(pathname) ?? {};
   let rowIndex = 0;
 
   const renderRow = (item: NavGroupSpec['items'][number]) => {
@@ -156,6 +162,7 @@ export const ShellLoading: React.FC = () => {
       className="app-shell shell-loading"
       style={{ '--sider-width': `${siderWidth}px` } as React.CSSProperties}
     >
+      <ProgressBar source={progressTasks} label={t('common.loading')} className="data-progress" />
       <aside
         className={cn('app-sider shell-loading-sider', isCollapsed && 'app-sider-collapsed')}
         aria-hidden="true"
@@ -169,6 +176,11 @@ export const ShellLoading: React.FC = () => {
             <BrandArtwork shape="wordmark" height={20} className="app-brand-logo" />
           </div>
         )}
+        <div className="app-sider-search">
+          <span className="shell-loading-search">
+            <Placeholder width={16} height={16} />
+          </span>
+        </div>
         <div className="app-menu-nav">
           <div className="app-sider-scroll">
             <div className="app-sider-viewport">
@@ -202,19 +214,9 @@ export const ShellLoading: React.FC = () => {
               <span className="shell-loading-icon-slot" aria-hidden="true">
                 <Placeholder width={16} height={16} />
               </span>
-              <div className="app-breadcrumb" aria-hidden="true">
-                <ol className="app-breadcrumb-list">
-                  <li className="app-breadcrumb-group">
-                    <Placeholder width={30} className="placeholder-line is-meta" />
-                  </li>
-                  <li className="app-breadcrumb-sep" aria-hidden="true">
-                    <RightOutlined />
-                  </li>
-                  <li className="app-breadcrumb-item">
-                    <Placeholder width={64} className="placeholder-line" />
-                  </li>
-                </ol>
-              </div>
+              <span className={cn('app-header-title', !isTitledByShell && 'shell-loading-narrow-only')} aria-hidden="true">
+                <Placeholder width={64} className="placeholder-line" />
+              </span>
             </div>
             <div className="app-header-actions" aria-hidden="true">
               {isDemo && (
@@ -251,7 +253,6 @@ export const ShellLoading: React.FC = () => {
           </div>
         </header>
         <div className="app-content shell-loading-content">
-          <ProgressBar source={progressTasks} label={t('common.loading')} className="data-progress" />
           <RouteSkeleton body={loadingBody} isImmediate />
         </div>
       </div>

@@ -419,7 +419,9 @@ type ManagementProviderListResponseDTO struct {
 // @Security CookieAuth
 // @Param include_keys query boolean false "Include raw API keys (audited fail-closed; refused in demo)"
 // @Param connection query boolean false "List one API connection per CPA configuration group"
+// @Param If-None-Match header string false "ETag from a previous response (applies when include_keys is false)"
 // @Success 200 {object} ManagementProviderListResponseDTO
+// @Success 304 "Not Modified"
 // @Failure 401 {object} ErrorResponseDTO
 // @Failure 500 {object} ErrorResponseDTO
 // @Failure 502 {object} ErrorResponseDTO
@@ -440,9 +442,10 @@ func (h *Handler) listManagementProviders(writer http.ResponseWriter, request *h
 	var items []ProviderItemDTO
 	var version uint64
 	var layoutRev uint64
+	var isComplete bool
 	for attempt := 0; attempt < 3; attempt++ {
 		revBefore := h.loadProviderLayoutRevision(request.Context())
-		items, version = h.readProviderItemsWithVersion(request.Context(), client)
+		items, version, isComplete = h.readProviderItemsCore(request.Context(), client)
 		if isConnection {
 			items = h.groupProviderConnections(items, includeKeys)
 		} else {
@@ -459,11 +462,15 @@ func (h *Handler) listManagementProviders(writer http.ResponseWriter, request *h
 
 	if !includeKeys {
 		// The sanitized projection keeps the configured/absent signal but
-		// strips plaintext key material and its per-entry detail.
+		// strips plaintext key material, custom request headers (which may carry
+		// authorization tokens), and URL userinfo/query credentials across both
+		// flat and grouped connection responses.
 		for index := range items {
 			items[index].APIKey = ""
 			items[index].KeyEntries = nil
 			items[index].BalanceKeyMask = ""
+			items[index].Headers = nil
+			items[index].BaseURL = security.PublicURL(items[index].BaseURL)
 		}
 	} else {
 		// The reveal is the audit boundary: a masked response carries no credential,
@@ -478,11 +485,18 @@ func (h *Handler) listManagementProviders(writer http.ResponseWriter, request *h
 	}
 	setStateVersionHeader(writer, version)
 	setProviderLayoutRevisionHeader(writer, layoutRev)
-	writeJSON(writer, http.StatusOK, ManagementProviderListResponseDTO{
+	responseDTO := ManagementProviderListResponseDTO{
 		Providers: items,
 		Total:     len(items),
 		Version:   version,
-	})
+	}
+	// Revealed plaintext provider keys and incomplete/degraded provider reads remain strictly
+	// no-store; complete sanitized lists support private ETag revalidation.
+	if includeKeys || !isComplete {
+		writeJSON(writer, http.StatusOK, responseDTO)
+		return
+	}
+	h.writePrivateCachedJSON(writer, request, "management-providers", responseDTO)
 }
 
 func isConnectionRequest(request *http.Request) bool {
@@ -752,15 +766,59 @@ func (h *Handler) readProviderItemsCore(ctx context.Context, client *management.
 }
 
 func (h *Handler) readProviderItemsUpstreamWithStatus(ctx context.Context, client *management.Client) ([]ProviderItemDTO, bool) {
-	// Every stored-group read below shares one fetch of the v8 view. Nothing here writes.
-	ctx = management.WithSharedConfigView(ctx)
-	items := make([]ProviderItemDTO, 0)
 	customNames := h.loadProviderNames(ctx)
 	customWebsites := h.loadProviderWebsites(ctx)
 	testModels, _ := h.loadStringPreference(ctx, repository.PreferenceProviderTestModels)
 
-	// Each family takes its stored groups from the shared view. Read them
-	// alongside the compatibility list, then join by registry position so
+	// On real CPA v8 gateways, one root ConfigView contains all 7 native API-key
+	// families plus openai-compatibility with runtime auth_index injected under a
+	// single ConfigV8 lock, replacing 8 parallel subpath requests.
+	if client.HasStrongConfigViewETag() {
+		if view, meta, viewErr := client.ConfigView(ctx); viewErr == nil {
+			if apiKeysView, etag, ok := client.ResolveAuthoritativeAPIKeysView(ctx, view, meta.Header.Get("ETag")); ok {
+				configFamilies := make(map[management.ConfigKeyFamily][]management.ConfigAPIKey, len(providerConfigFamilies))
+				allOK := true
+				for _, spec := range providerConfigFamilies {
+					entries, famErr := management.EditableConfigAPIKeysFromView(apiKeysView, etag, spec.Family)
+					if famErr != nil {
+						allOK = false
+						break
+					}
+					configFamilies[spec.Family] = entries
+				}
+				if allOK {
+					if compat, compatErr := management.EditableOpenAICompatibilityFromView(apiKeysView, etag); compatErr == nil {
+						return projectProviderItemsFromRaw(configFamilies, compat, customNames, customWebsites, testModels), true
+					}
+				}
+			}
+		}
+	}
+	return h.readProviderItemsUpstreamSubpathsWithOverlays(ctx, client, customNames, customWebsites, testModels)
+}
+
+// readProviderItemsUpstreamSubpaths reads every dedicated provider family and
+// openai-compatibility subpath directly without relying on root ConfigView
+// section coverage. Pre-delete identity archiving calls this path so an
+// ambiguous partial root document can never skip archiving a live provider.
+func (h *Handler) readProviderItemsUpstreamSubpaths(ctx context.Context, client *management.Client) ([]ProviderItemDTO, bool) {
+	customNames := h.loadProviderNames(ctx)
+	customWebsites := h.loadProviderWebsites(ctx)
+	testModels, _ := h.loadStringPreference(ctx, repository.PreferenceProviderTestModels)
+	return h.readProviderItemsUpstreamSubpathsWithOverlays(ctx, client, customNames, customWebsites, testModels)
+}
+
+func (h *Handler) readProviderItemsUpstreamSubpathsWithOverlays(
+	ctx context.Context,
+	client *management.Client,
+	customNames map[string]string,
+	customWebsites map[string]string,
+	testModels map[string]string,
+) ([]ProviderItemDTO, bool) {
+
+	items := make([]ProviderItemDTO, 0)
+	// Each family is independent. Read them alongside the compatibility list,
+	// then join by registry position so gateway latency does not accumulate and
 	// completion order cannot reorder positional ids.
 	familyItems := make([][]ProviderItemDTO, len(providerConfigFamilies))
 	familyFailed := make([]bool, len(providerConfigFamilies))

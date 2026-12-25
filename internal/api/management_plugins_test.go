@@ -1293,6 +1293,9 @@ func TestPluginChangesAreListedAtOnce(t *testing.T) {
 			var isChanged atomic.Bool
 			var handler *Handler
 			client, baseURL, _ := startDashboardTestServer(t, func(writer http.ResponseWriter, request *http.Request) {
+				// The console's own source is already registered: adding it is a configuration
+				// write, which clears every cache and would hide a missing clear.
+				const yaml = "config-version: 8\nplugins:\n  store-sources:\n    - " + pluginregistry.OMCSourceURL + "\n"
 				writer.Header().Set("Content-Type", "application/json")
 				state := "before"
 				if isChanged.Load() {
@@ -1307,11 +1310,9 @@ func TestPluginChangesAreListedAtOnce(t *testing.T) {
 				case request.URL.Path == "/v8/management/credentials":
 					_, _ = fmt.Fprintf(writer, `{"files":[{"name":"%s.json","auth_index":"a","provider":"codex"}]}`, state)
 				case request.URL.Path == "/v8/management/config":
+					writer.Header().Set("ETag", rawConfigYAMLTag(yaml))
 					_, _ = writer.Write([]byte(`{"config-version":8,"plugins":{"configs":{"logger":{"enabled":true}}}}`))
 				case request.URL.Path == "/v8/management/config.yaml":
-					// The console's own source is already registered: adding it is a configuration
-					// write, which clears every cache and would hide a missing clear.
-					const yaml = "config-version: 8\nplugins:\n  store-sources:\n    - " + pluginregistry.OMCSourceURL + "\n"
 					writer.Header().Set("ETag", rawConfigYAMLTag(yaml))
 					_, _ = writer.Write([]byte(yaml))
 				default:
@@ -1344,5 +1345,60 @@ func TestPluginChangesAreListedAtOnce(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// GET plugins/settings answers from the coordinator, so each write that moves the
+// configuration has to drop what it holds, or the next save meets a false conflict.
+func TestPluginSettingsAreReadBackAfterEveryPluginWrite(t *testing.T) {
+	gateway := newPerfCPAGateway(t, 2, 1, 0)
+	handler, client, baseURL, _ := setupPerfOMCServer(t, gateway, nil)
+	if err := handler.EnableStateCoordinator(context.Background(), StateCoordinatorOptions{RefreshInterval: time.Hour}); err != nil {
+		t.Fatal(err)
+	}
+	plugins := baseURL + "/omc/api/v1/management/plugins/"
+	read := func() PluginSettingsDTO {
+		t.Helper()
+		status, body := perfDoRequest(t, client, http.MethodGet, plugins+"settings", baseURL, nil)
+		var settings PluginSettingsDTO
+		if err := json.Unmarshal(body, &settings); status != http.StatusOK || err != nil {
+			t.Fatalf("read settings = %d %s", status, body)
+		}
+		return settings
+	}
+	save := func(revision, source string) {
+		t.Helper()
+		status, body := perfDoRequest(t, client, http.MethodPut, plugins+"settings", baseURL, map[string]any{
+			"revision": revision, "enabled": true, "store_sources": []string{source}, "store_auth": []any{},
+		})
+		if status != http.StatusOK {
+			t.Fatalf("save with the revision just read = %d %s", status, body)
+		}
+		if settings := read(); !slices.Contains(settings.StoreSources, source) {
+			t.Fatalf("the saved source is missing from the next read: %v", settings.StoreSources)
+		}
+	}
+	read()
+	if err := handler.stateCoord.RefreshNow(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	save(read().Revision, "https://one.example.test/r.json")
+	if err := handler.stateCoord.RefreshNow(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	for _, write := range []struct {
+		method, path string
+		body         map[string]any
+	}{
+		{http.MethodPatch, "kiro-oauth/enabled", map[string]any{"enabled": false}},
+		{http.MethodPut, "kiro-oauth/config", map[string]any{"config": map[string]any{"poll": "16m"}}},
+	} {
+		if status, body := perfDoRequest(t, client, write.method, plugins+write.path, baseURL, write.body); status != http.StatusOK {
+			t.Fatalf("%s %s = %d %s", write.method, write.path, status, body)
+		}
+		save(read().Revision, "https://after-"+write.method+".example.test/r.json")
+		if err := handler.stateCoord.RefreshNow(context.Background()); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

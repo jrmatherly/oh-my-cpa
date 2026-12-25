@@ -74,7 +74,8 @@ billing window. An uncertain attempt is not permission to issue another one.
 
 ## Console and automation
 
-**Preference**: Allowlisted, server-stored console presentation state. It is separate
+**Preference**: Allowlisted console presentation state, held on the server
+or, for per-device view state, in the browser. It is separate
 from CPA configuration and does not grant execution authority.
 
 **Configuration Change Set**: Named configuration paths changed against a loaded
