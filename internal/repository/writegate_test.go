@@ -805,6 +805,20 @@ func TestOpenAppliesOrderedSQLitePragmasAndTuning(t *testing.T) {
 	}
 }
 
+// System Information reads these facts on every load. Clearing the usage caches each time makes
+// the next read of the request filters scan their whole window again.
+func TestReadingDatabaseFactsKeepsTheReadCaches(t *testing.T) {
+	t.Parallel()
+	database := openGatedTestDatabase(t)
+	before := database.writeGate.snapshot()
+	if _, err := New(database).ReadDatabaseFacts(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if after := database.writeGate.snapshot(); after != before {
+		t.Errorf("reading the facts moved the cache versions from %+v to %+v", before, after)
+	}
+}
+
 func TestClassifyStatementMutationDomains(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -821,9 +835,17 @@ func TestClassifyStatementMutationDomains(t *testing.T) {
 		{`UPDATE OR REPLACE cpa_instances SET id = 'other'`, mutAllDomains},
 		{`WITH doomed AS (SELECT 'default') DELETE FROM cpa_instances WHERE id IN (SELECT * FROM doomed)`, mutAllDomains},
 		{"\ufeffDELETE FROM usage_events WHERE id = 1", mutUsageEventsDirty},
+		{`PRAGMA page_count`, 0},
+		{`PRAGMA page_size = 4096`, mutAllDomains},
+		{`PRAGMA page_size(4096)`, mutAllDomains},
+		{`PRAGMA incremental_vacuum`, mutAllDomains},
+		{`PRAGMA optimize`, mutAllDomains},
 	}
 	for _, tc := range domainCases {
-		_, domains, _ := classifyStatementAndMutations(ctx, tc.query)
+		isGated, domains, _ := classifyStatementAndMutations(ctx, tc.query)
+		if !isGated {
+			t.Errorf("classifyStatementAndMutations(%q) does not pass the gate", tc.query)
+		}
 		if domains != tc.want {
 			t.Errorf("classifyStatementAndMutations(%q) domains = %v, want %v", tc.query, domains, tc.want)
 		}
