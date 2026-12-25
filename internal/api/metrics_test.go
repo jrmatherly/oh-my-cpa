@@ -181,6 +181,10 @@ func TestMetricsCollectorHealth(t *testing.T) {
 		appendPendingUsage(t, h, time.Unix(second, 0))
 	}
 	assertScrape(t, h, "omcpa_usage_oldest_pending_timestamp_seconds 1.78e+09")
+	if err := h.repo.MarkUsageInboxProcessed(context.Background(), 1, "done"); err != nil {
+		t.Fatal(err)
+	}
+	assertScrape(t, h, "omcpa_usage_oldest_pending_timestamp_seconds 1.79e+09")
 }
 
 func appendPendingUsage(t *testing.T, h *Handler, capturedAt time.Time) {

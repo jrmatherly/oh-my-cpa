@@ -598,7 +598,7 @@ func TestProcessorDecodesPastARecordItCannotDecrypt(t *testing.T) {
 	store := newStore(t, repository.WithCipher(cipher))
 	ctx := context.Background()
 	if _, err := store.AppendUsageInbox(ctx, "default", string(ModeSubscribe),
-		[]string{`{"request_id":"unreadable"}`, `{"request_id":"readable"}`}, time.Now()); err != nil {
+		[]string{`{"request_id":"unreadable"}`, `not json`, `{"request_id":"readable"}`}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.SQL().Exec(`UPDATE usage_inboxes SET raw_message_ciphertext = zeroblob(32) WHERE id = 1`); err != nil {
@@ -608,13 +608,22 @@ func TestProcessorDecodesPastARecordItCannotDecrypt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for inboxCount(t, store, repository.InboxPending) > 0 {
+	for range 20 {
 		if _, err := processor.ProcessOnce(ctx); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if status := processor.Status(); status.Decoded != 1 || status.Discarded != 1 {
-		t.Fatalf("decoded %d and discarded %d, want 1 and 1", status.Decoded, status.Discarded)
+	if status := processor.Status(); status.Decoded != 1 || status.Discarded != 2 {
+		t.Fatalf("decoded %d and discarded %d, want 1 and 2", status.Decoded, status.Discarded)
+	}
+	for id, want := range map[int]string{1: "decrypt usage inbox row", 2: "decode usage payload"} {
+		var reason string
+		if err := store.SQL().QueryRow(`SELECT last_error FROM usage_inboxes WHERE id = ?`, id).Scan(&reason); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(reason, want) {
+			t.Errorf("record %d: reason = %q, want %q", id, reason, want)
+		}
 	}
 }
 

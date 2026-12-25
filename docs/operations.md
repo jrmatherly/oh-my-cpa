@@ -176,8 +176,8 @@ last values would keep an alert firing. The 90% alert also leaves out a window w
 passed, because its last reading usually describes the
 window that ended.
 
-In the two alerts on usage records, the part after `or` catches a loss before the first scrape of a
-new series, such as a replaced pod with a new address. `increase()` does not count the first value it
+In the alerts on lost and undecodable records, the part after `or` catches a loss before the first
+scrape of a new series, such as a replaced pod with a new address. `increase()` does not count the first value it
 sees. If Prometheus misses the console for more than an hour, that part can also repeat an earlier
 loss for up to an hour.
 
@@ -194,9 +194,10 @@ loss for up to an hour.
   `decrypt usage inbox row` usually means the record was stored under another master key. Restoring
   that key later does not bring the record back.
 - **Records normally wait less than a second to be decoded.** If
-  `omcpa_usage_oldest_pending_timestamp_seconds` stays in the past, decoding has stopped: look for
-  `usage decode failed` in the log. The metric is missing when no record waits, and
-  when it could not be read, which logs `metrics scrape could not read pending usage`.
+  `omcpa_usage_oldest_pending_timestamp_seconds` falls minutes behind the current time, decoding has
+  stopped or cannot keep up. Look for `usage decode failed` in the log; decoding that hangs logs
+  nothing. The metric is missing when no record waits, when usage collection is off, and when it
+  could not be read, which logs `metrics scrape could not read pending usage`.
 - **A quota alert also clears when its values are missing.** If quota series vanish while
   `omcpa_cpa_up` is 1, look for `metrics scrape could not read stored login state` in the log.
 - **`omcpa_cpa_up` can stay 0 after you fix a rejected management key.** OMC waits before it tries
