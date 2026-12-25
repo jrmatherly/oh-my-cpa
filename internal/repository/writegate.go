@@ -55,6 +55,21 @@ var readKeywords = map[string]bool{
 	"EXPLAIN": true,
 }
 
+// queryPragmas are the pragmas that only report a value when they are given no argument. They
+// still pass the gate, but they change no data, so they leave the read caches alone.
+var queryPragmas = map[string]bool{
+	"auto_vacuum":    true,
+	"busy_timeout":   true,
+	"cache_size":     true,
+	"foreign_keys":   true,
+	"freelist_count": true,
+	"journal_mode":   true,
+	"mmap_size":      true,
+	"page_count":     true,
+	"page_size":      true,
+	"synchronous":    true,
+}
+
 // classifyStatement reports whether a statement must pass the write gate.
 //
 // PRAGMA is the awkward case and gets its own rule. `PRAGMA journal_mode` reads
@@ -411,6 +426,12 @@ func classifyStatementAndMutations(ctx context.Context, query string) (bool, mut
 			}
 		}
 		return true, domains, txControlNone
+	case "PRAGMA":
+		// The whole rest of the statement must be the name, so any argument is a possible write.
+		if queryPragmas[strings.TrimSpace(rest)] {
+			return true, 0, txControlNone
+		}
+		return true, mutAllDomains, txControlNone
 	default:
 		return true, mutAllDomains, txControlNone
 	}
