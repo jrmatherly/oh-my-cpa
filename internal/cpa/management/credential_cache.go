@@ -179,12 +179,13 @@ func (g *inflightGroup[T]) DoShared(ctx context.Context, key string, fn func(con
 			val, err := fn(callCtx)
 			call.val, call.err = val, err
 			cancel()
-			close(call.done)
+			// Removed before anyone is told, so a call made after this one never joins it.
 			g.mu.Lock()
 			if g.calls[key] == call {
 				delete(g.calls, key)
 			}
 			g.mu.Unlock()
+			close(call.done)
 		}()
 	} else {
 		call.waiters++
@@ -247,9 +248,9 @@ type credentialCacheStore struct {
 	gateways          map[string]*gatewayCredentialCache
 	authFilesSeq      uint64
 	authFilesEvictGen uint64
-	// writeTurn is part of every shared configuration read's key; see GatewayState.NextWriteTurn.
-	writeTurn atomic.Uint64
-	now       func() time.Time
+	// readTurn is part of every shared configuration read's key; see GatewayState.NextReadTurn.
+	readTurn atomic.Uint64
+	now      func() time.Time
 }
 
 var defaultCredentialCache = newCredentialCacheStore()

@@ -35,12 +35,13 @@ func (c *Client) WithGatewayState(state *GatewayState) *Client {
 	return c
 }
 
-// NextWriteTurn is called as a write takes the console's write gate and again as it gives the
-// gate back. Configuration reads are shared only within one turn: a write that joined a read
-// begun before its turn could miss an edit made elsewhere and write over it.
-func (s *GatewayState) NextWriteTurn() {
+// NextReadTurn is called as a write takes the console's write gate, again as it gives the gate
+// back, and when CPA announces a change. Configuration reads are shared only within one turn:
+// a write that joined a read begun before its turn could miss an edit made elsewhere and write
+// over it, and a refresh that did would miss the change it was started for.
+func (s *GatewayState) NextReadTurn() {
 	if s != nil {
-		s.credentials.writeTurn.Add(1)
+		s.credentials.readTurn.Add(1)
 	}
 }
 

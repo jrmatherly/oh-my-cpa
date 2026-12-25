@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"net/http"
@@ -120,8 +121,12 @@ func (h *Handler) agentReadOverview(ctx context.Context, service *operations.Ser
 			}
 			if tele, _, err := h.readTrendsTelemetry(ctx, req, resolved.window, zone, repository.UsageDimensionModel, 5); err == nil {
 				kpi.LatencyP50MS = tele.Summary.LatencyP50MS
+			} else {
+				out.MarkPartial("kpi")
 			}
 			out.KPI = kpi
+		} else {
+			out.MarkPartial("kpi")
 		}
 	}
 
@@ -131,6 +136,12 @@ func (h *Handler) agentReadOverview(ctx context.Context, service *operations.Ser
 			live = &snap
 			if agentWantSection(input.Sections, "cooldowns") {
 				out.Cooldowns = snap.Cooldowns
+			}
+		} else {
+			for _, section := range []string{"cooldowns", "alerts"} {
+				if agentWantSection(input.Sections, section) {
+					out.MarkPartial(section)
+				}
 			}
 		}
 	}
@@ -184,6 +195,8 @@ func (h *Handler) agentReadOverview(ctx context.Context, service *operations.Ser
 						})
 					}
 				}
+			} else {
+				out.MarkPartial("alerts")
 			}
 			cancel()
 		}
@@ -208,6 +221,8 @@ func (h *Handler) agentReadOverview(ctx context.Context, service *operations.Ser
 						Summary:  issue.Summary,
 					})
 				}
+			} else {
+				out.MarkPartial("alerts")
 			}
 			cancel()
 		}
@@ -232,6 +247,9 @@ func (h *Handler) agentReadOverview(ctx context.Context, service *operations.Ser
 		out.Settings = sub.Settings
 		out.Plugins = sub.Plugins
 		out.Audit = sub.Audit
+		for _, section := range sub.Partial {
+			out.MarkPartial(section)
+		}
 	}
 	return out, nil
 }
@@ -406,7 +424,8 @@ func (h *Handler) agentAnalyzeUsage(ctx context.Context, service *operations.Ser
 				SharePercent: math.Round(share*100) / 100,
 			})
 		}
-		if len(rows) > limit {
+		out.IsTruncated = len(rows) > limit
+		if out.IsTruncated {
 			rows = rows[:limit]
 		}
 		out.Clients = rows
@@ -595,9 +614,9 @@ func (h *Handler) agentAnalyzeUsage(ctx context.Context, service *operations.Ser
 			})
 		}
 		if view == "compare" {
-			out.Groups = h.agentFactBreakdownGroups(qctx, req, resolved.window, zone, dim, input.SortBy, limit)
+			out.Groups, out.IsTruncated, err = h.agentFactBreakdownGroups(qctx, req, resolved.window, zone, dim, input.SortBy, limit)
 		}
-		return out, nil
+		return out, err
 
 	case "timeseries":
 		// Enrich time buckets with per-bucket failure / latency counts from retained telemetry
@@ -618,21 +637,22 @@ func (h *Handler) agentAnalyzeUsage(ctx context.Context, service *operations.Ser
 		return out, nil
 
 	default: // breakdown
-		out.Groups = h.agentFactBreakdownGroups(qctx, req, resolved.window, zone, dim, input.SortBy, limit)
-		return out, nil
+		out.Groups, out.IsTruncated, err = h.agentFactBreakdownGroups(qctx, req, resolved.window, zone, dim, input.SortBy, limit)
+		return out, err
 	}
 }
 
-func (h *Handler) agentFactBreakdownGroups(ctx context.Context, req *http.Request, win insightsWindow, zone *time.Location, dim repository.UsageDimension, sortBy string, limit int) []operations.UsageGroupRow {
+// agentFactBreakdownGroups also reports whether groups past limit were left out.
+func (h *Handler) agentFactBreakdownGroups(ctx context.Context, req *http.Request, win insightsWindow, zone *time.Location, dim repository.UsageDimension, sortBy string, limit int) ([]operations.UsageGroupRow, bool, error) {
 	query, err := h.trendsFactQuery(ctx, req, win, nil, zone)
 	if err != nil {
-		return nil
+		return nil, false, err
 	}
 	query.Calendar = nil
 	query.Dimensions = []repository.UsageDimension{dim}
 	res, err := h.repo.QueryUsageFacts(ctx, query)
 	if err != nil {
-		return nil
+		return nil, false, err
 	}
 	ids := make([]string, 0, len(res.Rows))
 	type acc struct {
@@ -692,27 +712,26 @@ func (h *Handler) agentFactBreakdownGroups(ctx context.Context, req *http.Reques
 	// If sorting by latency or TPS, enrich with telemetry series.
 	lowerSort := strings.ToLower(strings.TrimSpace(sortBy))
 	if lowerSort == "latency_p95" || lowerSort == "tps" {
-		if tele, _, err := h.readTrendsTelemetry(ctx, req, win, zone, dim, max(limit, 25)); err == nil {
-			byKey := map[string]TrendsTelemetryGroupSeriesDTO{}
-			for _, s := range tele.Series {
-				byKey[s.ID] = s
-			}
-			for i := range rows {
-				if s, ok := byKey[rows[i].Key]; ok {
-					rows[i].LatencyP50MS = s.LatencyP50MS
-					rows[i].LatencyP95MS = s.LatencyP95MS
-					rows[i].TTFTP50MS = s.TTFTP50MS
-					rows[i].TPSMean = s.TPSMean
-					rows[i].TPSP50 = s.TPSP50
-				}
+		tele, _, err := h.readTrendsTelemetry(ctx, req, win, zone, dim, max(limit, 25))
+		if err != nil {
+			return nil, false, err
+		}
+		byKey := map[string]TrendsTelemetryGroupSeriesDTO{}
+		for _, s := range tele.Series {
+			byKey[s.ID] = s
+		}
+		for i := range rows {
+			if s, ok := byKey[rows[i].Key]; ok {
+				rows[i].LatencyP50MS = s.LatencyP50MS
+				rows[i].LatencyP95MS = s.LatencyP95MS
+				rows[i].TTFTP50MS = s.TTFTP50MS
+				rows[i].TPSMean = s.TPSMean
+				rows[i].TPSP50 = s.TPSP50
 			}
 		}
 	}
 	operations.SortUsageGroupRows(rows, sortBy)
-	if len(rows) > limit {
-		rows = rows[:limit]
-	}
-	return rows
+	return rows[:min(len(rows), limit)], len(rows) > limit, nil
 }
 
 func quotaUrgencyRank(status string) int {
@@ -970,7 +989,10 @@ func (h *Handler) agentReadProviderBalances(ctx context.Context) ([]operations.P
 	if err != nil {
 		return nil, err
 	}
-	items := h.readProviderItems(ctx, client)
+	items, isKnown := h.readProviderItemsWithStatus(ctx, client)
+	if !isKnown {
+		return nil, errors.New("cpa_unavailable")
+	}
 	targets, _ := h.balanceTargetsFromProviders(ctx, items)
 	var rows []ProviderBalanceItemDTO
 	if h.cfg.IsDemoMode {

@@ -865,6 +865,16 @@
             ],
             "additionalProperties": false
           }
+        },
+        "partial": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "description": "Sources that could not be read in full; what is missing is unknown, not empty"
         }
       },
       "required": [
@@ -1194,6 +1204,16 @@
             ],
             "additionalProperties": false
           }
+        },
+        "partial": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "description": "Sections that could not be read in full; what is missing from them is unknown, not empty"
         }
       },
       "additionalProperties": false
@@ -9031,7 +9051,7 @@
         },
         "is_truncated": {
           "type": "boolean",
-          "description": "Older buckets were left out; narrow the window or use granularity day"
+          "description": "Older buckets or lower-ranked groups were left out; narrow the window or filters, raise limit, or use granularity day"
         },
         "risers": {
           "type": [

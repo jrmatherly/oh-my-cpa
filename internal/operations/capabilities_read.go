@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -108,6 +109,14 @@ type OverviewOutput struct {
 	Settings  *OverviewSettings  `json:"settings,omitempty"`
 	Plugins   []PluginStatus     `json:"plugins,omitempty"`
 	Audit     []AuditSummaryItem `json:"audit,omitempty"`
+	Partial   []string           `json:"partial,omitempty" jsonschema:"Sections that could not be read in full; what is missing from them is unknown, not empty"`
+}
+
+// MarkPartial names a section whose source could not be read.
+func (out *OverviewOutput) MarkPartial(section string) {
+	if !slices.Contains(out.Partial, section) {
+		out.Partial = append(out.Partial, section)
+	}
 }
 
 func wantSection(sections []string, name string) bool {
@@ -130,9 +139,12 @@ func (s *Service) ReadOverviewFallback(ctx context.Context, input OverviewInput)
 		out.Health = &OverviewHealth{IsHealthy: err == nil, Timezone: tz.EffectiveTimezone}
 	}
 	if wantSection(input.Sections, "settings") {
-		tz, _ := s.Repo.ReadTimezone(ctx)
-		tpsMode, _ := s.Repo.ReadTpsCalculationMode(ctx)
-		rawAuto, isStored, _ := s.Repo.GetPreference(ctx, repository.PreferenceQuotaAutoRefresh)
+		tz, tzErr := s.Repo.ReadTimezone(ctx)
+		tpsMode, tpsErr := s.Repo.ReadTpsCalculationMode(ctx)
+		rawAuto, isStored, autoErr := s.Repo.GetPreference(ctx, repository.PreferenceQuotaAutoRefresh)
+		if errors.Join(tzErr, tpsErr, autoErr) != nil {
+			out.MarkPartial("settings")
+		}
 		settings := &OverviewSettings{
 			Timezone:         tz,
 			TPSMode:          string(tpsMode),
@@ -142,22 +154,26 @@ func (s *Service) ReadOverviewFallback(ctx context.Context, input OverviewInput)
 			if cfg, err := s.ReadConfig(ctx, Empty{}); err == nil {
 				settings.Config = cfg.Values
 				settings.ConfigRevision = cfg.Revision
+			} else {
+				out.MarkPartial("settings")
 			}
 		}
 		out.Settings = settings
 	}
 	if wantSection(input.Sections, "plugins") && s.Client != nil {
-		if client, err := s.Client(ctx); err == nil {
-			if items, err := client.Plugins(ctx); err == nil {
-				plugins := make([]PluginStatus, 0, len(items))
-				for _, item := range items {
-					plugins = append(plugins, PluginStatus{
-						ID: safeLabel(item.ID), Name: safeLabel(item.DisplayName()),
-						Version: safeLabel(item.DisplayVersion()), IsEnabled: item.Enabled,
-					})
-				}
-				out.Plugins = plugins
-			}
+		var items []management.PluginItem
+		client, err := s.Client(ctx)
+		if err == nil {
+			items, err = client.Plugins(ctx)
+		}
+		if err != nil {
+			out.MarkPartial("plugins")
+		}
+		for _, item := range items {
+			out.Plugins = append(out.Plugins, PluginStatus{
+				ID: safeLabel(item.ID), Name: safeLabel(item.DisplayName()),
+				Version: safeLabel(item.DisplayVersion()), IsEnabled: item.Enabled,
+			})
 		}
 	}
 	if wantSection(input.Sections, "audit") {
@@ -184,6 +200,8 @@ func (s *Service) ReadOverviewFallback(ctx context.Context, input OverviewInput)
 	if wantSection(input.Sections, "cooldowns") && s.ReadLiveRouting != nil {
 		if live, err := s.ReadLiveRouting(ctx); err == nil {
 			out.Cooldowns = live.Cooldowns
+		} else {
+			out.MarkPartial("cooldowns")
 		}
 	}
 	if wantSection(input.Sections, "alerts") && out.Alerts == nil {
@@ -380,7 +398,7 @@ type UsageAnalyzeOutput struct {
 	CompareTotals *UsageTotalsSummary    `json:"compare_totals,omitempty"`
 	Groups        []UsageGroupRow        `json:"groups,omitempty"`
 	Buckets       []UsageTimeBucket      `json:"buckets,omitempty"`
-	IsTruncated   bool                   `json:"is_truncated,omitempty" jsonschema:"Older buckets were left out; narrow the window or use granularity day"`
+	IsTruncated   bool                   `json:"is_truncated,omitempty" jsonschema:"Older buckets or lower-ranked groups were left out; narrow the window or filters, raise limit, or use granularity day"`
 	Risers        []UsageMoverRow        `json:"risers,omitempty"`
 	Fallers       []UsageMoverRow        `json:"fallers,omitempty"`
 	Telemetry     *UsageTelemetrySummary `json:"telemetry,omitempty"`
@@ -553,6 +571,7 @@ func (s *Service) AnalyzeUsageFallback(ctx context.Context, input UsageAnalyzeIn
 			})
 		}
 		SortUsageGroupRows(rows, input.SortBy)
+		out.IsTruncated = agg.HasMore || len(rows) > limit
 		if len(rows) > limit {
 			rows = rows[:limit]
 		}
@@ -563,9 +582,11 @@ func (s *Service) AnalyzeUsageFallback(ctx context.Context, input UsageAnalyzeIn
 		prevFilter := filter
 		prevFilter.FromMS = fromMS - span
 		prevFilter.ToMS = fromMS - 1
-		if prevAgg, err := s.Repo.AggregateUsage(qctx, prevFilter, "all", nil); err == nil {
-			out.CompareTotals = projectAggTotals(prevAgg.Total)
+		prevAgg, err := s.Repo.AggregateUsage(qctx, prevFilter, "all", nil)
+		if err != nil {
+			return UsageAnalyzeOutput{}, err
 		}
+		out.CompareTotals = projectAggTotals(prevAgg.Total)
 	}
 	return out, nil
 }
@@ -676,9 +697,11 @@ func (s *Service) registerUsageAnalytics(registry *capability.Registry) error {
 			}
 			out := RequestsInspectOutput{Mode: "detail", Detail: &detail}
 			if input.IncludeCostBreakdown == nil || *input.IncludeCostBreakdown {
-				if breakdown, err := s.Repo.GetUsageEventCostBreakdown(qctx, input.ID); err == nil {
-					out.CostBreakdown = &breakdown
+				breakdown, err := s.Repo.GetUsageEventCostBreakdown(qctx, input.ID)
+				if err != nil {
+					return RequestsInspectOutput{}, err
 				}
+				out.CostBreakdown = &breakdown
 			}
 			return out, nil
 		case "list":
@@ -912,6 +935,7 @@ type InventoryOutput struct {
 	ModelInfo       map[string]ModelReference    `json:"model_info,omitempty"`
 	Balances        []ProviderBalanceSummary     `json:"balances,omitempty"`
 	Icons           []repository.CustomIcon      `json:"icons,omitempty"`
+	Partial         []string                     `json:"partial,omitempty" jsonschema:"Sources that could not be read in full; what is missing is unknown, not empty"`
 }
 
 func (s *Service) registerInventory(registry *capability.Registry) error {
@@ -1005,21 +1029,18 @@ func (s *Service) registerInventory(registry *capability.Registry) error {
 			}
 			out.OAuthProviders = providers
 			if s.OAuthModelAliases != nil {
-				if aliases, rev, err := s.OAuthModelAliases(ctx); err == nil {
-					if aliases == nil {
-						aliases = map[string][]OAuthModelAlias{}
-					}
-					out.OAuthAliases = aliases
-					out.Revision = rev
+				aliases, rev, err := s.OAuthModelAliases(ctx)
+				if err != nil {
+					return InventoryOutput{}, err
 				}
+				out.OAuthAliases, out.Revision = aliases, rev
 			}
 			if s.OAuthExcludedModels != nil {
-				if excluded, _, err := s.OAuthExcludedModels(ctx); err == nil {
-					if excluded == nil {
-						excluded = map[string][]string{}
-					}
-					out.OAuthExclusions = excluded
+				excluded, _, err := s.OAuthExcludedModels(ctx)
+				if err != nil {
+					return InventoryOutput{}, err
 				}
+				out.OAuthExclusions = excluded
 			}
 			out.Total = len(providers)
 			return out, nil
@@ -1078,6 +1099,7 @@ func (s *Service) registerInventory(registry *capability.Registry) error {
 			}
 			page, total, hasMore, nextOffset := paginateSlice(routes, offset, limit)
 			out.ModelRoutes, out.Total, out.HasMore, out.NextOffset = page, total, hasMore, nextOffset
+			out.Partial = dir.Partial
 			if input.IncludeModelInfo {
 				info := map[string]ModelReference{}
 				for _, r := range page {
@@ -1309,9 +1331,6 @@ func AuditRoutingBoard(board RoutingBoard, cooldowns []LiveCooldown) []RoutingAu
 			SuggestedFix: "Wait for cooldown expiry or clear cooldown after confirming upstream health",
 		})
 	}
-	if len(findings) > 50 {
-		findings = findings[:50]
-	}
 	return findings
 }
 
@@ -1364,11 +1383,14 @@ func (s *Service) registerRoutingCapabilities(registry *capability.Registry) err
 				if s.ReadLiveRouting != nil {
 					if live, err := s.ReadLiveRouting(ctx); err == nil {
 						cooldowns = live.Cooldowns
+					} else {
+						out.Partial = append(slices.Clone(out.Partial), "cooldowns")
 					}
 				}
 				out.Cooldowns = cooldowns
-				out.Findings = AuditRoutingBoard(board, cooldowns)
-				out.Total = len(out.Findings)
+				findings := AuditRoutingBoard(board, cooldowns)
+				out.Total, out.HasMore = len(findings), len(findings) > 50
+				out.Findings = findings[:min(len(findings), 50)]
 				return out, nil
 			}
 			fam := strings.ToLower(strings.TrimSpace(input.Family))

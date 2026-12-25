@@ -1497,13 +1497,13 @@ func TestReadsAfterAWriteNeverJoinOneFromBefore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if !handler.providerWrites.tryAcquire() {
+		t.Fatal("the write gate is busy")
+	}
 	isHolding.Store(true)
 	var reader sync.WaitGroup
 	reader.Go(func() { _, _, _ = client.ConfigView(context.Background()) })
 	<-held
-	if !handler.providerWrites.tryAcquire() {
-		t.Fatal("the write gate is busy")
-	}
 	editPerfConfig(gateway, path, "fill-first")
 	handler.providerWrites.release()
 	timer := time.AfterFunc(300*time.Millisecond, func() { close(release) })
@@ -1524,9 +1524,9 @@ func TestADroppedPushRefreshIsMadeUpForAtTheNextTick(t *testing.T) {
 	for _, test := range []struct {
 		name string
 		// signal delivers the announcement in a way that loses its refresh.
-		signal func(t *testing.T, handler *Handler, onNextLoad func(func()))
+		signal func(t *testing.T, handler *Handler, onNextLoad func(func() bool))
 	}{
-		{"a write holds the gate", func(t *testing.T, handler *Handler, _ func(func())) {
+		{"a write holds the gate", func(t *testing.T, handler *Handler, _ func(func() bool)) {
 			if err := handler.providerWrites.acquire(t.Context()); err != nil {
 				t.Fatal(err)
 			}
@@ -1536,24 +1536,26 @@ func TestADroppedPushRefreshIsMadeUpForAtTheNextTick(t *testing.T) {
 			handler.refreshCoordinatorAuthFilesBaseline(t.Context())
 			handler.providerWrites.release()
 		}},
-		{"the version moves during its load", func(_ *testing.T, handler *Handler, onNextLoad func(func())) {
-			loaded := make(chan struct{})
-			onNextLoad(func() {
+		{"the version moves during its load", func(_ *testing.T, handler *Handler, onNextLoad func(func() bool)) {
+			onNextLoad(func() bool {
 				handler.publishStateSync(stateScopeIdentityDirectory)
-				close(loaded)
+				return true
 			})
 			handler.OnCPARefreshSignal()
-			<-loaded
-			time.Sleep(100 * time.Millisecond)
+		}},
+		{"its load fails", func(_ *testing.T, handler *Handler, onNextLoad func(func() bool)) {
+			onNextLoad(func() bool { return false })
+			handler.OnCPARefreshSignal()
 		}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			gateway := newPerfCPAGateway(t, 2, 1, 0)
-			var nextLoad atomic.Pointer[func()]
+			var nextLoad atomic.Pointer[func() bool]
 			gateway.server.Config.Handler = http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 				if request.URL.Path == "/v8/management/config" {
-					if run := nextLoad.Swap(nil); run != nil {
-						(*run)()
+					if run := nextLoad.Swap(nil); run != nil && !(*run)() {
+						writer.WriteHeader(http.StatusInternalServerError)
+						return
 					}
 				}
 				gateway.serveHTTP(writer, request)
@@ -1581,14 +1583,91 @@ func TestADroppedPushRefreshIsMadeUpForAtTheNextTick(t *testing.T) {
 			tick(65 * time.Second)
 			tick(65 * time.Second)
 			editPerfConfig(gateway, []string{"server", "github-token"}, externalToken)
-			test.signal(t, handler, func(run func()) { nextLoad.Store(&run) })
+			loaded := make(chan struct{})
+			isLoadExpected := false
+			test.signal(t, handler, func(run func() bool) {
+				isLoadExpected = true
+				hook := func() bool { defer close(loaded); return run() }
+				nextLoad.Store(&hook)
+			})
+			if isLoadExpected {
+				<-loaded
+				for deadline := time.Now().Add(5 * time.Second); !handler.isPushRefreshOwed.Load(); time.Sleep(time.Millisecond) {
+					if time.Now().After(deadline) {
+						t.Fatal("the dropped refresh is not owed")
+					}
+				}
+			}
 			if hasExternalEdit() {
 				t.Fatal("the refresh was not dropped, so this case tests nothing")
 			}
 			tick(5 * time.Second)
 			if !hasExternalEdit() {
-				t.Error("the next 5 s tick does not show the edit CPA announced")
+				t.Fatal("the next 5 s tick does not show the edit CPA announced")
+			}
+			tick(5 * time.Second)
+			if handler.isPushRefreshOwed.Load() {
+				t.Error("a refresh is still owed once nothing is left to change")
 			}
 		})
+	}
+}
+
+// A signal can arrive while an ordinary read from before the change is still in flight. Only
+// the runtime auth_index moves here, so the ETag cannot give the old answer away.
+func TestAPushRefreshNeverJoinsAReadFromBeforeTheChange(t *testing.T) {
+	const document = "config-version: 8\n"
+	var authIndex atomic.Value
+	authIndex.Store("idx-old")
+	var isHolding atomic.Bool
+	held, release := make(chan struct{}), make(chan struct{})
+	var handler *Handler
+	_, _, _ = startDashboardTestServer(t, func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "application/json")
+		writer.Header().Set("ETag", rawConfigYAMLTag(document))
+		switch request.URL.Path {
+		case "/v8/management/config":
+			view := fmt.Sprintf(`{"config-version":8,"oauth":{},"api-keys":{"codex":[{"name":"one","base-url":"https://codex.example.test/v1","keys":[{"api-key":"sk-one","auth_index":%q}]}]}}`, authIndex.Load())
+			if isHolding.CompareAndSwap(true, false) {
+				close(held)
+				<-release
+			}
+			_, _ = writer.Write([]byte(view))
+		case "/v8/management/config.yaml":
+			_, _ = writer.Write([]byte(document))
+		case "/v8/management/credentials":
+			_, _ = writer.Write([]byte(`{"files":[]}`))
+		default:
+			_, _ = writer.Write([]byte(`{}`))
+		}
+	}, func(created *Handler) { handler = created })
+	if err := handler.EnableStateCoordinator(context.Background(), StateCoordinatorOptions{RefreshInterval: time.Hour}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { handler.CloseStateCoordinator(context.Background()) })
+	client, err := handler.capabilityClient(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	isHolding.Store(true)
+	var reader sync.WaitGroup
+	reader.Go(func() { _, _, _ = client.ConfigView(context.Background()) })
+	<-held
+	authIndex.Store("idx-new")
+	handler.OnCPARefreshSignal()
+	shown := func() string {
+		state, _, _ := statecoord.PeekTyped(handler.stateCoord, func(state projectedConfigState, _ uint64) (string, error) {
+			return state.ConfigFamilies[management.ConfigFamilyCodex][0].AuthIndex, nil
+		})
+		return state.Data
+	}
+	for deadline := time.Now().Add(2 * time.Second); shown() != "idx-new" && time.Now().Before(deadline); {
+		time.Sleep(5 * time.Millisecond)
+	}
+	got := shown()
+	close(release)
+	reader.Wait()
+	if got != "idx-new" {
+		t.Fatalf("auth_index after CPA's signal = %q, want idx-new without waiting for the older read", got)
 	}
 }

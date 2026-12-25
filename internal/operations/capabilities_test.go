@@ -356,3 +356,55 @@ func TestRequestsInspectHonoursClientAgents(t *testing.T) {
 		t.Fatalf("another client = %d listed, %d counted, want none", listed, counted)
 	}
 }
+
+func TestFilteredTimeseriesFollowsTheConsoleZoneAndSaysWhatItLeftOut(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db, err := repository.Open(ctx, filepath.Join(t.TempDir(), "series.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	repo := repository.New(db)
+	if err := repo.UpsertInstance(ctx, domain.CPAInstance{
+		ID: "default", Name: "Default", BaseURL: "http://127.0.0.1:8317",
+		ManagementKeyCiphertext: []byte{0}, ManagementKeyNonce: []byte{0}, Status: "unknown",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	zone, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo.Timezone().Apply(zone)
+	now := time.Now().In(zone)
+	end := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, zone)
+	start := end.Add(-130 * time.Hour)
+	events := []usage.Event{}
+	for hour := range 130 {
+		id := fmt.Sprintf("hour-%d", hour)
+		events = append(events, usage.Event{InstanceID: "default", EventKey: id, RequestID: id, Model: "gpt-5", Provider: "codex", TimestampMS: start.Add(time.Duration(hour) * time.Hour).UnixMilli()})
+	}
+	if _, err := repo.InsertUsageEvents(ctx, events); err != nil {
+		t.Fatal(err)
+	}
+	series := func(granularity string) UsageAnalyzeOutput {
+		t.Helper()
+		output, err := (&Service{Repo: repo}).AnalyzeUsageFallback(ctx, UsageAnalyzeInput{
+			View: "timeseries", Granularity: granularity, FromMS: start.UnixMilli(), ToMS: end.UnixMilli(), Filters: &UsageFilters{Status: "success"},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return output
+	}
+	if hourly := series("hour"); !hourly.IsTruncated || len(hourly.Buckets) != 120 || hourly.Buckets[119].StartMS != end.Add(-time.Hour).UnixMilli() {
+		t.Fatalf("hourly: %d buckets, is_truncated %t; want the newest 120, marked", len(hourly.Buckets), hourly.IsTruncated)
+	}
+	daily := series("day")
+	last := daily.Buckets[len(daily.Buckets)-1]
+	yesterday := end.AddDate(0, 0, -1)
+	if daily.IsTruncated || last.StartMS != yesterday.UnixMilli() || last.Label != yesterday.Format("2006-01-02") {
+		t.Fatalf("last day = %+v, want %s from local midnight", last, yesterday.Format("2006-01-02"))
+	}
+}

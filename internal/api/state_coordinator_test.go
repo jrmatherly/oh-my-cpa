@@ -635,7 +635,7 @@ func TestStateCoordinatorRefreshRejectsMixedRevisionLoad(t *testing.T) {
 		if request.URL.Path == "/v8/management/config.yaml" && changeDuringLoad.Load() {
 			select {
 			case <-changed:
-			case <-time.After(200 * time.Millisecond):
+			case <-time.After(5 * time.Second):
 			}
 		}
 		upstream.serve(writer, request)

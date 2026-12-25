@@ -64,20 +64,21 @@ func (t *compressingTransport) RoundTrip(req *http.Request) (*http.Response, err
 	encoding := strings.ToLower(strings.TrimSpace(resp.Header.Get("Content-Encoding")))
 	switch encoding {
 	case "zstd":
+		raw := &recordingReader{ReadCloser: resp.Body}
 		dec, _ := zstdDecoderPool.Get().(*zstd.Decoder)
 		if dec == nil {
 			var decErr error
-			dec, decErr = zstd.NewReader(resp.Body, zstd.WithDecoderConcurrency(1), zstd.WithDecoderLowmem(true))
+			dec, decErr = zstd.NewReader(raw, zstd.WithDecoderConcurrency(1), zstd.WithDecoderLowmem(true))
 			if decErr != nil {
 				_ = resp.Body.Close()
 				return nil, decErr
 			}
-		} else if resetErr := dec.Reset(resp.Body); resetErr != nil {
+		} else if resetErr := dec.Reset(raw); resetErr != nil {
 			zstdDecoderPool.Put(dec)
 			_ = resp.Body.Close()
 			return nil, resetErr
 		}
-		resp.Body = &pooledZstdReadCloser{dec: dec, raw: resp.Body}
+		resp.Body = &pooledZstdReadCloser{dec: dec, raw: raw}
 		resp.Header.Del("Content-Encoding")
 		resp.Header.Del("Content-Length")
 		resp.ContentLength = -1
@@ -108,14 +109,33 @@ func (t *compressingTransport) RoundTrip(req *http.Request) (*http.Response, err
 	return resp, nil
 }
 
+// recordingReader keeps the error the wire ended with. The decoder reports a body cut before
+// its first frame as a plain EOF, which reads as a complete empty reply.
+type recordingReader struct {
+	io.ReadCloser
+	err error
+}
+
+func (r *recordingReader) Read(p []byte) (int, error) {
+	n, err := r.ReadCloser.Read(p)
+	if err != nil && err != io.EOF {
+		r.err = err
+	}
+	return n, err
+}
+
 type pooledZstdReadCloser struct {
 	dec    *zstd.Decoder
-	raw    io.ReadCloser
+	raw    *recordingReader
 	closed bool
 }
 
 func (r *pooledZstdReadCloser) Read(p []byte) (int, error) {
-	return r.dec.Read(p)
+	n, err := r.dec.Read(p)
+	if err == io.EOF && r.raw.err != nil {
+		err = r.raw.err
+	}
+	return n, err
 }
 
 func (r *pooledZstdReadCloser) Close() error {

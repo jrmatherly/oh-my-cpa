@@ -758,8 +758,7 @@ func (c *Client) listConfiguredModelSnapshot(ctx context.Context, maxModelReads 
 	for idx, family := range ConfigKeyFamilies {
 		entries, err := familyEntries[idx], familyErrs[idx]
 		if err != nil {
-			// CPA v8.1.29+ answers 404 {"error":"not_found"} for an unconfigured
-			// family, which configViewValueAtWithMeta already normalizes to (nil, nil).
+			// An unconfigured family is absent from the view and reads as (nil, nil).
 			// Any remaining error (including a plain 404/405/501 route failure)
 			// must fail the snapshot rather than silently publishing an empty family.
 			errs = append(errs, fmt.Errorf("%s: %w", family, err))

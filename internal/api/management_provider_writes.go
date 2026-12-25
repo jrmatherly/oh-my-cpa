@@ -116,7 +116,7 @@ func (g *providerWriteGate) acquire(ctx context.Context) error {
 	}
 	select {
 	case g.permits <- struct{}{}:
-		g.gateway.NextWriteTurn()
+		g.gateway.NextReadTurn()
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()
@@ -133,7 +133,7 @@ func (g *providerWriteGate) tryAcquire() bool {
 	}
 	select {
 	case g.permits <- struct{}{}:
-		g.gateway.NextWriteTurn()
+		g.gateway.NextReadTurn()
 		return true
 	default:
 		return false
@@ -151,7 +151,7 @@ func (g *providerWriteGate) release() {
 	if g == nil || !g.isBusy() {
 		return
 	}
-	g.gateway.NextWriteTurn()
+	g.gateway.NextReadTurn()
 	<-g.permits
 }
 

@@ -1380,6 +1380,7 @@ func (h *Handler) OnCPARefreshSignal() {
 	if h.stateCoord != nil {
 		// The coordinator drops this refresh while a write holds the gate; the flag outlives it.
 		h.isPushRefreshOwed.Store(true)
+		h.gateway.NextReadTurn()
 		h.stateCoord.TriggerRefresh()
 	}
 }

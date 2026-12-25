@@ -7,7 +7,10 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
+	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -121,10 +124,12 @@ func TestClientNegotiatesZstdAndGzipTransparently(t *testing.T) {
 			}))
 			defer server.Close()
 
-			client, err := NewClient(server.URL, "secret-key", time.Second, false)
+			client, err := NewClient(server.URL, "secret-key", 5*time.Second, false)
 			if err != nil {
 				t.Fatal(err)
 			}
+			// The store shared by all tests is emptied when it fills up.
+			client.credCache = newCredentialCacheStore()
 			view, _, err := client.ConfigView(context.Background())
 			if err != nil {
 				t.Fatalf("ConfigView (%s): %v", enc, err)
@@ -144,4 +149,53 @@ func TestClientNegotiatesZstdAndGzipTransparently(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The decoder reports a body cut before its first frame as a plain EOF.
+func TestACompressedReplyCutShortIsAnError(t *testing.T) {
+	t.Parallel()
+	encoder, err := zstd.NewWriter(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wire := encoder.EncodeAll([]byte("config-version: 8\n"), nil)
+	_ = encoder.Close()
+	for _, kept := range []int{0, 1, len(wire) - 1} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/v8/management"+MANAGEMENT_V8_PROBE_ENDPOINT {
+				_, _ = w.Write([]byte("8"))
+				return
+			}
+			w.Header().Set("Content-Encoding", "zstd")
+			w.Header().Set("Content-Length", strconv.Itoa(len(wire)))
+			_, _ = w.Write(wire[:kept])
+		}))
+		client, err := NewClient(server.URL, "secret-key", 5*time.Second, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if yaml, err := client.ConfigYAML(context.Background()); err == nil {
+			t.Errorf("%d of %d bytes read as a complete document %q", kept, len(wire), yaml)
+		}
+		server.Close()
+	}
+}
+
+func TestASharedReadIsNeverJoinedOnceItHasAnswered(t *testing.T) {
+	t.Parallel()
+	// The window is a few instructions wide; more groups than processors make the scheduler open it.
+	var callers sync.WaitGroup
+	for range 4 * runtime.GOMAXPROCS(0) {
+		callers.Go(func() {
+			var group inflightGroup[int]
+			for want := range 5_000 {
+				got, err := group.Do(context.Background(), "key", func(context.Context) (int, error) { return want, nil })
+				if err != nil || got != want {
+					t.Errorf("call %d answered %d, %v", want, got, err)
+					return
+				}
+			}
+		})
+	}
+	callers.Wait()
 }

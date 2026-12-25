@@ -43,6 +43,8 @@ func newOAuthCatalogClient(t *testing.T, files, aliases string, aliasStatus int)
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The store shared by all tests is emptied when it fills up.
+	client.credCache = newCredentialCacheStore()
 	// As CPA's own version probe does, so the snapshot takes everything from one view.
 	client.markStrongConfigViewETag(StoredConfigETag("fixture"))
 	return client, aliasReads

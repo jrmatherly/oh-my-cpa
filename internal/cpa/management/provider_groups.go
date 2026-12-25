@@ -28,7 +28,7 @@ type keyGroupOrigin struct {
 }
 
 // storedFamilySnapshot captures read-side provenance for a whole-family read:
-// the stored-file strong ETag observed on GET /v8/management/config/api-keys/<family>
+// the stored-file strong ETag of the configuration view the family was read from,
 // plus an immutable, auth_index-stripped copy of any stored groups or keys
 // omitted from the runtime-aligned editable list so whole-family writes
 // preserve them verbatim and reject concurrent external changes.
@@ -267,7 +267,7 @@ func flattenKeyGroups(groups []map[string]any) []storedKey {
 }
 
 // EditableConfigAPIKeys reads one family's credentials from CPA's v8
-// `/v8/management/config/api-keys/<family>` tree, flattening each stored group
+// configuration view, flattening each stored group
 // in order with its v8-injected `auth_index`, group provenance, and connection
 // pool ownership.
 func (c *Client) EditableConfigAPIKeys(ctx context.Context, family ConfigKeyFamily) ([]ConfigAPIKey, error) {

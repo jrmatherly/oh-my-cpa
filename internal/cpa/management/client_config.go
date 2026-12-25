@@ -227,7 +227,7 @@ func (c *Client) ConfigView(ctx context.Context) (map[string]any, ResponseMeta, 
 		}
 		return res.view, res.meta, nil
 	}
-	flightKey := fmt.Sprintf("cfg:%d:%d", c.credentialCache().writeTurn.Load(), c.configReadSeq())
+	flightKey := fmt.Sprintf("cfg:%d:%d", c.credentialCache().readTurn.Load(), c.configReadSeq())
 	res, err := gw.configViewFlight.Do(ctx, flightKey, fetch)
 	if err != nil {
 		return nil, cloneResponseMeta(res.meta), err
@@ -272,7 +272,7 @@ func (c *Client) ConfigYAMLWithMeta(ctx context.Context) (string, ResponseMeta, 
 		res, err := fetch(ctx)
 		return res.yaml, res.meta, err
 	}
-	flightKey := fmt.Sprintf("yaml:%d:%d", c.credentialCache().writeTurn.Load(), c.configReadSeq())
+	flightKey := fmt.Sprintf("yaml:%d:%d", c.credentialCache().readTurn.Load(), c.configReadSeq())
 	res, err := gw.configYAMLFlight.Do(ctx, flightKey, fetch)
 	return res.yaml, cloneResponseMeta(res.meta), err
 }

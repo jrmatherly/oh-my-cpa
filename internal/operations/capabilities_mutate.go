@@ -167,14 +167,23 @@ func (s *Service) registerQuotaRefresh(registry *capability.Registry) error {
 			return QuotaRefreshOutput{}, invalidParameters{"provide 1 to 5 unique auth_indexes"}
 		}
 		items := make([]QuotaRefreshItem, 0, len(targets))
+		var firstErr error
+		hasSuccess := false
 		for _, id := range targets {
 			q, err := s.RefreshQuota(ctx, id)
 			if err != nil {
+				if firstErr == nil {
+					firstErr = err
+				}
 				items = append(items, QuotaRefreshItem{AuthIndex: id, Status: "error", Code: capability.ErrorCode(err)})
 				continue
 			}
+			hasSuccess = true
 			qCopy := q
 			items = append(items, QuotaRefreshItem{AuthIndex: id, Status: "success", Quota: &qCopy})
+		}
+		if !hasSuccess {
+			return QuotaRefreshOutput{}, firstErr
 		}
 		return QuotaRefreshOutput{Items: items}, nil
 	})

@@ -3,8 +3,10 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -421,5 +423,70 @@ func TestAgentClientsViewHonoursClientAgents(t *testing.T) {
 	}
 	if got := clients(&operations.UsageFilters{ClientAgents: []string{usage.ClientAgentCodexCLI}}); len(got) != 1 || got[0] != usage.ClientAgentCodexCLI {
 		t.Fatalf("clients filtered to codex-cli = %v", got)
+	}
+}
+
+// An Agent acts on what a tool leaves out, so "could not be read" must not look like "none".
+func TestAgentReadsSayWhatTheyCouldNotRead(t *testing.T) {
+	gateway := newPerfCPAGateway(t, 2, 1, 0)
+	handler, _, _, _ := setupPerfOMCServer(t, gateway, nil)
+	gateway.server.Config.Handler = http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		writer.WriteHeader(http.StatusInternalServerError)
+	})
+	registry := capability.NewRegistry()
+	if err := handler.operationsService().Register(registry); err != nil {
+		t.Fatal(err)
+	}
+	run := func(name, arguments string) (any, error) {
+		t.Helper()
+		definition, err := registry.Lookup(name, capability.Principal{Adapter: "mcp", IsAdmin: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return definition.Execute(t.Context(), json.RawMessage(arguments), "", "")
+	}
+	result, err := run("omc_overview", `{"sections":["settings","plugins","alerts"]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	overview := result.(operations.OverviewOutput)
+	for _, section := range []string{"settings", "plugins", "alerts"} {
+		if !slices.Contains(overview.Partial, section) {
+			t.Errorf("overview does not report %s as unread: %v", section, overview.Partial)
+		}
+	}
+	for _, resource := range []string{"oauth_policies", "balances"} {
+		if result, err := run("inventory_read", `{"resource":"`+resource+`"}`); err == nil {
+			t.Errorf("%s answered %+v while CPA fails", resource, result)
+		}
+	}
+	if result, err := run("quota_refresh", `{"auth_indexes":["one","two"]}`); err == nil {
+		t.Errorf("quota_refresh succeeded with every credential failing: %+v", result)
+	}
+}
+
+func TestAgentBreakdownSaysWhenGroupsAreLeftOut(t *testing.T) {
+	handler, _, _, repo := setupPerfOMCServer(t, newPerfCPAGateway(t, 2, 1, 0), nil)
+	now := time.Now()
+	events := []usage.Event{}
+	for index := range 3 {
+		id := fmt.Sprintf("model-%d", index)
+		events = append(events, usage.Event{InstanceID: "default", EventKey: id, RequestID: id, Model: id, Provider: "codex", Endpoint: "POST /v1/responses", TimestampMS: now.Add(-time.Minute).UnixMilli(), Generate: true})
+	}
+	if _, err := repo.InsertUsageEvents(t.Context(), events); err != nil {
+		t.Fatal(err)
+	}
+	for _, filters := range []*operations.UsageFilters{nil, {Status: "success"}} {
+		for limit, want := range map[int]bool{2: true, 3: false} {
+			output, err := handler.operationsService().AnalyzeUsageAdvanced(t.Context(), operations.UsageAnalyzeInput{
+				FromMS: now.Add(-time.Hour).UnixMilli(), ToMS: now.UnixMilli(), Limit: limit, Filters: filters,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(output.Groups) != limit || output.IsTruncated != want {
+				t.Errorf("filters %+v, limit %d: %d groups, is_truncated %t, want %t", filters, limit, len(output.Groups), output.IsTruncated, want)
+			}
+		}
 	}
 }
