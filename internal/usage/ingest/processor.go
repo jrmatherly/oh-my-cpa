@@ -159,9 +159,8 @@ func (p *Processor) idle(ctx context.Context) bool {
 
 // ProcessOnce decodes one inbox batch and returns how many rows it handled.
 //
-// The count is rows moved out of pending: it includes payloads that failed to
-// decode and were parked, so it is progress through the inbox rather than a
-// count of committed events.
+// The count includes payloads that failed to decode, whether they will be
+// retried or were discarded, so it is not a count of committed events.
 func (p *Processor) ProcessOnce(ctx context.Context) (int, error) {
 	if err := p.acquire(ctx); err != nil {
 		return 0, err
@@ -288,14 +287,17 @@ func (p *Processor) processOnce(ctx context.Context) (int, error) {
 		}
 	}
 	if len(failures) > 0 {
-		marked, errMark := p.store.MarkUsageUndecodable(ctx, failures, lastReason)
+		discarded, errMark := p.store.MarkUsageUndecodable(ctx, failures, lastReason)
 		if errMark != nil {
 			return handled, fmt.Errorf("mark undecodable inbox rows: %w", errMark)
 		}
 		p.mu.Lock()
-		p.status.Discarded += int64(marked)
+		p.status.Discarded += int64(discarded)
 		p.mu.Unlock()
-		handled += marked
+		if discarded > 0 {
+			p.logger.Warn("usage records discarded", "count", discarded, "last_error", security.RedactText(lastReason))
+		}
+		handled += len(failures)
 	}
 	return handled, nil
 }

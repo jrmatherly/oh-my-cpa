@@ -1,8 +1,10 @@
 package ingest
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"log/slog"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -539,10 +541,11 @@ func TestProcessorRetriesPoisonThenDiscardsKeepingRaw(t *testing.T) {
 	store := newStore(t)
 	ctx := context.Background()
 	poison := `{"model":"broken`
-	if _, err := store.AppendUsageInbox(ctx, "default", string(ModeSubscribe), []string{poison}, time.Now()); err != nil {
+	if _, err := store.AppendUsageInbox(ctx, "default", string(ModeSubscribe), []string{poison, poison + "2"}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	processor, err := NewProcessor(store, nil, 10, time.Millisecond)
+	var logs bytes.Buffer
+	processor, err := NewProcessor(store, slog.New(slog.NewTextHandler(&logs, nil)), 10, time.Millisecond)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -554,7 +557,7 @@ func TestProcessorRetriesPoisonThenDiscardsKeepingRaw(t *testing.T) {
 		var status string
 		var attempts int
 		var raw string
-		if err := store.SQL().QueryRow(`SELECT status, attempt_count, raw_message FROM usage_inboxes`).Scan(&status, &attempts, &raw); err != nil {
+		if err := store.SQL().QueryRow(`SELECT status, attempt_count, raw_message FROM usage_inboxes ORDER BY id LIMIT 1`).Scan(&status, &attempts, &raw); err != nil {
 			t.Fatal(err)
 		}
 		if status == repository.InboxDiscarded {
@@ -568,8 +571,11 @@ func TestProcessorRetriesPoisonThenDiscardsKeepingRaw(t *testing.T) {
 			if events != 0 {
 				t.Fatalf("poison row produced events: %d", events)
 			}
-			if processor.Status().Discarded == 0 {
-				t.Fatal("discard counter never moved")
+			if got := processor.Status().Discarded; got != 2 {
+				t.Fatalf("discarded = %d after %d attempts on two records, want 2", got, attempts)
+			}
+			if lines := strings.Count(logs.String(), "usage records discarded"); lines != 1 || strings.Contains(logs.String(), "broken") {
+				t.Fatalf("want one log line without the payload, got: %s", logs.String())
 			}
 			return
 		}

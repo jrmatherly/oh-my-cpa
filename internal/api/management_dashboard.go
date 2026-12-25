@@ -191,6 +191,7 @@ const dashboardTailBuckets = 4
 type usagePipeline interface {
 	Status(ctx context.Context) (ingest.PipelineStatus, error)
 	CollectorStatus() (status ingest.Status, isHealthy bool)
+	DecoderStatus() ingest.ProcessorStatus
 	RefreshNow(ctx context.Context) (ingest.RefreshNowResult, error)
 }
 
