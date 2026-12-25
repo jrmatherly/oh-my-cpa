@@ -87,10 +87,10 @@ export default {
   'orch.release_session_desc': 'Unbind one session’s affinity without interrupting in-flight requests.',
   'orch.release_session_id_label': 'Session ID',
   'orch.release_session_id_placeholder': 'Enter session_id',
-  'orch.affinity_release_success': '{n, plural, one {Released # session-affinity binding} other {Released # session-affinity bindings}}',
-  'orch.affinity_release_none': 'No active session-affinity bindings matched this target',
+  'orch.affinity_release_success': '{n, plural, one {Released # CPA session-affinity binding} other {Released # CPA session-affinity bindings}}',
+  'orch.affinity_release_none': 'CPA holds no session-affinity bindings for this target. A routing plugin keeps its own.',
   'orch.affinity_release_inactive': 'Session affinity is currently inactive on CPA',
   'orch.affinity_release_unsupported': 'This CPA version does not support releasing session-affinity bindings',
   'orch.affinity_release_failed': 'Failed to release session affinity: {msg}',
-  'orch.affinity_release_partial': '{n, plural, one {Released # session-affinity binding} other {Released # session-affinity bindings}}, but {failed, plural, one {# credential failed} other {# credentials failed}}: {msg}',
+  'orch.affinity_release_partial': '{n, plural, one {Released # CPA session-affinity binding} other {Released # CPA session-affinity bindings}}, but {failed, plural, one {# credential failed} other {# credentials failed}}: {msg}',
 };
