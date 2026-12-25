@@ -1966,7 +1966,7 @@ test('refactored ui/ and common/ controls standardize size props onto sm, defaul
   const numberInputSrc = readStrippedSource('shared/components/ui/number-input.tsx');
   assert.match(numberInputSrc, /size\?:\s*'sm'\s*\|\s*'default'\s*\|\s*'lg'/);
   assert.match(numberInputSrc, /isLarge\s*=\s*size === 'lg'/);
-  assert.match(numberInputSrc, /h-9 pl-3 pr-2/);
+  assert.match(numberInputSrc, /h-9 ps-3 pe-2/);
 
   const segmentedSrc = readStrippedSource('shared/components/ui/segmented.tsx');
   assert.match(segmentedSrc, /size\?:\s*'sm'\s*\|\s*'default'\s*\|\s*'lg'/);
@@ -2114,11 +2114,11 @@ test('ButtonGroup tolerates Base UI focus-guard and portal-owner siblings when a
   assert.doesNotMatch(buttonGroupSrc, /\[data-slot=button\]\+\[data-slot=button\]/);
 
   const requiredClasses = [
-    '[&>[data-slot=button]~[data-slot=button]]:rounded-l-none',
-    '[&>[data-slot=button]:has(~[data-slot=button])]:rounded-r-none',
-    '[&>[data-slot=button]~[data-slot=button]]:border-l-[length:var(--hairline)]',
-    '[&>[data-slot=button]~[data-slot=button]]:border-l-border',
-    '[&>[data-slot=button][data-variant=primary]~[data-slot=button][data-variant=primary]]:border-l-[color-mix(in_srgb,var(--primary-on)_22%,transparent)]',
+    '[&>[data-slot=button]~[data-slot=button]]:rounded-s-none',
+    '[&>[data-slot=button]:has(~[data-slot=button])]:rounded-e-none',
+    '[&>[data-slot=button]~[data-slot=button]]:border-s-[length:var(--hairline)]',
+    '[&>[data-slot=button]~[data-slot=button]]:border-s-border',
+    '[&>[data-slot=button][data-variant=primary]~[data-slot=button][data-variant=primary]]:border-s-[color-mix(in_srgb,var(--primary-on)_22%,transparent)]',
     '[&>[data-slot=button][data-split-caret]]:w-[26px]',
     '[&>[data-slot=button][data-split-caret]]:min-w-[26px]',
     '[&>[data-slot=button][data-split-caret]]:px-0',
@@ -2127,6 +2127,16 @@ test('ButtonGroup tolerates Base UI focus-guard and portal-owner siblings when a
     assert.ok(buttonGroupSrc.includes(token), `button-group.tsx must declare ${token}`);
   }
   assert.equal(cn(...requiredClasses), requiredClasses.join(' '));
+});
+
+test('shared settings groups keep surface shadows outside paint containment', () => {
+  const css = readStrippedSource('index.css');
+  const groupSource = readSource('shared/components/common/SettingsGroup.tsx');
+  assert.match(groupSource, /className="settings-group"/);
+  assert.match(css, /\.settings-group\s*\{[^}]*box-shadow:\s*var\(--shadow-edge\)/);
+  const deferred = [...css.matchAll(/([^{}]+)\{([^{}]*content-visibility:\s*auto;[^{}]*)\}/g)]
+    .filter(([, selector]) => /\.(?:settings-section|settings-group|omc-settings-group)/.test(selector!));
+  assert.equal(deferred.length, 0, 'the shared settings layout does not contain descendant edge shadows');
 });
 
 test('skeleton breathing, sidebar selection highlight, and request stream avoid animation and invalidation storms', () => {
@@ -2230,6 +2240,8 @@ test('the page measures and config rails scale proportionally across both optica
   // A form is one column: the preference groups are never split into side-by-side columns.
   assert.match(readSource('features/settings/OmcSettingsPage.tsx'), /className="terminal-page is-form omc-settings-page"/);
   assert.doesNotMatch(indexCss, /omc-settings-columns/);
+  // English reorders in a right-to-left page, so the setting waits for a second language.
+  assert.match(readSource('features/settings/OmcSettingsPage.tsx'), /LANGUAGES\.length > 1 && <DirectionSetting \/>/);
 
   // Config workbench rails share one row height, resting ink parity and non-shrinking 16px icons.
   const configCss = readStrippedSource('features/config/components/config.css');

@@ -12,11 +12,34 @@ import {
   DEFAULT_LANG,
   LANGUAGES,
   languageExonym,
+  languageDirection,
   languageLocale,
+  type Lang,
   matchBrowserLanguage,
   matchesLanguageQuery,
   resolveInitialLang,
 } from '../../src/shared/i18n/language.ts';
+import { formatMessage } from '../../src/shared/i18n/format';
+import { parseDirectionPreferences } from '../../src/shared/i18n/directionPreference';
+
+test('a plural count is grouped while a supplied value prints as given', () => {
+  assert.equal(formatMessage('{n, plural, one {# item} other {# items}}', { n: 1234 }, 'en'), '1,234 items');
+  assert.equal(formatMessage('{n} ms', { n: 1234 }, 'en'), '1234 ms');
+});
+
+test('direction preferences accept only registered languages with explicit LTR or RTL values', () => {
+  assert.deepEqual(
+    parseDirectionPreferences({ en: 'rtl', zh: 'ltr', fr: 'rtl', ms: null }),
+    { en: 'rtl' },
+  );
+  assert.deepEqual(parseDirectionPreferences({ en: 'auto' }), {});
+  for (const raw of [null, undefined, 'rtl', [], 42]) assert.deepEqual(parseDirectionPreferences(raw), {});
+});
+
+test('English reads left to right, and so does a language the registry does not know', () => {
+  assert.equal(languageDirection('en'), 'ltr');
+  assert.equal(languageDirection('unknown' as Lang), 'ltr');
+});
 
 test('the console registers English and nothing else', () => {
   assert.deepEqual(LANGUAGES.map((language) => language.id), ['en']);

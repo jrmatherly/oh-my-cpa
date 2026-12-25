@@ -22,12 +22,14 @@ export interface LanguageOption {
   readonly name: string;
   readonly code: string;
   readonly locale: string;
+  /** Reading-order layout, independent of Intl number formatting and physical chart coordinates. */
+  readonly dir: 'ltr' | 'rtl';
 }
 
 // This fork reads English only. The registry, the provider and the catalog loader stay as upstream
 // built them to keep merges small. Do not add a row: english-only.sh removes any other catalog.
 export const LANGUAGES = [
-  { id: 'en', name: 'English', code: 'EN', locale: 'en' },
+  { id: 'en', name: 'English', code: 'EN', locale: 'en', dir: 'ltr' },
 ] as const satisfies readonly LanguageOption[];
 
 export type Lang = (typeof LANGUAGES)[number]['id'];
@@ -83,6 +85,11 @@ export function resolveInitialLang(
 /** The BCP 47 tag for a reading language, for Intl and the document element. */
 export function languageLocale(lang: Lang): string {
   return LANGUAGES.find((language) => language.id === lang)?.locale ?? 'en';
+}
+
+/** Layout direction belongs to the rendered language, not the requested catalog or browser. */
+export function languageDirection(lang: Lang): LanguageOption['dir'] {
+  return LANGUAGES.find((language) => language.id === lang)?.dir ?? 'ltr';
 }
 
 const displayNameCache = new Map<string, Intl.DisplayNames | null>();

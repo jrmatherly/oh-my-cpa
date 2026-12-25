@@ -35,7 +35,7 @@
 }
 
 .pagination > span:first-child {
-  margin-right: auto;
+  margin-inline-end: auto;
 }
 
 /* The selection's actions float at the foot of the view on the floating surface. */
@@ -47,6 +47,7 @@
   justify-content: center;
   margin-top: 16px;
   pointer-events: none;
+  container: oauth-selection-dock / inline-size;
 }
 
 .dock > * {
