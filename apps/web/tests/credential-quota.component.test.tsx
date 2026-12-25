@@ -1148,7 +1148,7 @@ describe('OAuth selection bar', () => {
       const selectionRegion = screen.getByRole('region', { name: '2 selected' });
       fireEvent.click(within(selectionRegion).getByRole('button', { name: 'Release session affinity' }));
 
-      expect(await screen.findByText('Released 5 session-affinity bindings')).toBeTruthy();
+      expect(await screen.findByText('Released 5 CPA session-affinity bindings')).toBeTruthy();
       await waitFor(() => expect(screen.queryByRole('region', { name: /selected/i })).toBeNull());
 
       const deletes = api.requests.filter((request) => request.method === 'DELETE' && request.path === '/management/routing/session-affinity');
@@ -1196,7 +1196,7 @@ describe('OAuth selection bar', () => {
 
       fireEvent.click(within(screen.getByRole('region', { name: '2 selected' })).getByRole('button', { name: 'Release session affinity' }));
 
-      const partialTitle = await screen.findByText('Released 2 session-affinity bindings; 1 credential failed');
+      const partialTitle = await screen.findByText('Released 2 CPA session-affinity bindings; 1 credential failed');
       const partialToast = partialTitle.closest('[data-slot="toast"]') as HTMLElement;
       expect(partialToast.classList.contains('omc-toast-warning')).toBe(true);
       expect(partialToast.textContent).toContain('b•••@example.com');
@@ -1248,7 +1248,7 @@ describe('OAuth selection bar', () => {
       // A busy row's own checkbox is off, but choosing the whole group still takes it in.
       fireEvent.click(screen.getByRole('checkbox', { name: 'Select every Codex credential on this page' }));
       releaseSelected(2);
-      const partial = await screen.findByText('Released 2 session-affinity bindings; 1 credential failed');
+      const partial = await screen.findByText('Released 2 CPA session-affinity bindings; 1 credential failed');
       const items = (partial.closest('[data-slot="toast"]') as HTMLElement).textContent;
       expect(items).toContain('Seat B');
       expect(items).toContain('Another operation on the same target is in progress');
@@ -1258,7 +1258,7 @@ describe('OAuth selection bar', () => {
       releaseSelected(1);
       expect(sent()).toEqual(['idx-b', 'idx-a']);
       heldRowRelease.release(released);
-      await screen.findByText('Released 2 session-affinity bindings');
+      await screen.findByText('Released 2 CPA session-affinity bindings');
       releaseSelected(1);
       await waitFor(() => expect(sent()).toEqual(['idx-b', 'idx-a', 'idx-b']));
     } finally {

@@ -319,12 +319,10 @@ func TestManagementProviderListsReadConcurrentlyInRegistryOrder(t *testing.T) {
 
 	// Every family comes from one read of the configuration view, so there is no
 	// slow family to hold open: this pins the order and the identities.
-	started := make(chan string, len(providerConfigFamilies)+1)
 	cpaServer := newFakeCPA(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		const prefix = "/v8/management/config/api-keys/"
 		if strings.HasPrefix(request.URL.Path, prefix) {
 			family := strings.TrimPrefix(request.URL.Path, prefix)
-			started <- family
 			writer.Header().Set("Content-Type", "application/json")
 			if family == openAICompatibilityFamily {
 				_, _ = writer.Write([]byte(`[{"name":"relay","base-url":"https://relay.test","keys":[{"api-key":"fixture-relay","auth_index":"relay-index"}]}]`))
@@ -346,36 +344,19 @@ func TestManagementProviderListsReadConcurrentlyInRegistryOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	result := make(chan []ProviderItemDTO, 1)
-	go func() { result <- fixture.handler.readProviderItems(ctx, client) }()
-	families := make(map[string]bool)
-	for len(families) < len(providerConfigFamilies)+1 {
-		select {
-		case family := <-started:
-			families[family] = true
-		case <-ctx.Done():
-			t.Fatalf("provider lists did not read every family; read only %v", families)
+	var ids, want []string
+	for _, item := range fixture.handler.readProviderItems(ctx, client) {
+		ids = append(ids, item.ID)
+		if item.Family != openAICompatibilityFamily && item.AuthIndex != item.Family+"-index" {
+			t.Fatalf("runtime identity lost for %s: %+v", item.ID, item)
 		}
 	}
-
-	select {
-	case items := <-result:
-		var ids, want []string
-		for _, item := range items {
-			ids = append(ids, item.ID)
-			if item.Family != openAICompatibilityFamily && item.AuthIndex != item.Family+"-index" {
-				t.Fatalf("runtime identity lost for %s: %+v", item.ID, item)
-			}
-		}
-		for _, spec := range providerConfigFamilies {
-			want = append(want, spec.IDPrefix+"0")
-		}
-		want = append(want, openAICompatIDPrefix+"0")
-		if !slices.Equal(ids, want) {
-			t.Fatalf("provider order = %v, want %v", ids, want)
-		}
-	case <-ctx.Done():
-		t.Fatal("provider list did not finish after releasing codex")
+	for _, spec := range providerConfigFamilies {
+		want = append(want, spec.IDPrefix+"0")
+	}
+	want = append(want, openAICompatIDPrefix+"0")
+	if !slices.Equal(ids, want) {
+		t.Fatalf("provider order = %v, want %v", ids, want)
 	}
 }
 

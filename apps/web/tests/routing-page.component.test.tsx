@@ -177,7 +177,7 @@ it('releases an explicit session-affinity binding from the policy panel', async 
   fireEvent.change(input, { target: { value: ' sess-demo-1 ' } });
   fireEvent.click(screen.getByRole('button', { name: 'Release session affinity' }));
 
-  expect(await screen.findByText('Released 2 session-affinity bindings')).toBeTruthy();
+  expect(await screen.findByText('Released 2 CPA session-affinity bindings')).toBeTruthy();
   const deletes = api.requests.filter((request) => request.method === 'DELETE');
   expect(deletes).toHaveLength(1);
   expect(deletes[0].path).toBe('/management/routing/session-affinity');
@@ -220,7 +220,7 @@ it('preserves completed session-affinity releases and attempts remaining selecto
   fireEvent.click(within(card).getByRole('button', { name: 'Change tier' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Release session affinity' }));
 
-  expect(await screen.findByText(/Released 3 session-affinity bindings, but 1 credential failed/)).toBeTruthy();
+  expect(await screen.findByText(/Released 3 CPA session-affinity bindings, but 1 credential failed/)).toBeTruthy();
   const deletes = api.requests.filter((request) => request.method === 'DELETE');
   expect(deletes.map((request) => request.query.get('auth_index'))).toEqual(['auth-a', 'auth-b', 'auth-c']);
 });
@@ -245,7 +245,7 @@ it('disables other members session-affinity release actions while a release is p
   expect((backupRelease as HTMLButtonElement).disabled).toBe(true);
 
   held.release({ status: 'ok', removed: 1, cache_removed: 1, lcp_removed: 0, active: true });
-  expect(await screen.findByText('Released 1 session-affinity binding')).toBeTruthy();
+  expect(await screen.findByText('Released 1 CPA session-affinity binding')).toBeTruthy();
 });
 
 it('edits and validates cooldown status code in the failover fold with 429 default fallback', async () => {
