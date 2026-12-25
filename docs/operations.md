@@ -172,22 +172,26 @@ sum by (model) (rate(omcpa_usage_request_duration_seconds_sum[5m]))
 
 The quota alerts leave out disabled logins, because the console does not refresh those and their
 last values would keep an alert firing. The 90% alert also leaves out a window whose reset time has
-passed, because its last reading describes the window that ended.
+passed, because its last reading usually describes the
+window that ended.
 
 In the two alerts on usage records, the part after `or` catches a loss before the first scrape of a
 new series, such as a replaced pod with a new address. `increase()` does not count the first value it
-sees.
+sees. If Prometheus misses the console for more than an hour, that part can also repeat an earlier
+loss for up to an hour.
 
 ### Reading the values
 
 - **Quota is as old as its last reading.** A scrape does not refresh it. By default the console
   refreshes quota every six hours and after a window resets, and Codex and Claude responses can
-  update it in between. Compare
+  update it in between. A response covers only some windows. It clears a failed refresh, but the
+  other windows keep their old values, so compare each window's
   `omcpa_credential_quota_observed_timestamp_seconds` with the current time.
 - **`omcpa_usage_collector_up` covers collecting usage, not decoding it.** A record that cannot be
   decoded is retried, then counted in `omcpa_usage_undecodable_records_total` and left out of the
-  usage totals. If the last capture time keeps rising while the request counters stand still under
-  traffic, decoding itself has stopped: look for `usage decode failed` in the log.
+  usage totals; the log gives the reason under `usage records discarded`. If the last capture time
+  keeps rising while that counter and the request counters stand still under traffic, decoding
+  itself has stopped: look for `usage decode failed`.
 - **A quota alert also clears when its values are missing.** If quota series vanish while
   `omcpa_cpa_up` is 1, look for `metrics scrape could not read stored login state` in the log.
 - **`omcpa_cpa_up` can stay 0 after you fix a rejected management key.** OMC waits before it tries

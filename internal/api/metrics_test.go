@@ -247,6 +247,11 @@ func TestMetricsQuotaRefreshRecoversWithALaterReading(t *testing.T) {
 	assertScrape(t, h, refresh+"1")
 	saveMetricsAttempt(t, h, repository.QuotaRefreshAttemptFailed, 1_790_000_000_001)
 	assertScrape(t, h, refresh+"0")
+	// With the readings unreadable, a recovered login cannot be told from a failed one.
+	if _, err := h.repo.SQL().Exec(`DROP TABLE quota_snapshots`); err != nil {
+		t.Fatal(err)
+	}
+	assertNoSample(t, assertScrape(t, h, "omcpa_cpa_up 1"), refresh)
 }
 
 func TestMetricsLoginStateAndWindowReadingTime(t *testing.T) {
