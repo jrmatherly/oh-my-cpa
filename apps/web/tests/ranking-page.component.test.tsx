@@ -1254,7 +1254,8 @@ describe('RankingPage workflows', () => {
         const readDomRanks = () => Array.from(rowgroup?.querySelectorAll<HTMLElement>('[role="row"][data-ranking-client]') ?? [])
           .map((row) => Number(row.querySelector('[role="cell"]')?.textContent));
         const isMonotonicRanks = (ranks: number[]) => ranks.length > 10 && ranks.every((r, idx) => idx === 0 || r > ranks[idx - 1]!);
-        expect(isMonotonicRanks(readDomRanks())).toBe(true);
+        // The class clears first; the reorder commits later, in a transition.
+        await waitFor(() => expect(isMonotonicRanks(readDomRanks())).toBe(true));
 
         // Scrolling another stride recycles slots in place, and pressing Tab before the idle timer
         // synchronously restores visual DOM order so sequential keyboard focus never jumps ranks.
