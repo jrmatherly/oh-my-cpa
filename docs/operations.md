@@ -162,7 +162,7 @@ sum by (model) (rate(omcpa_usage_request_duration_seconds_sum[5m]))
 
 | Alert when | Expression |
 | --- | --- |
-| The console is down, or a scrape failed | `up{job="oh-my-cpa"} == 0` |
+| The console is down or gone, or a scrape failed | `absent(up{job="oh-my-cpa"} == 1)` |
 | The console cannot read CPA's login list | `omcpa_cpa_up == 0` |
 | Usage collection has stopped or is failing | `omcpa_usage_collector_up == 0` |
 | Usage records were lost | `increase(omcpa_usage_coverage_gaps_total[1h]) > 0` |
