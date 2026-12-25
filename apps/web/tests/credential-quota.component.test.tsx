@@ -1220,6 +1220,52 @@ describe('OAuth selection bar', () => {
     }
   });
 
+  it('names a credential whose own release is still running, and frees the bar when every one is busy', async () => {
+    const files = [
+      file('cred-a.json', { auth_index: 'idx-a', display_name: 'Seat A' }),
+      file('cred-b.json', { auth_index: 'idx-b', display_name: 'Seat B' }),
+    ];
+    const api = installOmcApi({ authFiles: files.map((entry) => ({ file: entry, fields: {} })) });
+    api.on('GET', '/management/quota', () => ({ quotas: [] }));
+    const released = { status: 'ok', removed: 2, cache_removed: 0, lcp_removed: 0, active: true };
+    const sent = () => api.requests
+      .filter((request) => request.method === 'DELETE' && request.path === '/management/routing/session-affinity')
+      .map((request) => request.query.get('auth_index'));
+    const router = createMemoryRouter([{ path: '*', element: <OAuthManagementPage /> }], { initialEntries: ['/oauth-management'] });
+    const view = renderWithOmc(<RouterProvider router={router} />);
+    const releaseSelected = (count: number) => fireEvent.click(
+      within(screen.getByRole('region', { name: `${count} selected` })).getByRole('button', { name: 'Release session affinity' }),
+    );
+    try {
+      await screen.findByText('Seat B');
+      const heldRowRelease = api.hold('DELETE', '/management/routing/session-affinity');
+      fireEvent.click(screen.getByRole('button', { name: 'More actions: cred-b.json' }));
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Release session affinity' }));
+      await waitFor(() => expect(sent()).toEqual(['idx-b']));
+
+      api.on('DELETE', '/management/routing/session-affinity', () => released);
+      fireEvent.click(screen.getByTestId('oauth-select-mode'));
+      // A busy row's own checkbox is off, but choosing the whole group still takes it in.
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Select every Codex credential on this page' }));
+      releaseSelected(2);
+      const partial = await screen.findByText('Released 2 session-affinity bindings; 1 credential failed');
+      const items = (partial.closest('[data-slot="toast"]') as HTMLElement).textContent;
+      expect(items).toContain('Seat B');
+      expect(items).toContain('Another operation on the same target is in progress');
+      expect(sent()).toEqual(['idx-b', 'idx-a']);
+
+      // Only the busy credential is left: nothing is sent, and the bar is free again afterwards.
+      releaseSelected(1);
+      expect(sent()).toEqual(['idx-b', 'idx-a']);
+      heldRowRelease.release(released);
+      await screen.findByText('Released 2 session-affinity bindings');
+      releaseSelected(1);
+      await waitFor(() => expect(sent()).toEqual(['idx-b', 'idx-a', 'idx-b']));
+    } finally {
+      view.unmount();
+    }
+  });
+
   it('short-circuits batch affinity release on unsupported CPA and reports inactive state cleanly', async () => {
     const files = [
       file('cred-a.json', { auth_index: 'idx-a', display_name: 'Seat A' }),

@@ -1,5 +1,6 @@
 import { deriveAuthFileIdentity, matchesStatusFilter, type AuthFileSortKey, type AuthFileStatusFilter } from './credentials/authFileLogic';
 import { ACCOUNT_MASK, maskAccountIn } from '../../shared/utils/maskAccount';
+import { ApiError } from '../../shared/api/client';
 import { canonicalDisplayProviderKey, credentialProviderFamily, formatCredentialAccount } from '../../shared/types/credentialIdentity';
 import { PRIMARY_CREDENTIAL_PROVIDERS } from '../../shared/types/credentialProviders';
 import { getCredentialProviderMetadata } from '../../shared/types/providerMetadata';
@@ -790,19 +791,21 @@ export async function executeBatchReleaseSessionAffinity(
       if (result.active) active = true;
       succeededKeys.push(record.key);
     } catch (error) {
-      if (isUnsupportedError(error)) {
-        if (succeededKeys.length === 0 && failures.length === 0) {
-          unsupported = true;
-        } else {
-          for (let remaining = index; remaining < records.length; remaining += 1) {
-            const target = records[remaining]!;
-            if (!sessionAffinitySelectorOf(target)) continue;
-            failures.push({
-              key: target.key,
-              name: maskedCredentialLabel(target),
-              error,
-            });
-          }
+      if (isUnsupportedError(error) && succeededKeys.length === 0 && failures.length === 0) {
+        unsupported = true;
+        break;
+      }
+      // Only a 400 or a 404 is about this one credential. Any other failure would meet the rest too,
+      // and a gateway that hangs would hold the page for its whole timeout once per credential.
+      if (!(error instanceof ApiError && (error.status === 400 || error.status === 404))) {
+        for (let remaining = index; remaining < records.length; remaining += 1) {
+          const target = records[remaining]!;
+          if (!sessionAffinitySelectorOf(target)) continue;
+          failures.push({
+            key: target.key,
+            name: maskedCredentialLabel(target),
+            error,
+          });
         }
         break;
       }

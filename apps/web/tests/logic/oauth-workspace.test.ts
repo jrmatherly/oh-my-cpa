@@ -2471,4 +2471,18 @@ test('executeBatchReleaseSessionAffinity runs sequentially, totals removed bindi
   assert.equal(midBatch.removed, 1);
   assert.deepEqual(midBatch.succeededKeys, [recA!.key]);
   assert.deepEqual(midBatch.failures.map((item) => item.key), [recB!.key, recC!.key]);
+
+  // A failure that is not about the credential, such as a gateway that hangs, is met once, not per target.
+  let gatewayCalls = 0;
+  const gatewayDown = await executeBatchReleaseSessionAffinity(
+    [recA!, recB!, recC!],
+    async () => {
+      gatewayCalls += 1;
+      throw new ApiError('CPA session-affinity release failed', 502, { code: 'session_affinity_release_failed' });
+    },
+    isUnsupported,
+  );
+  assert.equal(gatewayCalls, 1);
+  assert.equal(gatewayDown.unsupported, false);
+  assert.deepEqual(gatewayDown.failures.map((item) => item.key), [recA!.key, recB!.key, recC!.key]);
 });

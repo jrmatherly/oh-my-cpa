@@ -2240,6 +2240,8 @@ test('the page measures and config rails scale proportionally across both optica
   // A form is one column: the preference groups are never split into side-by-side columns.
   assert.match(readSource('features/settings/OmcSettingsPage.tsx'), /className="terminal-page is-form omc-settings-page"/);
   assert.doesNotMatch(indexCss, /omc-settings-columns/);
+  // English reorders in a right-to-left page, so the setting waits for a second language.
+  assert.match(readSource('features/settings/OmcSettingsPage.tsx'), /LANGUAGES\.length > 1 && <DirectionSetting \/>/);
 
   // Config workbench rails share one row height, resting ink parity and non-shrinking 16px icons.
   const configCss = readStrippedSource('features/config/components/config.css');
