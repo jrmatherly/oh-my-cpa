@@ -55,8 +55,8 @@ This fork does not support adding a language. `language.ts` registers English al
 OMC Settings offers a two-option Direction control only when more than one language is registered,
 so this fork does not show it: English text reorders in a right-to-left page (`$3 / $15` reads
 `$15 / $3`), and a choice already saved in the browser is ignored.
-Where it is shown, an explicit choice overrides the active language's default in this browser only, stored per language in `omc-directions` alongside
-the browser-owned `omc-lang` choice. Missing, stale or malformed values use the registry default.
+Where it is shown, an explicit choice overrides the active language's default in this browser only,
+stored per language in `omc-directions` alongside the browser-owned `omc-lang` choice. Missing, stale or malformed values use the registry default.
 `I18nProvider` resolves the effective direction once and exposes `direction` and `setDirection`
 through `useI18n`; `setDirection(undefined)` clears the current language's override. No server
 preference or demo sandbox mutation is involved, and blocked storage leaves the live choice usable.

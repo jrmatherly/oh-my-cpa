@@ -193,6 +193,7 @@ describe('effective reading direction', () => {
   });
 
   it('keeps the setting usable when browser storage refuses reads and writes', () => {
+    secondLanguageForTest();
     vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked fixture storage'); });
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('blocked fixture storage'); });
     window.__OMCPA_CONFIG__ = { defaultLanguage: 'en' };
