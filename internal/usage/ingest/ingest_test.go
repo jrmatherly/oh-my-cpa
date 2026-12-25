@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/oh-my-cpa/oh-my-cpa/internal/cpa/management"
+	"github.com/oh-my-cpa/oh-my-cpa/internal/crypto"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/repository"
 )
 
@@ -19,10 +20,10 @@ var ingestDSNCounter atomic.Uint64
 
 // newStore opens a migrated database with the instance row the foreign keys
 // require, so the pipeline is exercised against real SQL rather than a mock.
-func newStore(t *testing.T) *repository.Repository {
+func newStore(t *testing.T, options ...repository.OpenOption) *repository.Repository {
 	t.Helper()
 	name := fmt.Sprintf("file:memdb_ingest_%d?mode=memory&cache=shared", ingestDSNCounter.Add(1))
-	db, err := repository.Open(context.Background(), name)
+	db, err := repository.Open(context.Background(), name, options...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -584,6 +585,37 @@ func TestProcessorRetriesPoisonThenDiscardsKeepingRaw(t *testing.T) {
 		}
 	}
 	t.Fatal("poison payload was never discarded")
+}
+
+// A record stored under another master key stays unreadable for good, and used to hold back
+// every record behind it.
+func TestProcessorDecodesPastARecordItCannotDecrypt(t *testing.T) {
+	t.Parallel()
+	cipher, err := crypto.New("01234567890123456789012345678901")
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := newStore(t, repository.WithCipher(cipher))
+	ctx := context.Background()
+	if _, err := store.AppendUsageInbox(ctx, "default", string(ModeSubscribe),
+		[]string{`{"request_id":"unreadable"}`, `{"request_id":"readable"}`}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.SQL().Exec(`UPDATE usage_inboxes SET raw_message_ciphertext = zeroblob(32) WHERE id = 1`); err != nil {
+		t.Fatal(err)
+	}
+	processor, err := NewProcessor(store, nil, 10, time.Millisecond)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for inboxCount(t, store, repository.InboxPending) > 0 {
+		if _, err := processor.ProcessOnce(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if status := processor.Status(); status.Decoded != 1 || status.Discarded != 1 {
+		t.Fatalf("decoded %d and discarded %d, want 1 and 1", status.Decoded, status.Discarded)
+	}
 }
 
 func TestProcessorMissingRequestIDIsRetryableNotStored(t *testing.T) {

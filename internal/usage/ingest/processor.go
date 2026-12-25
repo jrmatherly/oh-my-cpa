@@ -254,8 +254,11 @@ func (p *Processor) processOnce(ctx context.Context) (int, error) {
 	failures := make([]int64, 0)
 	var lastReason string
 	for _, row := range batch {
-		observed := time.UnixMilli(row.PoppedAtMS)
-		event, errDecode := usage.DecodeEventWithFingerprinter(row.RawMessage, row.InstanceID, observed, p.fingerprinter)
+		var event usage.Event
+		errDecode := row.DecryptErr
+		if errDecode == nil {
+			event, errDecode = usage.DecodeEventWithFingerprinter(row.RawMessage, row.InstanceID, time.UnixMilli(row.PoppedAtMS), p.fingerprinter)
+		}
 		if errDecode != nil {
 			failures = append(failures, row.ID)
 			lastReason = errDecode.Error()

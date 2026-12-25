@@ -42,10 +42,11 @@ var (
 	metricDuration    = prometheus.NewDesc("omcpa_usage_request_duration_seconds", "Request duration.", metricUsageLabels, nil)
 	metricTTFT        = prometheus.NewDesc("omcpa_usage_time_to_first_token_seconds", "Time to first token, for the requests that reported it.", metricUsageLabels, nil)
 
-	metricCollectorUp  = prometheus.NewDesc("omcpa_usage_collector_up", "Whether usage collection from CPA is running and its latest attempt succeeded.", nil, nil)
-	metricLastCapture  = prometheus.NewDesc("omcpa_usage_last_capture_timestamp_seconds", "When usage was last captured from CPA.", nil, nil)
-	metricCoverageGaps = prometheus.NewDesc("omcpa_usage_coverage_gaps_total", "Times since startup that usage taken from CPA could not be stored. CPA outages are not counted.", nil, nil)
-	metricUndecodable  = prometheus.NewDesc("omcpa_usage_undecodable_records_total", "Usage records since startup that were stored but could not be decoded, so the usage totals leave them out.", nil, nil)
+	metricCollectorUp   = prometheus.NewDesc("omcpa_usage_collector_up", "Whether usage collection from CPA is running and its latest attempt succeeded.", nil, nil)
+	metricLastCapture   = prometheus.NewDesc("omcpa_usage_last_capture_timestamp_seconds", "When usage was last captured from CPA.", nil, nil)
+	metricCoverageGaps  = prometheus.NewDesc("omcpa_usage_coverage_gaps_total", "Times since startup that usage taken from CPA could not be stored. CPA outages are not counted.", nil, nil)
+	metricUndecodable   = prometheus.NewDesc("omcpa_usage_undecodable_records_total", "Usage records since startup that were stored but could not be decoded, so the usage totals leave them out.", nil, nil)
+	metricOldestPending = prometheus.NewDesc("omcpa_usage_oldest_pending_timestamp_seconds", "When the oldest usage record still waiting to be decoded was captured. Missing when none waits.", nil, nil)
 
 	metricCredentialInfo = prometheus.NewDesc("omcpa_credential_info", "A login CPA holds, with the display name set in the console. The name is blank when none is set or it holds an at sign, a URL or a recognized key format.", []string{"auth_index", "provider", "name"}, nil)
 	metricDisabled       = prometheus.NewDesc("omcpa_credential_disabled", "Whether the login is disabled.", metricCredentialLabels, nil)
@@ -93,7 +94,7 @@ func (c metricsCollector) Collect(ch chan<- prometheus.Metric) {
 	if !c.collectUsage(ctx, ch) {
 		return
 	}
-	c.collectPipeline(ch)
+	c.collectPipeline(ctx, ch)
 	c.collectCredentials(ctx, ch)
 }
 
@@ -142,7 +143,7 @@ func (c metricsCollector) isPlainText(value string) bool {
 	return !strings.Contains(value, "@") && c.safeID(repository.UsageDimensionCredential, value) == value
 }
 
-func (c metricsCollector) collectPipeline(ch chan<- prometheus.Metric) {
+func (c metricsCollector) collectPipeline(ctx context.Context, ch chan<- prometheus.Metric) {
 	if c.h.usage == nil {
 		return
 	}
@@ -152,6 +153,12 @@ func (c metricsCollector) collectPipeline(ch chan<- prometheus.Metric) {
 	sendCounter(ch, metricUndecodable, float64(c.h.usage.DecoderStatus().Discarded))
 	if captured := status.LastCaptureAt; captured != nil {
 		sendGauge(ch, metricLastCapture, float64(captured.UnixMilli())/1000)
+	}
+	oldestPendingMS, err := c.h.repo.OldestPendingUsageInboxMS(ctx)
+	if err != nil {
+		c.h.logger.Warn("metrics scrape could not read pending usage", "error", err)
+	} else if oldestPendingMS != nil {
+		sendGauge(ch, metricOldestPending, float64(*oldestPendingMS)/1000)
 	}
 }
 

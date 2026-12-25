@@ -167,6 +167,7 @@ sum by (model) (rate(omcpa_usage_request_duration_seconds_sum[5m]))
 | Usage collection has stopped or is failing | `omcpa_usage_collector_up == 0` |
 | Usage records were lost | `increase(omcpa_usage_coverage_gaps_total[1h]) > 0 or (omcpa_usage_coverage_gaps_total > 0 unless last_over_time(omcpa_usage_coverage_gaps_total[1h] offset 1h))` |
 | Usage records could not be decoded | `increase(omcpa_usage_undecodable_records_total[1h]) > 0 or (omcpa_usage_undecodable_records_total > 0 unless last_over_time(omcpa_usage_undecodable_records_total[1h] offset 1h))` |
+| Usage records are not being decoded | `time() - omcpa_usage_oldest_pending_timestamp_seconds > 600` |
 | A login has used more than 90% of a quota window | `omcpa_credential_quota_used_ratio > 0.9 unless on (job, instance, auth_index) omcpa_credential_disabled == 1 unless omcpa_credential_quota_reset_timestamp_seconds < time()` |
 | The latest quota refresh of a login failed, with no reading since | `omcpa_credential_quota_refresh_success == 0 unless on (job, instance, auth_index) omcpa_credential_disabled == 1` |
 
@@ -189,9 +190,13 @@ loss for up to an hour.
   `omcpa_credential_quota_observed_timestamp_seconds` with the current time.
 - **`omcpa_usage_collector_up` covers collecting usage, not decoding it.** A record that cannot be
   decoded is retried, then counted in `omcpa_usage_undecodable_records_total` and left out of the
-  usage totals; the log gives the reason under `usage records discarded`. If the last capture time
-  keeps rising while that counter and the request counters stand still under traffic, decoding
-  itself has stopped: look for `usage decode failed`.
+  usage totals; the log gives the reason under `usage records discarded`. The reason
+  `decrypt usage inbox row` usually means the record was stored under another master key. Restoring
+  that key later does not bring the record back.
+- **Records normally wait less than a second to be decoded.** If
+  `omcpa_usage_oldest_pending_timestamp_seconds` stays in the past, decoding has stopped: look for
+  `usage decode failed` in the log. The metric is missing when no record waits, and
+  when it could not be read, which logs `metrics scrape could not read pending usage`.
 - **A quota alert also clears when its values are missing.** If quota series vanish while
   `omcpa_cpa_up` is 1, look for `metrics scrape could not read stored login state` in the log.
 - **`omcpa_cpa_up` can stay 0 after you fix a rejected management key.** OMC waits before it tries
