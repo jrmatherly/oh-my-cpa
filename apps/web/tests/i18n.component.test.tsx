@@ -77,7 +77,20 @@ function rtlLanguageForTest(id: Lang, registry: readonly LanguageOption[] = LANG
   onTestFinished(() => { Object.defineProperty(row, 'dir', original); });
 }
 
+/** A saved direction is read only when the Direction setting is offered, which takes a second language. */
+function secondLanguageForTest() {
+  const registry = LANGUAGES as unknown as LanguageOption[];
+  registry.push({ id: 'test', name: 'Test', code: 'TT', locale: 'en', dir: 'ltr' });
+  onTestFinished(() => { registry.pop(); });
+}
+
 describe('effective reading direction', () => {
+  it('ignores a saved direction while one language leaves no setting to undo it', () => {
+    localStorage.setItem(DIRECTION_STORAGE_KEY, JSON.stringify({ en: 'rtl' }));
+    render(<I18nProvider><Probe /></I18nProvider>);
+    expect(document.documentElement.dir).toBe('ltr');
+  });
+
   it('remeasures the sign-in artwork when direction moves its unchanged stage', async () => {
     const resize = vi.fn();
     vi.spyOn(signalPainter, 'createSignalPainter').mockReturnValue({ resize, paint: vi.fn(), setInks: vi.fn(), dispose: vi.fn() });
@@ -98,6 +111,7 @@ describe('effective reading direction', () => {
   it.each(LANGUAGES.flatMap(language => (['ltr', 'rtl'] as const).map(direction => ({ language, direction }))))(
     'loads $language.id with a $direction override without changing the reading language',
     async ({ language, direction }) => {
+      secondLanguageForTest();
       localStorage.removeItem('omc-lang');
       localStorage.setItem(DIRECTION_STORAGE_KEY, JSON.stringify({ [language.id]: direction }));
       window.__OMCPA_CONFIG__ = { defaultLanguage: language.id };
@@ -114,6 +128,7 @@ describe('effective reading direction', () => {
   );
 
   it('changes the real setting immediately, preserves focus and drafts, and remembers the choice', async () => {
+    secondLanguageForTest();
     function PreferenceProbe() {
       const { setDirection } = useI18n();
       const direction = useDirection();
@@ -156,6 +171,7 @@ describe('effective reading direction', () => {
   });
 
   it.each(['invalid JSON', '{"en":"auto","stale":"rtl"}', '[]'])('ignores malformed stored preferences: %s', stored => {
+    secondLanguageForTest();
     localStorage.setItem(DIRECTION_STORAGE_KEY, stored);
     render(<I18nProvider><ConsoleDirectionProvider><DirectionSetting /></ConsoleDirectionProvider></I18nProvider>);
     expect(document.documentElement.dir).toBe('ltr');
@@ -163,6 +179,7 @@ describe('effective reading direction', () => {
   });
 
   it('honors a future RTL registry default and an explicit override of that default', () => {
+    secondLanguageForTest();
     rtlLanguageForTest('en');
     const tree = <I18nProvider><ConsoleDirectionProvider><DirectionSetting /></ConsoleDirectionProvider></I18nProvider>;
     const view = render(tree);
@@ -176,6 +193,7 @@ describe('effective reading direction', () => {
   });
 
   it('keeps the setting usable when browser storage refuses reads and writes', () => {
+    secondLanguageForTest();
     vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked fixture storage'); });
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('blocked fixture storage'); });
     window.__OMCPA_CONFIG__ = { defaultLanguage: 'en' };

@@ -1,4 +1,4 @@
-import { isLang, type Lang, type LanguageOption } from './language';
+import { isLang, LANGUAGES, type Lang, type LanguageOption } from './language';
 
 export type InterfaceDirection = LanguageOption['dir'];
 export type DirectionPreferences = Partial<Record<Lang, InterfaceDirection>>;
@@ -16,6 +16,8 @@ export function parseDirectionPreferences(raw: unknown): DirectionPreferences {
 
 /** Like the language choice, direction is browser-owned and available before authentication. */
 export function readDirectionPreferences(): DirectionPreferences {
+  // The Direction setting is hidden with one language, so a saved choice could not be undone.
+  if (LANGUAGES.length <= 1) return {};
   try {
     return parseDirectionPreferences(JSON.parse(window.localStorage.getItem(DIRECTION_STORAGE_KEY) ?? 'null'));
   } catch {
