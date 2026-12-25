@@ -39,9 +39,9 @@ export function formatTimeAgo(ms: number, nowMS: number, t: TFunc): string {
   const diffSec = Math.floor((nowMS - ms) / 1000);
   if (diffSec < 60) return t('quota.just_now');
   const diffMin = Math.floor(diffSec / 60);
-  if (diffMin < 60) return `${diffMin} ${t('quota.mins_ago')}`;
+  if (diffMin < 60) return t('quota.mins_ago', { n: diffMin });
   const diffHours = Math.floor(diffMin / 60);
-  if (diffHours < 24) return `${diffHours} ${t('quota.hours_ago')}`;
+  if (diffHours < 24) return t('quota.hours_ago', { n: diffHours });
   return t('quota.days_ago', { n: Math.floor(diffHours / 24) });
 }
 

@@ -49,6 +49,9 @@ import {
 } from '../../src/shared/types/tokenHeatmap3d.ts';
 import { BUILT_IN_PALETTES, resolvedBuiltInPalette } from '../../src/shared/theme/palette.ts';
 import { formatClock } from '../../src/features/agent/state.ts';
+import { formatMessage } from '../../src/shared/i18n/format.ts';
+import enQuota from '../../src/shared/i18n/locales/en/quota.ts';
+import { formatTimeAgo } from '../../src/shared/utils/format.ts';
 
 function createDay(day: string, requests = 1): DashboardTokenHeatmapDay {
   return { day, requests, tokens: 0, from_ms: 0, to_ms: 0, failures: 0, input: 0, output: 0, reasoning: 0, cache_read: 0, cache_creation: 0 };
@@ -529,4 +532,13 @@ test('3D heatmap zoom input: notches step, pinches track, sideways wheels glide 
       }
     }
   }
+});
+
+test('a relative time agrees with its count', () => {
+  const t = ((key: keyof typeof enQuota, vars?: Record<string, number>) => formatMessage(enQuota[key], vars, 'en')) as Parameters<typeof formatTimeAgo>[2];
+  const ago = (minutes: number) => formatTimeAgo(0, minutes * 60_000, t);
+  assert.deepEqual(
+    [0, 1, 2, 59, 60, 119, 120, 1439, 1440].map(ago),
+    ['Just now', '1 min ago', '2 mins ago', '59 mins ago', '1 hour ago', '1 hour ago', '2 hours ago', '23 hours ago', '1d ago'],
+  );
 });

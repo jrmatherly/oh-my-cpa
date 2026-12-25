@@ -9,6 +9,7 @@ import (
 
 	"github.com/oh-my-cpa/oh-my-cpa/internal/config"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/release"
+	"github.com/oh-my-cpa/oh-my-cpa/internal/statecoord"
 )
 
 // storedRelease answers only the stored status; a check is a nil dereference, which is
@@ -68,5 +69,68 @@ func TestSystemUpdatesReportsTheStoredAnswerForBothProducts(t *testing.T) {
 	}
 	if manager.runningVersions[release.ProductOMC] != "v1.2.3" {
 		t.Errorf("OMC compared against %q, want the build version", manager.runningVersions[release.ProductOMC])
+	}
+}
+
+// checkedRelease answers whatever version the last check stored.
+type checkedRelease struct {
+	ReleaseManager
+	latestVersion string
+}
+
+func (s *checkedRelease) Status(_ context.Context, product, _ string) (release.ProductStatus, error) {
+	return release.ProductStatus{Product: product, LatestVersion: s.latestVersion}, nil
+}
+
+// The page re-reads this route as soon as its own check or maintenance job finishes, which can be
+// inside the short cache over the gateway reads.
+func TestSystemInfoReadsLocalFactsOutsideTheReadCache(t *testing.T) {
+	t.Parallel()
+	var handler *Handler
+	startDashboardTestServer(t, func(writer http.ResponseWriter, _ *http.Request) {
+		writer.Header().Set("Content-Type", "application/json")
+		writer.Header().Set("X-CPA-Version", "8.1.0")
+		_, _ = writer.Write([]byte(`{}`))
+	}, func(h *Handler) { handler = h })
+	// A coordinator is what turns the short read caches on.
+	handler.stateCoord = statecoord.New(statecoord.Options[projectedConfigState]{
+		Load:  func(context.Context) (projectedConfigState, error) { return projectedConfigState{}, nil },
+		Clone: cloneProjectedConfigState,
+	})
+	t.Cleanup(func() { _ = handler.stateCoord.Close(context.Background()) })
+	// Loaded first, because the load changes the cache key.
+	if _, err := handler.stateCoord.Read(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	manager := &checkedRelease{latestVersion: "v1.0.0"}
+	handler.release = manager
+
+	read := func() SystemInfoDTO {
+		t.Helper()
+		recorder := httptest.NewRecorder()
+		handler.getSystemInfo(recorder, httptest.NewRequest(http.MethodGet, "/omc/api/v1/management/system", nil))
+		var dto SystemInfoDTO
+		if err := json.Unmarshal(recorder.Body.Bytes(), &dto); err != nil {
+			t.Fatal(err)
+		}
+		return dto
+	}
+	before := read()
+	if before.CPAVersion.LatestVersion != "v1.0.0" {
+		t.Fatalf("latest before the check = %q, want v1.0.0", before.CPAVersion.LatestVersion)
+	}
+	manager.latestVersion = "v1.1.0"
+	if _, err := handler.repo.SQL().ExecContext(t.Context(), `CREATE TABLE growth AS SELECT zeroblob(1048576) AS filler`); err != nil {
+		t.Fatal(err)
+	}
+	after := read()
+	if after.OMCVersion.LatestVersion != "v1.1.0" || after.CPAVersion.LatestVersion != "v1.1.0" {
+		t.Errorf("latest after the check = %q and %q, want v1.1.0", after.OMCVersion.LatestVersion, after.CPAVersion.LatestVersion)
+	}
+	if grown := after.Database.UsedBytes - before.Database.UsedBytes; grown < 1<<20 {
+		t.Errorf("database grew by %d bytes, want at least the 1 MiB written", grown)
+	}
+	if after.CPAVersion.RunningVersion != "8.1.0" {
+		t.Errorf("running CPA version = %q, want the one CPA reported", after.CPAVersion.RunningVersion)
 	}
 }
