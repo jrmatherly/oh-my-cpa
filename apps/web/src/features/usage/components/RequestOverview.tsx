@@ -73,14 +73,14 @@ export function RequestOverview({
             value={clientId ? clientDisplayName(clientId, t) : userAgent}
             tip={clientId ? userAgent : undefined}
           />
-          <li className="req-route-link" aria-hidden><ArrowRightOutlined /></li>
+          <li className="req-route-link" aria-hidden><ArrowRightOutlined className="rtl-mirror" /></li>
           <RouteNode
             icon={<ProviderBrandIcon mark={provider} size={18} />}
             label={t('events.provider')}
             value={provider.title}
             badge={provider.isOAuth ? 'OAuth' : undefined}
           />
-          <li className="req-route-link" aria-hidden><ArrowRightOutlined /></li>
+          <li className="req-route-link" aria-hidden><ArrowRightOutlined className="rtl-mirror" /></li>
           <RouteNode
             icon={provider.isOAuth ? <SafetyCertificateOutlined /> : <KeyOutlined />}
             label={t('events.credential')}
@@ -150,15 +150,15 @@ function FailureSummary({ event, onShowDiagnostics }: { event: DetailEvent; onSh
       <div className="req-failure-head">
         <strong className="req-failure-title">{t(`events.cause_${cause}`)}</strong>
         <span className="req-failure-evidence">
-          {status ? `HTTP ${status}` : t('events.filter_failed')}
+          {status ? <bdi dir="ltr">{`HTTP ${status}`}</bdi> : t('events.filter_failed')}
         </span>
       </div>
       <p className="req-failure-hint">{t(`events.cause_${cause}_hint`)}</p>
       {body && <pre className="req-failure-body">{body}</pre>}
       <div className="req-failure-actions">
         {body && <CopyButton showLabel text={body} label={t('events.copy_error')} />}
-        <Button size="sm" variant="link" onClick={onShowDiagnostics}>
-          {t('events.view_diagnostics')} →
+        <Button size="sm" variant="link" onClick={onShowDiagnostics} icon={<ArrowRightOutlined className="rtl-mirror" />} iconPlacement="end">
+          {t('events.view_diagnostics')}
         </Button>
       </div>
     </section>
@@ -285,7 +285,7 @@ function SettingsCard({ event, caller }: { event: DetailEvent; caller?: string }
         </span>
         {isRouted && (
           <>
-            <ArrowRightOutlined className="req-model-arrow" aria-hidden />
+            <ArrowRightOutlined className="rtl-mirror req-model-arrow" aria-hidden />
             <span className="req-model-step">
               <span className="req-route-label">{t('events.request_model')}</span>
               <strong>{event.model}</strong>
@@ -294,7 +294,7 @@ function SettingsCard({ event, caller }: { event: DetailEvent; caller?: string }
         )}
         {isSubstituted && (
           <>
-            <ArrowRightOutlined className="req-model-arrow" aria-hidden />
+            <ArrowRightOutlined className="rtl-mirror req-model-arrow" aria-hidden />
             <span className="req-model-step">
               <span className="req-route-label">{t('events.served_model')}</span>
               <Tooltip title={t('events.served_substituted_hint')}>
