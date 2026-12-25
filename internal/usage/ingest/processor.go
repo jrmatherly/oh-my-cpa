@@ -251,14 +251,16 @@ func (p *Processor) processOnce(ctx context.Context) (int, error) {
 	}
 
 	decoded := make([]repository.UsageDecoded, 0, len(batch))
-	failures := make([]int64, 0)
-	var lastReason string
+	failures := make(map[string][]int64)
 	for _, row := range batch {
-		observed := time.UnixMilli(row.PoppedAtMS)
-		event, errDecode := usage.DecodeEventWithFingerprinter(row.RawMessage, row.InstanceID, observed, p.fingerprinter)
+		var event usage.Event
+		errDecode := row.DecryptErr
+		if errDecode == nil {
+			event, errDecode = usage.DecodeEventWithFingerprinter(row.RawMessage, row.InstanceID, time.UnixMilli(row.PoppedAtMS), p.fingerprinter)
+		}
 		if errDecode != nil {
-			failures = append(failures, row.ID)
-			lastReason = errDecode.Error()
+			reason := errDecode.Error()
+			failures[reason] = append(failures[reason], row.ID)
 			continue
 		}
 		decoded = append(decoded, repository.UsageDecoded{InboxID: row.ID, Event: event})
@@ -286,8 +288,8 @@ func (p *Processor) processOnce(ctx context.Context) (int, error) {
 			p.onEventsCommitted(events)
 		}
 	}
-	if len(failures) > 0 {
-		discarded, errMark := p.store.MarkUsageUndecodable(ctx, failures, lastReason)
+	for reason, ids := range failures {
+		discarded, errMark := p.store.MarkUsageUndecodable(ctx, ids, reason)
 		if errMark != nil {
 			return handled, fmt.Errorf("mark undecodable inbox rows: %w", errMark)
 		}
@@ -295,9 +297,9 @@ func (p *Processor) processOnce(ctx context.Context) (int, error) {
 		p.status.Discarded += int64(discarded)
 		p.mu.Unlock()
 		if discarded > 0 {
-			p.logger.Warn("usage records discarded", "count", discarded, "last_error", security.RedactText(lastReason))
+			p.logger.Warn("usage records discarded", "count", discarded, "reason", security.RedactText(reason))
 		}
-		handled += len(failures)
+		handled += len(ids)
 	}
 	return handled, nil
 }

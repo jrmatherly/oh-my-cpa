@@ -91,7 +91,7 @@ var TABLE_LIFECYCLES = map[string]TableLifecycle{
 	"usage_inboxes": {Kind: LifecycleRolling, Reason: "captured payloads, only needed to decode or replay a record",
 		Rules: []LifecycleRule{
 			{Policy: LifecycleUsageInbox, Expired: `status = '` + InboxProcessed + `' AND processed_at < ?`},
-			// A payload that could not be decoded is evidence of a decoder gap, so
+			// A discarded payload is evidence of a decoder gap or a changed master key, so
 			// it is kept as long as the records around it rather than a few days.
 			{Policy: LifecycleUsageDetail, Expired: `status = '` + InboxDiscarded + `' AND popped_at < ?`},
 		}},

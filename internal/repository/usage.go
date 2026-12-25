@@ -38,6 +38,8 @@ type UsageInbox struct {
 	LastError    string
 	EventKey     string
 	PoppedAtMS   int64
+	// DecryptErr is set, and RawMessage empty, when the payload could not be decrypted.
+	DecryptErr error
 }
 
 // AppendUsageInbox persists freshly popped payloads in one transaction.
@@ -101,7 +103,9 @@ func (r *Repository) AppendUsageInbox(ctx context.Context, instanceID, sourceMod
 	return written, nil
 }
 
-// ClaimUsageInboxBatch loads pending rows oldest-first for decoding.
+// ClaimUsageInboxBatch loads pending rows oldest-first for decoding. A row that cannot
+// be decrypted, such as one stored under another master key, carries its own error:
+// failing the batch would hold back every record behind it for good.
 func (r *Repository) ClaimUsageInboxBatch(ctx context.Context, limit int) ([]UsageInbox, error) {
 	if r == nil || r.SQL() == nil {
 		return nil, errors.New("repository is not initialized")
@@ -137,7 +141,7 @@ func (r *Repository) ClaimUsageInboxBatch(ctx context.Context, limit int) ([]Usa
 			}
 			plaintext, errDecrypt := r.db.cipher.Decrypt(ciphertext, nonce)
 			if errDecrypt != nil {
-				return nil, fmt.Errorf("decrypt usage inbox row: %w", errDecrypt)
+				item.DecryptErr = fmt.Errorf("decrypt usage inbox row: %w", errDecrypt)
 			}
 			item.RawMessage = string(plaintext)
 		}
@@ -443,6 +447,21 @@ func (r *Repository) CountPendingUsageInbox(ctx context.Context) (int64, error) 
 		return 0, fmt.Errorf("count pending usage inbox: %w", err)
 	}
 	return pending, nil
+}
+
+// OldestPendingUsageInboxMS reports when the oldest payload still waiting to be decoded
+// was captured, or nil when none waits. It uses the read pool, so it never waits for a writer.
+func (r *Repository) OldestPendingUsageInboxMS(ctx context.Context) (*int64, error) {
+	var capturedMS int64
+	err := r.ReadSQL().QueryRowContext(ctx,
+		`SELECT popped_at FROM usage_inboxes WHERE status = '`+InboxPending+`' ORDER BY id LIMIT 1`).Scan(&capturedMS)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read oldest pending usage inbox row: %w", err)
+	}
+	return &capturedMS, nil
 }
 
 // CaptureErrorEvent decodes and stores one CPA errors-channel payload.

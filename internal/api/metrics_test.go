@@ -176,7 +176,22 @@ func TestMetricsCollectorHealth(t *testing.T) {
 		"omcpa_usage_undecodable_records_total 3",
 		"omcpa_usage_last_capture_timestamp_seconds 1.79e+09")
 	h.SetUsagePipeline(metricsTestPipeline{})
-	assertScrape(t, h, "omcpa_usage_collector_up 0", "omcpa_cpa_up 1")
+	assertNoSample(t, assertScrape(t, h, "omcpa_usage_collector_up 0", "omcpa_cpa_up 1"), "omcpa_usage_oldest_pending_")
+	for _, second := range []int64{1_780_000_000, 1_790_000_000} {
+		appendPendingUsage(t, h, time.Unix(second, 0))
+	}
+	assertScrape(t, h, "omcpa_usage_oldest_pending_timestamp_seconds 1.78e+09")
+	if err := h.repo.MarkUsageInboxProcessed(context.Background(), 1, "done"); err != nil {
+		t.Fatal(err)
+	}
+	assertScrape(t, h, "omcpa_usage_oldest_pending_timestamp_seconds 1.79e+09")
+}
+
+func appendPendingUsage(t *testing.T, h *Handler, capturedAt time.Time) {
+	t.Helper()
+	if _, err := h.repo.AppendUsageInbox(context.Background(), "default", "subscribe", []string{"{}"}, capturedAt); err != nil {
+		t.Fatal(err)
+	}
 }
 
 const (
@@ -325,6 +340,8 @@ func TestMetricsKeepUsageWhenCPAHangs(t *testing.T) {
 func TestMetricsDoNotWaitForAWriter(t *testing.T) {
 	h := newMetricsTestHandler(t, credentialList(metricsTestLogin))
 	saveMetricsAttempt(t, h, repository.QuotaRefreshAttemptSucceeded, 1_790_000_000_000)
+	h.SetUsagePipeline(metricsTestPipeline{})
+	appendPendingUsage(t, h, time.Unix(1_790_000_000, 0))
 	tx, err := h.repo.SQL().Begin()
 	if err != nil {
 		t.Fatal(err)
@@ -334,7 +351,7 @@ func TestMetricsDoNotWaitForAWriter(t *testing.T) {
 		t.Fatal(err)
 	}
 	started := time.Now()
-	assertScrape(t, h, "omcpa_cpa_up 1",
+	assertScrape(t, h, "omcpa_cpa_up 1", "omcpa_usage_oldest_pending_timestamp_seconds 1.79e+09",
 		`omcpa_credential_info{auth_index="a1",name="",provider="claude"} 1`,
 		`omcpa_credential_quota_refresh_success{auth_index="a1",provider="claude"} 1`)
 	if waited := time.Since(started); waited > 2*time.Second {
