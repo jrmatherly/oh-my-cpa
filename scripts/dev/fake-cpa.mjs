@@ -632,7 +632,16 @@ export function createFakeCpaServer({ managementKey = FAKE_CPA_MANAGEMENT_KEY } 
     }
 
     if (request.method === 'GET' && path === '/credentials') {
-      json(response, 200, { files: authFiles });
+      const nameFilter = (url.searchParams.get('name') || '').trim();
+      const indexFilter = (url.searchParams.get('auth_index') || '').trim();
+      let files = authFiles;
+      if (nameFilter || indexFilter) {
+        files = authFiles.filter((file) => (
+          (!nameFilter || file.name === nameFilter)
+          && (!indexFilter || file.auth_index === indexFilter)
+        ));
+      }
+      json(response, 200, { files });
       return;
     }
     if (request.method === 'GET' && path === '/credentials/models') {
@@ -931,7 +940,34 @@ export function createFakeCpaServer({ managementKey = FAKE_CPA_MANAGEMENT_KEY } 
             return;
           }
           normalizeCodexBehavior(document);
-          configDoc = { ...document, 'config-version': 8 };
+          const nextConfigDoc = { ...document, 'config-version': 8 };
+          const rawApiKeys = isPlainObject(nextConfigDoc['api-keys']) ? nextConfigDoc['api-keys'] : {};
+          const preparedFamilies = new Map();
+          for (const family of Object.keys(providerLists)) {
+            const rawGroups = Array.isArray(rawApiKeys[family]) ? rawApiKeys[family] : [];
+            const prevFlat = providerLists[family].get();
+            if (rawGroups.length > 0) {
+              preparedFamilies.set(family, {
+                groups: rawGroups.map((group) => {
+                  if (!isPlainObject(group)) throw new Error(`invalid ${family} group`);
+                  return stripAuthIndexesFromGroup(group);
+                }),
+                flat: flattenGroups(family, rawGroups, prevFlat),
+              });
+            } else {
+              preparedFamilies.set(family, null);
+            }
+          }
+          configDoc = nextConfigDoc;
+          for (const [family, prepared] of preparedFamilies.entries()) {
+            if (prepared) {
+              storedProviderGroups.set(family, prepared.groups);
+              providerLists[family].set(prepared.flat);
+            } else {
+              storedProviderGroups.delete(family);
+              providerLists[family].set([]);
+            }
+          }
           // A replaced file is the new source of both maps, which the view serves from their own state.
           oauthModelAliases = structuredClone(document.oauth?.['model-alias'] ?? {});
           oauthExcludedModels = structuredClone(document.oauth?.['excluded-models'] ?? {});

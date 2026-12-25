@@ -71,6 +71,7 @@ import {
   parseUsageEventsView,
   urlParamsFromUsageEventsView,
 } from './shared/types/usageEventViewPreference';
+import { readLocalPreferenceValue } from './shared/hooks/useLocalPreference';
 
 function readCachedPreferences(ctx: RoutePrefetchContext): Record<string, unknown> | undefined {
   return ctx.queryClient.getQueryData<Record<string, unknown>>(['preferences']);
@@ -78,9 +79,11 @@ function readCachedPreferences(ctx: RoutePrefetchContext): Record<string, unknow
 
 async function prefetchDashboardData(ctx: RoutePrefetchContext): Promise<void> {
   const prefs = readCachedPreferences(ctx);
-  if (!prefs) return;
-  const range = parseDashboardRange(prefs[DASHBOARD_RANGE_PREFERENCE]) ?? DEFAULT_DASHBOARD_RANGE;
-  const modelView = parseModelChartView(prefs[MODEL_VIEW_PREFERENCE]) ?? DEFAULT_MODEL_CHART_VIEW;
+  const localRange = readLocalPreferenceValue(DASHBOARD_RANGE_PREFERENCE, parseDashboardRange);
+  const localModelView = readLocalPreferenceValue(MODEL_VIEW_PREFERENCE, parseModelChartView);
+  if (!prefs && localRange === undefined && localModelView === undefined) return;
+  const range = localRange ?? parseDashboardRange(prefs?.[DASHBOARD_RANGE_PREFERENCE]) ?? DEFAULT_DASHBOARD_RANGE;
+  const modelView = localModelView ?? parseModelChartView(prefs?.[MODEL_VIEW_PREFERENCE]) ?? DEFAULT_MODEL_CHART_VIEW;
   const query = dashboardRangeParams(range);
   const tasks: Promise<unknown>[] = [
     dashboardWindowSwr.prefetch(ctx.queryClient, query),
@@ -132,8 +135,9 @@ async function prefetchDashboardData(ctx: RoutePrefetchContext): Promise<void> {
 
 async function prefetchInsightsData(ctx: RoutePrefetchContext): Promise<void> {
   const prefs = readCachedPreferences(ctx);
-  if (!prefs) return;
-  const range = parseInsightsRange(prefs[INSIGHTS_RANGE_PREFERENCE]) ?? DEFAULT_INSIGHTS_RANGE;
+  const localRange = readLocalPreferenceValue(INSIGHTS_RANGE_PREFERENCE, parseInsightsRange);
+  if (!prefs && localRange === undefined) return;
+  const range = localRange ?? parseInsightsRange(prefs?.[INSIGHTS_RANGE_PREFERENCE]) ?? DEFAULT_INSIGHTS_RANGE;
   const cubeParams = insightsRangeParams(range, 'auto');
   const rhythmParams = insightsRangeParams(range);
   await Promise.allSettled([
@@ -171,9 +175,10 @@ async function prefetchUsageEventsData(ctx: RoutePrefetchContext): Promise<void>
   const searchParams = new URLSearchParams(ctx.search ?? '');
   let targetParams = searchParams;
   if (!hasExplicitEventQuery(searchParams)) {
+    const localView = readLocalPreferenceValue(USAGE_EVENTS_VIEW_PREFERENCE, parseUsageEventsView);
     const prefs = readCachedPreferences(ctx);
-    if (!prefs) return;
-    const viewPref = parseUsageEventsView(prefs[USAGE_EVENTS_VIEW_PREFERENCE]) ?? DEFAULT_USAGE_EVENTS_VIEW;
+    if (localView === undefined && !prefs) return;
+    const viewPref = localView ?? parseUsageEventsView(prefs?.[USAGE_EVENTS_VIEW_PREFERENCE]) ?? DEFAULT_USAGE_EVENTS_VIEW;
     targetParams = urlParamsFromUsageEventsView(viewPref);
   }
   const query = readEventQuery(targetParams);
@@ -256,16 +261,10 @@ async function prefetchApiKeysData(ctx: RoutePrefetchContext): Promise<void> {
 }
 
 async function prefetchRoutingData(ctx: RoutePrefetchContext): Promise<void> {
-  await Promise.allSettled([
+  const tasks: Promise<unknown>[] = [
     ctx.queryClient.prefetchQuery({
       queryKey: QUERY_KEYS.routing,
       queryFn: ({ signal }) => api.getRouting({ signal }),
-      staleTime: DEFAULT_SWR_STALE_TIME_MS,
-      meta: { silent: true },
-    }),
-    ctx.queryClient.prefetchQuery({
-      queryKey: ['management-routing-models'],
-      queryFn: ({ signal }) => api.getRoutingModels(signal),
       staleTime: DEFAULT_SWR_STALE_TIME_MS,
       meta: { silent: true },
     }),
@@ -275,7 +274,20 @@ async function prefetchRoutingData(ctx: RoutePrefetchContext): Promise<void> {
       staleTime: 60_000,
       meta: { silent: true },
     }),
-  ]);
+  ];
+  // /management/routing/models fans out across per-credential model catalogs on
+  // cold caches; avoid triggering it on speculative sidebar hover.
+  if (!ctx.isSpeculative) {
+    tasks.push(
+      ctx.queryClient.prefetchQuery({
+        queryKey: ['management-routing-models'],
+        queryFn: ({ signal }) => api.getRoutingModels(signal),
+        staleTime: DEFAULT_SWR_STALE_TIME_MS,
+        meta: { silent: true },
+      }),
+    );
+  }
+  await Promise.allSettled(tasks);
 }
 
 async function prefetchOAuthManagementData(ctx: RoutePrefetchContext): Promise<void> {
@@ -389,13 +401,7 @@ async function prefetchOmcSettingsData(ctx: RoutePrefetchContext): Promise<void>
 }
 
 async function prefetchSystemData(ctx: RoutePrefetchContext): Promise<void> {
-  await Promise.allSettled([
-    ctx.queryClient.prefetchQuery({
-      queryKey: ['management-system-info'],
-      queryFn: api.getSystemInfo,
-      staleTime: DEFAULT_SWR_STALE_TIME_MS,
-      meta: { silent: true },
-    }),
+  const tasks: Promise<unknown>[] = [
     ctx.queryClient.prefetchQuery({
       queryKey: ['management-system-updater'],
       queryFn: api.getSystemUpdater,
@@ -408,7 +414,20 @@ async function prefetchSystemData(ctx: RoutePrefetchContext): Promise<void> {
       staleTime: DEFAULT_SWR_STALE_TIME_MS,
       meta: { silent: true },
     }),
-  ]);
+  ];
+  // /management/system aggregates live CPA health, plugins, and SQLite metrics;
+  // skip it on speculative sidebar hover and fetch on direct navigation.
+  if (!ctx.isSpeculative) {
+    tasks.unshift(
+      ctx.queryClient.prefetchQuery({
+        queryKey: ['management-system-info'],
+        queryFn: api.getSystemInfo,
+        staleTime: DEFAULT_SWR_STALE_TIME_MS,
+        meta: { silent: true },
+      }),
+    );
+  }
+  await Promise.allSettled(tasks);
 }
 
 async function prefetchPlaygroundData(ctx: RoutePrefetchContext): Promise<void> {
@@ -556,7 +575,7 @@ export const ROUTE_DESCRIPTORS: readonly RouteDescriptor[] = [
   { path: '/auth-files', priority: 'normal', loadingBody: 'fleet', preloadChunk: loadLegacyOAuthManagementRedirect },
   { path: '/oauth', priority: 'normal', loadingBody: 'fleet', preloadChunk: loadLegacyOAuthManagementRedirect },
   { path: '/quota', priority: 'normal', loadingBody: 'fleet', preloadChunk: loadLegacyOAuthManagementRedirect },
-  { path: '/agent', priority: 'normal', loadingBody: 'workspace', preloadChunk: loadAgentPage },
+  { path: '/agent', priority: 'normal', loadingBody: 'workspace', isTitledByShell: true, preloadChunk: loadAgentPage },
   { path: '/plugins/store', priority: 'normal', loadingBody: 'plugins-store', preloadChunk: loadPluginsPage },
   { path: '/plugins/settings', priority: 'normal', loadingBody: 'plugins-settings', preloadChunk: loadPluginsPage },
   { path: '/plugin-pages/', matchPrefix: true, priority: 'normal', loadingBody: 'frame', preloadChunk: loadPluginPageHost },

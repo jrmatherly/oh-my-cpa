@@ -2,7 +2,7 @@ import React from 'react';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { createMemoryRouter, MemoryRouter, Route, RouterProvider, Routes, useBlocker, useNavigate, useSearchParams } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { installOmcApi, json, type OmcApi } from './support/omcApi';
+import { installOmcApi, type OmcApi } from './support/omcApi';
 import { renderWithOmc } from './support/render';
 import { AppLayout } from '../src/shared/components/common/AppLayout';
 import { HeaderNav } from '../src/shared/components/common/HeaderNav';
@@ -115,23 +115,27 @@ describe('sidebar layout panel', () => {
 });
 
 describe('desktop sidebar preference', () => {
-  it('waits for hydration before admitting a toggle and rolls back on write failure', async () => {
+  it('reads sidebar collapse synchronously from localStorage and adopts legacy server values without PUT writes', async () => {
     api.on('GET', '/management/system/repository', () => ({ stargazers_count: 0 }));
     api.on('GET', '/management/system/updates', () => ({ omc_version: { state: 'unchecked' }, cpa_version: { state: 'unchecked' } }));
     api.state.preferences.omc_sidebar_collapsed = true;
     const read = api.hold('GET', '/preferences');
     renderWithOmc(<ThemeProvider><AppLayout /></ThemeProvider>, { route: '/dashboard', isStrict: true });
     await read.arrived;
+    // Sidebar controls are immediately usable from local storage without waiting on `/preferences`.
     const toggle = screen.getByRole('button', { name: 'Collapse sidebar' });
-    expect((toggle as HTMLButtonElement).disabled).toBe(true);
+    expect((toggle as HTMLButtonElement).disabled).toBe(false);
     await act(async () => { read.release(); });
-    await waitFor(() => expect((screen.getByRole('button', { name: 'Expand sidebar' }) as HTMLButtonElement).disabled).toBe(false));
+    // Legacy server value is adopted once into localStorage.
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Expand sidebar' })).toBeTruthy());
+    expect(window.localStorage.getItem('omc:pref:omc_sidebar_collapsed')).toBe('true');
+    expect(api.preferenceWrites().filter((w) => w.key === 'omc_sidebar_collapsed')).toHaveLength(0);
   });
 
-  it('draws the rail at its stored width, resizes it within its range, and forgets it on a click', async () => {
+  it('draws the rail at its stored width, resizes it within its range, and forgets it on a click without server writes', async () => {
     api.on('GET', '/management/system/repository', () => ({ stargazers_count: 0 }));
     api.on('GET', '/management/system/updates', () => ({ omc_version: { state: 'unchecked' }, cpa_version: { state: 'unchecked' } }));
-    api.state.preferences.omc_sidebar_width = 280;
+    window.localStorage.setItem('omc:pref:omc_sidebar_width', '280');
     const surface = renderWithOmc(<ThemeProvider><AppLayout /></ThemeProvider>, { route: '/dashboard', isStrict: true });
     const edge = await screen.findByRole('separator', { name: 'Resize sidebar' });
     const shell = surface.container.querySelector<HTMLElement>('.app-shell')!;
@@ -140,56 +144,37 @@ describe('desktop sidebar preference', () => {
     expect(edge.getAttribute('aria-valuemax')).toBe('320');
 
     fireEvent.keyDown(edge, { key: 'Home' });
-    await waitFor(() => expect(api.preferenceWrites()).toContainEqual({ key: 'omc_sidebar_width', value: 320 }));
     await waitFor(() => expect(shell.style.getPropertyValue('--sider-width')).toBe('320px'));
+    expect(window.localStorage.getItem('omc:pref:omc_sidebar_width')).toBe('320');
     // Enter is the keyboard's click on the edge.
     fireEvent.keyDown(edge, { key: 'Enter' });
-    await waitFor(() => expect(api.preferenceWrites().at(-1)).toEqual({ key: 'omc_sidebar_width', value: 236 }));
+    await waitFor(() => expect(shell.style.getPropertyValue('--sider-width')).toBe('236px'));
+    expect(window.localStorage.getItem('omc:pref:omc_sidebar_width')).toBe('236');
 
     fireEvent.click(screen.getByRole('button', { name: 'Collapse sidebar' }));
     await waitFor(() => expect(screen.queryByRole('separator', { name: 'Resize sidebar' })).toBeNull());
+    expect(window.localStorage.getItem('omc:pref:omc_sidebar_collapsed')).toBe('true');
+    expect(api.preferenceWrites().filter((w) => w.key === 'omc_sidebar_width' || w.key === 'omc_sidebar_collapsed')).toHaveLength(0);
   });
 
-  it.each([
-    { outcomes: [503, 503], settled: 280 },
-    { outcomes: [200, 503], settled: 320 },
-    { outcomes: [503, 200], settled: 200 },
-  ])('settles two queued width writes answered $outcomes on the last saved width $settled', async ({ outcomes, settled }) => {
+  it('persists rapid width and collapse toggles directly to localStorage across remounts', async () => {
     api.on('GET', '/management/system/repository', () => ({ stargazers_count: 0 }));
     api.on('GET', '/management/system/updates', () => ({ omc_version: { state: 'unchecked' }, cpa_version: { state: 'unchecked' } }));
-    api.state.preferences.omc_sidebar_width = 280;
-    const widthWrites = [api.hold('PUT', '/preferences/omc_sidebar_width'), api.hold('PUT', '/preferences/omc_sidebar_width')];
-    const collapseWrite = api.hold('PUT', '/preferences/omc_sidebar_collapsed');
+    window.localStorage.setItem('omc:pref:omc_sidebar_width', '280');
     const surface = renderWithOmc(<ThemeProvider><AppLayout /></ThemeProvider>, { route: '/dashboard', isStrict: true });
     const edge = await screen.findByRole('separator', { name: 'Resize sidebar' });
     const shell = surface.container.querySelector<HTMLElement>('.app-shell')!;
-    const cached = () => surface.client.getQueryData<Record<string, unknown>>(['preferences']);
-    const answer = (status: number) => status === 200 ? undefined : json({ error: 'write_busy' }, status);
 
     fireEvent.keyDown(edge, { key: 'Home' });
-    await widthWrites[0].arrived;
     await waitFor(() => expect(shell.style.getPropertyValue('--sider-width')).toBe('320px'));
     fireEvent.keyDown(edge, { key: 'End' });
     await waitFor(() => expect(shell.style.getPropertyValue('--sider-width')).toBe('200px'));
-    // Another key's write in flight keeps its own optimistic value through this key's rollback.
-    const collapse = screen.getByRole('button', { name: 'Collapse sidebar' });
-    await waitFor(() => expect((collapse as HTMLButtonElement).disabled).toBe(false));
-    fireEvent.click(collapse);
-    await collapseWrite.arrived;
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse sidebar' }));
+    await waitFor(() => expect(screen.queryByRole('separator', { name: 'Resize sidebar' })).toBeNull());
 
-    await act(async () => { widthWrites[0].release(answer(outcomes[0])); });
-    await widthWrites[1].arrived;
-    await act(async () => { widthWrites[1].release(answer(outcomes[1])); });
-    await waitFor(() => expect(cached()?.omc_sidebar_width).toBe(settled));
-    expect(cached()?.omc_sidebar_collapsed).toBe(true);
-    expect(api.state.preferences.omc_sidebar_width).toBe(settled);
-    expect(api.preferenceWrites().filter(write => write.key === 'omc_sidebar_width').map(write => write.value)).toEqual([320, 200]);
-
-    // The collapse was never saved either, so it returns to the absent key's default and the rail reappears.
-    await act(async () => { collapseWrite.release(answer(503)); });
-    await waitFor(() => expect(cached()).not.toHaveProperty('omc_sidebar_collapsed'));
-    await screen.findByRole('separator', { name: 'Resize sidebar' });
-    expect(shell.style.getPropertyValue('--sider-width')).toBe(`${settled}px`);
+    expect(window.localStorage.getItem('omc:pref:omc_sidebar_width')).toBe('200');
+    expect(window.localStorage.getItem('omc:pref:omc_sidebar_collapsed')).toBe('true');
+    expect(api.preferenceWrites().filter((w) => w.key === 'omc_sidebar_width' || w.key === 'omc_sidebar_collapsed')).toHaveLength(0);
   });
 });
 
@@ -201,7 +186,7 @@ it('keeps plugin and system update reminders independent as observations change'
     cpa_version: { product: 'cpa', state: 'up_to_date' },
     plugin_update_available: hasPluginUpdate,
   }));
-  api.state.preferences.omc_nav_folded = ['plugins'];
+  window.localStorage.setItem('omc:pref:omc_nav_folded', JSON.stringify(['plugins']));
   const surface = renderWithOmc(<ThemeProvider><AppLayout /></ThemeProvider>, { route: '/dashboard', isStrict: true });
   const dot = (route: string) => surface.container.querySelector(`[data-route-path="${route}"] [data-testid="nav-update-dot"]`);
   const groupDot = () => surface.container.querySelector('[data-nav-group="plugins"] [data-testid="nav-update-dot"]');
@@ -213,7 +198,8 @@ it('keeps plugin and system update reminders independent as observations change'
   expect(surface.container.querySelector('[data-route-path="/plugins"]')).toBeNull();
 
   fireEvent.click(surface.container.querySelector<HTMLElement>('[data-nav-group="plugins"]')!);
-  await waitFor(() => expect(api.preferenceWrites()).toContainEqual({ key: 'omc_nav_folded', value: [] }));
+  await waitFor(() => expect(window.localStorage.getItem('omc:pref:omc_nav_folded')).toBe('[]'));
+  expect(api.preferenceWrites().filter((w) => w.key === 'omc_nav_folded')).toHaveLength(0);
   await waitFor(() => expect(dot('/plugins')).not.toBeNull());
   expect(groupDot()).toBeNull();
   expect(dot('/plugins/store')).toBeNull();
@@ -240,29 +226,104 @@ describe('sidebar folds', () => {
   const heading = (container: HTMLElement, groupKey: string) =>
     container.querySelector<HTMLElement>(`.app-menu-group-title[data-nav-group="${groupKey}"]`)!;
 
-  it('opens every group by default', async () => {
+  it('opens every group by default with its caption and mounts DataProgress at the shell top edge', async () => {
     const surface = mountShell('/dashboard');
     await waitFor(() => expect(surface.container.querySelector('.app-menu [data-route-path="/plugins/store"]')).not.toBeNull());
     expect([...surface.container.querySelectorAll('.app-menu-group-title[data-nav-group]')].map((node) => node.getAttribute('data-nav-group')))
       .toEqual(['operate', 'gateway', 'records', 'observe', 'plugins', 'control']);
+    expect(within(screen.getByRole('group', { name: 'Operate' })).getAllByRole('button').map((node) => node.textContent))
+      .toEqual(['Dashboard', 'Agent', 'Playground', 'Model Square']);
+    const progress = surface.container.querySelector('.app-shell > .data-progress');
+    expect(progress).not.toBeNull();
+    expect(surface.container.querySelector('main .data-progress')).toBeNull();
+    // NavSelectionHighlight reads its immediate parent as the scrolling viewport.
+    expect(surface.container.querySelector('.app-sider-viewport > .app-menu-frame')).not.toBeNull();
   });
 
   it('opens a folded group on arrival once, keeps a fold made afterwards, and marks the current section', async () => {
-    api.state.preferences.omc_nav_folded = ['plugins', 'records'];
+    window.localStorage.setItem('omc:pref:omc_nav_folded', JSON.stringify(['plugins', 'records']));
     const surface = mountShell('/logs');
-    await waitFor(() => expect(api.preferenceWrites()).toContainEqual({ key: 'omc_nav_folded', value: ['plugins'] }));
+    await waitFor(() => expect(JSON.parse(window.localStorage.getItem('omc:pref:omc_nav_folded')!)).toEqual(['plugins']));
     await waitFor(() => expect(heading(surface.container, 'records').getAttribute('aria-expanded')).toBe('true'));
     expect(surface.container.querySelector('[data-route-path="/logs"]')).not.toBeNull();
 
     fireEvent.click(heading(surface.container, 'records'));
-    await waitFor(() => expect(api.preferenceWrites().at(-1)).toEqual({ key: 'omc_nav_folded', value: ['plugins', 'records'] }));
+    await waitFor(() => expect(JSON.parse(window.localStorage.getItem('omc:pref:omc_nav_folded')!)).toEqual(['plugins', 'records']));
     await waitFor(() => expect(surface.container.querySelector('[data-route-path="/logs"]')).toBeNull());
     expect(heading(surface.container, 'records').hasAttribute('data-has-current')).toBe(true);
     expect(heading(surface.container, 'observe').hasAttribute('data-has-current')).toBe(false);
+    expect(api.preferenceWrites().filter((w) => w.key === 'omc_nav_folded')).toHaveLength(0);
+  });
+
+  it.each([
+    ['/dashboard', null],
+    ['/agent', 'Agent'],
+  ])('names a page in the top bar only where it has no heading of its own (%s)', async (route, title) => {
+    const surface = mountShell(route);
+    await waitFor(() => expect(surface.container.querySelector(`[data-route-path="${route}"]`)?.getAttribute('aria-current')).toBe('page'));
+    expect(surface.container.querySelector('.app-header-title')?.textContent ?? null).toBe(title);
+  });
+
+  it('searches pages, settings and actions inside the sidebar and preserves the centred Ctrl+K palette', async () => {
+    api.state.preferences.omc_nav_folded = ['records'];
+    const surface = mountShell('/dashboard');
+    const sider = () => surface.container.querySelector<HTMLElement>('.app-sider')!;
+    const searchInput = within(sider()).getByTestId<HTMLInputElement>('sidebar-search');
+    expect(searchInput.placeholder).toBe('Search');
+    expect(screen.getAllByTestId('command-open')).toHaveLength(1);
+    expect(screen.getByTestId('command-open').closest('.app-sider')).toBeTruthy();
+
+    // Typing a CPA setting searches the unified command index right inside the sidebar with zero modal.
+    fireEvent.focus(searchInput);
+    fireEvent.change(searchInput, { target: { value: 'request-retry' } });
+    const railResults = await within(sider()).findByTestId('sidebar-search-results');
+    expect(screen.queryByTestId('command-palette')).toBeNull();
+    expect(within(railResults).getAllByRole('option')[0].textContent).toContain('request-retry');
+
+    // Pressing Ctrl+K carries the active sidebar query seamlessly into the centred 640px palette.
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    const palette = await screen.findByTestId('command-palette');
+    expect(palette.getAttribute('data-slot')).toBe('dialog-content');
+    const paletteInput = within(palette).getByRole<HTMLInputElement>('combobox', { name: 'Search and commands' });
+    expect(paletteInput.value).toBe('request-retry');
+    expect(searchInput.value).toBe('');
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    await waitFor(() => expect(screen.queryByTestId('command-palette')).toBeNull());
+
+    // Activating the results footer button carries the query and preserves focus return on Escape.
+    fireEvent.change(searchInput, { target: { value: 'proxy' } });
+    const footerButton = await within(sider()).findByTestId('sidebar-open-palette');
+    footerButton.focus();
+    expect(document.activeElement).toBe(footerButton);
+    fireEvent.click(footerButton);
+    const paletteFromFooter = await screen.findByTestId('command-palette');
+    expect(within(paletteFromFooter).getByRole<HTMLInputElement>('combobox', { name: 'Search and commands' }).value).toBe('proxy');
+    fireEvent.keyDown(document.activeElement ?? paletteFromFooter, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByTestId('command-palette')).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(searchInput));
+
+    // Typing a page name and pressing Enter navigates directly in place without touching saved folds.
+    fireEvent.change(searchInput, { target: { value: 'logs' } });
+    await within(sider()).findByTestId('sidebar-search-results');
+    await waitFor(() => expect(within(sider()).getAllByRole('option')[0].textContent).toContain('Logs'));
+    fireEvent.keyDown(searchInput, { key: 'Enter' });
+    await waitFor(() => expect(searchInput.value).toBe(''));
+    await waitFor(() => expect(
+      sider().querySelector('[data-route-path="/logs"]')?.getAttribute('aria-current'),
+    ).toBe('page'));
+
+    // Collapsing folds the rail search down to an icon button that still opens the centred palette.
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Collapse sidebar' }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse sidebar' }));
+    await screen.findByRole('button', { name: 'Expand sidebar' });
+    const collapsedTrigger = within(sider()).getByRole('button', { name: 'Search and commands' });
+    expect(collapsedTrigger.textContent).toBe('');
+    fireEvent.click(collapsedTrigger);
+    expect((await screen.findByTestId('command-palette')).getAttribute('data-slot')).toBe('dialog-content');
   });
 
   it('shows a folded group as one mark on the collapsed rail whose flyout reaches its pages', async () => {
-    api.state.preferences.omc_nav_folded = ['plugins'];
+    window.localStorage.setItem('omc:pref:omc_nav_folded', JSON.stringify(['plugins']));
     const surface = mountShell('/dashboard');
     await waitFor(() => expect((screen.getByRole('button', { name: 'Collapse sidebar' }) as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(screen.getByRole('button', { name: 'Collapse sidebar' }));
@@ -281,7 +342,8 @@ describe('sidebar folds', () => {
     fireEvent.click(within(flyout).getByRole('button', { name: 'Plugin Store' }));
     await waitFor(() => expect(document.querySelector('.app-menu-flyout')).toBeNull());
     // Arriving opens the group, so the page gets its own icon on the rail.
-    await waitFor(() => expect(api.preferenceWrites()).toContainEqual({ key: 'omc_nav_folded', value: [] }));
+    await waitFor(() => expect(JSON.parse(window.localStorage.getItem('omc:pref:omc_nav_folded')!)).toEqual([]));
+    expect(api.preferenceWrites().filter((w) => w.key === 'omc_nav_folded')).toHaveLength(0);
     await waitFor(() => expect(
       surface.container.querySelector('.app-menu [data-route-path="/plugins/store"]')?.classList.contains('app-menu-item-selected'),
     ).toBe(true));
@@ -700,6 +762,22 @@ describe('HeaderNav demo sandbox lazy loading', () => {
   });
 });
 
+/** Answers the shell's width queries for a width the test moves; returns the way back to the real ones. */
+function mockViewportWidth(width: () => number) {
+  const originalMatchMedia = window.matchMedia;
+  vi.spyOn(window, 'matchMedia').mockImplementation((query: string) => ({
+    get matches() { return width() <= Number(/max-width: (\d+)px/.exec(query)?.[1] ?? -1); },
+    media: query,
+    onchange: null,
+    addEventListener: (_type: string, listener: EventListenerOrEventListenerObject) => window.addEventListener('resize', listener),
+    removeEventListener: (_type: string, listener: EventListenerOrEventListenerObject) => window.removeEventListener('resize', listener),
+    addListener: () => undefined,
+    removeListener: () => undefined,
+    dispatchEvent: () => false,
+  } as MediaQueryList));
+  return () => { window.matchMedia = originalMatchMedia; };
+}
+
 describe('mobile navigation sheet accessibility', () => {
   it('names the mobile navigation sheet via sr-only SheetTitle without redundant aria-label', async () => {
     vi.spyOn(consoleRouteRegistry, 'scheduleIdlePrewarm').mockReturnValue(() => undefined);
@@ -708,17 +786,7 @@ describe('mobile navigation sheet accessibility', () => {
     api.on('GET', '/management/system/repository', () => ({ stargazers_count: 0 }));
     api.on('GET', '/management/system/updates', () => ({ omc_version: { state: 'unchecked' }, cpa_version: { state: 'unchecked' } }));
 
-    const originalMatchMedia = window.matchMedia;
-    vi.spyOn(window, 'matchMedia').mockImplementation((query: string) => ({
-      matches: query.includes('max-width: 900px'),
-      media: query,
-      onchange: null,
-      addEventListener: () => undefined,
-      removeEventListener: () => undefined,
-      addListener: () => undefined,
-      removeListener: () => undefined,
-      dispatchEvent: () => false,
-    } as MediaQueryList));
+    const restoreViewport = mockViewportWidth(() => 800);
 
     try {
       renderWithOmc(<ThemeProvider><AppLayout /></ThemeProvider>, { route: '/dashboard', isStrict: true });
@@ -732,7 +800,39 @@ describe('mobile navigation sheet accessibility', () => {
       expect(titleEl?.classList.contains('sr-only')).toBe(true);
       expect(titleEl?.textContent).toBe('Navigation');
     } finally {
-      window.matchMedia = originalMatchMedia;
+      restoreViewport();
+    }
+  });
+});
+
+describe('search across the shell breakpoints', () => {
+  it.each([800, 390])('keeps an open palette while its field gives way to the top bar icon at %ipx', async (narrowWidth) => {
+    vi.spyOn(consoleRouteRegistry, 'scheduleIdlePrewarm').mockReturnValue(() => undefined);
+    vi.spyOn(consoleRouteRegistry, 'preloadChunk').mockResolvedValue(undefined);
+    vi.spyOn(consoleRouteRegistry, 'warmIntent').mockImplementation(() => undefined);
+    api.on('GET', '/management/system/repository', () => ({ stargazers_count: 0 }));
+    api.on('GET', '/management/system/updates', () => ({ omc_version: { state: 'unchecked' }, cpa_version: { state: 'unchecked' } }));
+    let width = 1440;
+    const restoreViewport = mockViewportWidth(() => width);
+
+    try {
+      renderWithOmc(<ThemeProvider><AppLayout /></ThemeProvider>, { route: '/dashboard', isStrict: true });
+      expect(screen.getByTestId('command-open').closest('.app-sider')).toBeTruthy();
+      fireEvent.click(screen.getByTestId('command-open'));
+      await screen.findByTestId('command-palette');
+      const field = screen.getByRole<HTMLInputElement>('combobox', { name: 'Search and commands' });
+      fireEvent.change(field, { target: { value: 'quota' } });
+
+      width = narrowWidth;
+      act(() => { window.dispatchEvent(new Event('resize')); });
+
+      expect(screen.getByTestId('command-open').closest('.app-header')).toBeTruthy();
+      expect(screen.getByTestId('command-palette').getAttribute('data-slot')).toBe('dialog-content');
+      const kept = screen.getByRole<HTMLInputElement>('combobox', { name: 'Search and commands' });
+      expect(kept.value).toBe('quota');
+      expect(document.activeElement).toBe(kept);
+    } finally {
+      restoreViewport();
     }
   });
 });

@@ -27,8 +27,9 @@ func newOAuthCatalogClient(t *testing.T, files, aliases string, aliasStatus int)
 			_, _ = writer.Write([]byte(`{"models":[{"id":"gemini-3.8-flash"}]}`))
 		case "/v8/management/config":
 			aliasReads.Add(1)
+			writer.Header().Set("ETag", StoredConfigETag("fixture"))
 			writer.WriteHeader(aliasStatus)
-			_, _ = writer.Write([]byte(`{"oauth":{"model-alias":` + aliases + `}}`))
+			_, _ = writer.Write([]byte(`{"config-version":8,"oauth":{"model-alias":` + aliases + `}}`))
 		default:
 			if strings.HasPrefix(request.URL.Path, "/v8/management/config/api-keys/") {
 				_, _ = writer.Write([]byte(`[]`))
@@ -42,6 +43,10 @@ func newOAuthCatalogClient(t *testing.T, files, aliases string, aliasStatus int)
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The store shared by all tests is emptied when it fills up.
+	client.credCache = newCredentialCacheStore()
+	// As CPA's own version probe does, so the snapshot takes everything from one view.
+	client.markStrongConfigViewETag(StoredConfigETag("fixture"))
 	return client, aliasReads
 }
 
@@ -294,8 +299,8 @@ func TestOAuthCatalogCancellationStopsCredentialDiscovery(t *testing.T) {
 			if !errors.Is(err, context.Canceled) {
 				t.Fatalf("lost cancellation: %v", err)
 			}
-			if reads := modelReads.Load(); reads == 0 || reads > 4 {
-				t.Fatalf("dispatched %d credential reads after cancellation; want at most one in-flight wave", reads)
+			if reads := modelReads.Load(); reads == 0 || reads > credentialCatalogSweepConcurrency {
+				t.Fatalf("dispatched %d credential reads after cancellation; want at most one in-flight wave (<= %d)", reads, credentialCatalogSweepConcurrency)
 			}
 			if isProvenance {
 				if snapshot.Models["inline-model"] != "inline-model" {
@@ -1184,6 +1189,9 @@ func TestListConfiguredModelSnapshotIgnoresDelayedPreWriteAliasETag(t *testing.T
 		switch {
 		case r.Method == http.MethodGet && r.URL.Path == "/v8/management/credentials":
 			_, _ = w.Write([]byte(`{"files":[{"name":"acct.json","provider":"codex","updated_at":"2026-04-01T00:00:00Z"},{"name":"acct-cold.json","provider":"codex","updated_at":"2026-04-01T00:00:00Z"}]}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/v8/management/config":
+			w.Header().Set("ETag", `"etag-v1"`)
+			_, _ = w.Write([]byte(`{"config-version":8,"server":{"port":8317}}`))
 		case r.Method == http.MethodGet && r.URL.Path == "/v8/management/config/oauth/model-alias":
 			// Hold the first alias read across a concurrent config write so it
 			// returns the stale pre-write ETag after the cache advanced to v2.
@@ -1223,6 +1231,8 @@ func TestListConfiguredModelSnapshotIgnoresDelayedPreWriteAliasETag(t *testing.T
 		return now
 	}
 	client.credCache = cache
+	// As CPA's own version probe does, so the snapshot takes everything from one view.
+	client.markStrongConfigViewETag(`"etag-v1"`)
 
 	type snapshotResult struct {
 		snapshot ConfiguredModelSnapshot

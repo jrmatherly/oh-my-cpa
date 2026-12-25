@@ -74,7 +74,8 @@ func (f *configFixtureCPA) serve(writer http.ResponseWriter, request *http.Reque
 			writer.Header().Set("Content-Type", "application/json")
 			if f.configData == nil {
 				f.configData = map[string]any{
-					"requests": map[string]any{"proxy-url": "http://proxy:8080"},
+					"config-version": 8,
+					"requests":       map[string]any{"proxy-url": "http://proxy:8080"},
 					"observability": map[string]any{
 						"logs":  map[string]any{"debug": false, "request-log": true, "logs-max-total-size-mb": 100, "error-logs-max-files": 5},
 						"usage": map[string]any{"usage-statistics-enabled": true},
@@ -91,6 +92,10 @@ func (f *configFixtureCPA) serve(writer http.ResponseWriter, request *http.Reque
 						"gemini": []any{map[string]any{"name": "gemini-1", "keys": []any{map[string]any{"api-key": "secret-gemini-key"}}}},
 					},
 				}
+			}
+			// CPA tags the view and the YAML from the one stored file.
+			if writer.Header().Get("ETag") == "" {
+				writer.Header().Set("ETag", rawConfigYAMLTag(f.yamlData))
 			}
 			_ = json.NewEncoder(writer).Encode(f.configData)
 		case "/config.yaml":

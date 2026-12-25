@@ -54,14 +54,16 @@ Facade responses are handwritten allowlists. Default credential reads return
 masks and keyed-HMAC identities. Authenticated non-demo console HTML responses
 (`Cache-Control: no-store`, skipped in demo mode) may embed a bounded initial
 bootstrap snapshot limited strictly to those same handwritten allowlisted `/api`
-DTOs (preferences, health, plugins, updates, repository metadata, pricing
-attention, identity directory, and landing-route auth-file/quota projections).
+DTOs (core server preferences excluding heavy Playground blobs, updates,
+repository metadata, pricing attention, and already-warm server read-cache
+snapshots for health, plugins, identity directory, and landing-route quota).
 Dedicated editing/reveal/export paths can expose
 only their intended credential material after the required audit succeeds; their
 caches must not answer ordinary masked reads. Never echo a submitted secret.
 Management keys, OAuth tokens and TLS private keys remain outside ordinary responses,
-logs and preferences. At-rest secret encryption and identity HMACs depend on the
-operator's master key; losing or casually replacing it is not a reset procedure.
+logs, preferences and browser SWR caches. At-rest secret encryption and identity
+HMACs depend on the operator's master key; losing or casually replacing it is not
+a reset procedure.
 
 Audit admission is fail-closed. If recording the required attempt fails, do not
 execute the sensitive action. If recording a credential-read outcome fails, withhold
@@ -90,18 +92,17 @@ recognizes are hashed or dropped.
 
 Ordinary console and API HTTP responses send `Content-Security-Policy-Report-Only` (with no
 report endpoint configured) strictly as a browser diagnostic header, not as an enforced
-security boundary or collected telemetry. External HTTP(S) images — published plugin logos,
-OpenUI library source/brand favicons, and any image URL an OpenUI answer renders — may load
-directly from the operator's browser under `Referrer-Policy: no-referrer`, without an OMC
-server-side image proxy (`no-referrer` suppresses the `Referer` header, not the operator's IP
-address, request timing, or destination URL contents). Live OpenUI answers render directly in
-the console document without a client-side DOM mutation fence; off-screen rendering for HTML
+security boundary or collected telemetry. External HTTP(S) images — published plugin logos —
+may load directly from the operator's browser under `Referrer-Policy: no-referrer`, without
+an OMC server-side image proxy (`no-referrer` suppresses the `Referer` header, not the
+operator's IP address, request timing, or destination URL contents). Live `present_openui`
+answers render directly in the console document using OMC's native component library
+(`apps/web/src/features/agent/conversation/openui/library.tsx`), which emits strictly local
+console elements with no remote `<img>` or favicon fetches; off-screen rendering for HTML
 and PNG conversation exports (`apps/web/src/features/agent/conversation/openui/staticRender.tsx`,
-`apps/web/src/features/agent/conversation/conversationDownload.ts`) likewise mounts OpenUI interfaces in the live console
-document before stripping non-inline URLs from the saved markup, so export creation can also
-initiate direct browser requests for any external image URLs in those interfaces (including
-interfaces not currently visible) before the saved HTML's enforced CSP applies. Avoiding an
-arbitrary outbound image proxy keeps OMC free of SSRF exposure and server-egress
+`apps/web/src/features/agent/conversation/conversationDownload.ts`) additionally strips any
+non-inline asset URLs via `inertMarkup` so saved HTML files match their enforced CSP.
+Avoiding an arbitrary outbound image proxy keeps OMC free of SSRF exposure and server-egress
 dependencies, and keeps same-origin CPAMC plugin pages working without breaking on a global
 enforced console CSP.
 
@@ -280,22 +281,59 @@ unready for lazy re-fetch if CPA is unreachable) and broadcasts a secret-scrubbe
 `sync_error` frame on `/api/events` while recording the deferred audit outcome.
 [CPA integration](../cpa-v8-compat.md) explains adoption and legacy-layout handling.
 
-High-frequency read endpoints (`healthz`, `plugins`, `overview`, `identity-directory`,
-unfiltered `auth-files`, `quota`, `routing/models`) share generation-invalidated singleflight
-short-TTL read caches (`internal/api/read_cache.go`), while `routing` projects directly from
-`StateCoordinator` memory (with `fresh=1` live reads), and filtered `auth-files` lookups
-(`?name=` / `?auth_index=`) as well as `logs/status` read CPA directly. `model-square` serves the
-last provenance sweep less the connections `StateCoordinator` already holds as disabled; it reads
-that memory only when it is loaded, so this check never adds a configuration read to the client-key
-and `/v1/models` reads each request makes. For authenticated non-demo HTML navigations, the SPA handler
-(`internal/api/spa_bootstrap.go`) embeds a strictly secret-free bootstrap snapshot
-(`window.__OMCPA_BOOTSTRAP__`, consumed and deleted once before React mounts) alongside
+High-frequency read endpoints (`healthz`, `plugins`, `system`, `overview`, `identity-directory`,
+unfiltered `auth-files`, `quota`, `routing/models`, `/v1/models` gateway model lists, and
+built-in per-family/OAuth static model definitions) share generation-invalidated singleflight
+short-TTL read caches (`internal/api/read_cache.go`) layered over a cached per-instance
+`management.Client` (`internal/cpa/management`) with client-level in-flight request coalescing,
+pooled `zstd`/`gzip` decompression, passive `X-CPA-*` header harvesting, and single-GET
+`/v8/management/config` decomposition. `StateCoordinator` projects `config`, `providers`,
+`routing` (with `fresh=1` live reads), `logs/status`, `github-token`, `outbound-proxy`,
+`plugins/settings` fast-path source reconciliation, `overview` key counts, `usage/events`
+provider key masks, OAuth global alias rules, release GitHub token reads, and caller API key
+lookups directly from memory without issuing CPA requests; synchronous config/routing saves
+refresh the warm baseline in place (`ReplaceBaseline`) and targeted credential field patches
+update the single credential entry in place (`updateCoordinatorAuthFile`), while filtered
+`auth-files` lookups (`?name=` / `?auth_index=`) use CPA's native server-side selector filter.
+When CPA's RESP `SUBSCRIBE usage` stream confirms `{"support_refresh":true}`, real-time
+`{"refresh":true}` frames wake `StateCoordinator` immediately and invalidate cached
+credential models and auth-file lists (`NotifyCPAReloadCompleted`) while keeping any
+active bounded 30-second post-write `configWriteReloadGrace` safeguard intact, letting
+scheduled idle polling relax to a 60-second safety net. Connected browser SSE streams
+(`/api/events?since_version=<N>&since_epoch=<id>`) use `statecoord.Broker`'s bounded
+version ring buffer keyed to a per-process server `epoch` so tab switches and brief
+reconnects carry `missed_scopes` on the `ready` frame and invalidate only changed scopes
+while falling back to broad reconciliation whenever the server epoch changes across
+restarts.
+`model-square` serves the last provenance sweep less the connections `StateCoordinator` already
+holds as disabled; it peeks that memory only when loaded, so page reads never trigger a cold
+configuration load. For authenticated non-demo HTML navigations, the SPA handler
+(`internal/api/spa_bootstrap.go`) embeds a strictly secret-free, local-only bootstrap snapshot
+(`window.__OMCPA_BOOTSTRAP__`, consumed and deleted once before React mounts; CPA-backed slices
+are peeked strictly from already-warm `readCaches` with zero upstream network blocking) alongside
 per-route `<link rel="modulepreload">` hints from `dist/assets/boot-manifest.json`; plaintext
-keys, OAuth tokens, and credential editors never enter bootstrap payloads, read caches, or the
-browser's `content-visibility: hidden` route slot pool (`HOT_ACTIVITY_ROUTES`), which freezes
+keys, OAuth tokens, and credential editors never enter bootstrap payloads, read caches, the
+browser's default-deny allowlist SWR persistence layer (`apps/web/src/shared/api/queryPersistence.ts`,
+namespaced by `(basePath, version)` and bound to a cross-tab session epoch revoked on sign-out or `401`), or the
+`content-visibility: hidden` route slot pool (`HOT_ACTIVITY_ROUTES`), which freezes
 React Router's `UNSAFE_DataRouterStateContext`, `UNSAFE_LocationContext`, and
 `UNSAFE_RouteContext` on inactive slots so hidden views perform zero re-renders during
 intra-session navigation.
+
+UI preferences are partitioned by ownership: deployment-wide policies and CPA-linked positional
+or entity overlays live in SQLite `ui_preferences` (with large Playground documents loaded on
+demand through `GET /api/v1/preferences/{key}` and omitted from HTML bootstrap and core
+preference lists), whereas pure browser/device viewport geometry and transient workspace filters
+persist directly in `localStorage` (`omc:pref:*`, adopting any legacy SQLite value once without
+writing back).
+
+HTTP caching is strictly tiered (`internal/api/http_cache.go`, `internal/api/analytics_cache.go`,
+`internal/api/pwa.go`, `internal/api/custom_icons.go`): authentication, writes, streaming,
+degraded responses, plugin-host proxies, raw configuration/credential downloads, and
+`include_keys=true` reveals remain strictly `Cache-Control: no-store`; strictly secret-free
+allowlist-projected read endpoints emit `Cache-Control: private, no-cache`, `Vary: Cookie`, and
+a principal-bound strong `ETag` supporting `304 Not Modified`; content-addressed build assets,
+font faces, and revision-pinned custom icons emit `immutable`.
 
 [Quota auto-pause](../features/quota.md#auto-pause) evaluates account-level quota
 headers from committed usage events. Traffic without usable headers can trigger a

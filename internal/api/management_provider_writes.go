@@ -5,6 +5,8 @@ import (
 	"errors"
 	"net/http"
 	"time"
+
+	"github.com/oh-my-cpa/oh-my-cpa/internal/cpa/management"
 )
 
 // providerWriteGate serialises every whole-list read-modify-write this console
@@ -29,6 +31,8 @@ import (
 // makes that refusal safe for the client to retry.
 type providerWriteGate struct {
 	permits chan struct{}
+	// gateway is told when a write starts and ends, so it joins no read from before it.
+	gateway *management.GatewayState
 	// acquireTimeout is the admission bound for one request, not the budget for
 	// the operation itself; the gateway call that runs after admission keeps its
 	// own client timeout.
@@ -90,8 +94,9 @@ const (
 
 var errProviderWriteBusy = errors.New("another provider configuration write is in progress")
 
-func newProviderWriteGate() providerWriteGate {
+func newProviderWriteGate(gateway *management.GatewayState) providerWriteGate {
 	return providerWriteGate{
+		gateway:        gateway,
 		permits:        make(chan struct{}, 1),
 		acquireTimeout: providerWriteAcquireTimeout,
 	}
@@ -111,6 +116,7 @@ func (g *providerWriteGate) acquire(ctx context.Context) error {
 	}
 	select {
 	case g.permits <- struct{}{}:
+		g.gateway.NextReadTurn()
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()
@@ -127,6 +133,7 @@ func (g *providerWriteGate) tryAcquire() bool {
 	}
 	select {
 	case g.permits <- struct{}{}:
+		g.gateway.NextReadTurn()
 		return true
 	default:
 		return false
@@ -141,13 +148,11 @@ func (g *providerWriteGate) isBusy() bool {
 // release exits the write window. It is safe to call only after a successful
 // acquire or tryAcquire.
 func (g *providerWriteGate) release() {
-	if g == nil || g.permits == nil {
+	if g == nil || !g.isBusy() {
 		return
 	}
-	select {
-	case <-g.permits:
-	default:
-	}
+	g.gateway.NextReadTurn()
+	<-g.permits
 }
 
 // providerWriteError carries the HTTP status a failed read-modify-write should

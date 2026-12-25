@@ -17,7 +17,10 @@ import (
 // Clients carry per-instance credentials, but transports must outlive requests.
 // Creating one pool per API call prevents keep-alive reuse and leaves idle
 // connections/goroutines around until their timeout. TLS policies stay isolated.
-var managementTransports = [2]*http.Transport{newManagementTransport(false), newManagementTransport(true)}
+var managementTransports = [2]http.RoundTripper{
+	newCompressingTransport(newManagementTransport(false)),
+	newCompressingTransport(newManagementTransport(true)),
+}
 
 func newManagementTransport(insecure bool) *http.Transport {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
@@ -31,12 +34,13 @@ func newManagementTransport(insecure bool) *http.Transport {
 }
 
 type Client struct {
-	baseURL      string
-	management   string
-	httpClient   *http.Client
-	configBackup ConfigBackup
-	credCache    *credentialCacheStore
-	keys         *keyGuard
+	baseURL       string
+	management    string
+	cacheScopeVal string
+	httpClient    *http.Client
+	configBackup  ConfigBackup
+	credCache     *credentialCacheStore
+	keys          *keyGuard
 }
 
 func NewClient(baseURL, managementKey string, timeout time.Duration, tlsSkipVerify bool) (*Client, error) {
@@ -65,8 +69,9 @@ func NewClient(baseURL, managementKey string, timeout time.Duration, tlsSkipVeri
 		transport = managementTransports[1]
 	}
 	return &Client{
-		baseURL:    baseURL,
-		management: managementKey,
+		baseURL:       baseURL,
+		management:    managementKey,
+		cacheScopeVal: gatewayCacheScope(baseURL, managementKey),
 		// Every request carries the stored management key, and net/http forwards
 		// Authorization to a redirect on the same hostname, whatever its port or
 		// scheme. CPA's management API never redirects, so a 3xx is returned as the
@@ -238,6 +243,12 @@ func (c *Client) sendAccepting(request *http.Request, acceptedStatus int) (*http
 			report(&HTTPError{StatusCode: response.StatusCode})
 		} else {
 			report(nil)
+		}
+		// Passively harvest non-secret gateway identity/version headers stamped
+		// by CPA's authenticated middleware on every 2xx management response.
+		if response.StatusCode >= http.StatusOK && response.StatusCode < http.StatusMultipleChoices &&
+			request.URL != nil && strings.HasPrefix(request.URL.Path, managementV8Prefix+"/") {
+			c.observeGatewayHeaders(meta.Header)
 		}
 		return response, meta, nil
 	}

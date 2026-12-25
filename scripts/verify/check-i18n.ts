@@ -260,7 +260,7 @@ export async function checkCatalogs(): Promise<{ problems: Problem[] }> {
 
   // Capitalization contract (STYLE.md): navigation entries and page titles use Title Case, and
   // dedicated page-title keys must agree with their sidebar `nav.*` entry so the sidebar,
-  // breadcrumb, and page heading never drift apart.
+  // top bar, and page heading never drift apart.
   for (const lang of TITLE_CASE_LOCALES) {
     const catalog = catalogs.get(lang);
     if (!catalog) continue;

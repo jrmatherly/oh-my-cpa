@@ -35,6 +35,16 @@ func (c *Client) WithGatewayState(state *GatewayState) *Client {
 	return c
 }
 
+// NextReadTurn is called as a write takes the console's write gate, again as it gives the gate
+// back, and when CPA announces a change. Configuration reads are shared only within one turn:
+// a write that joined a read begun before its turn could miss an edit made elsewhere and write
+// over it, and a refresh that did would miss the change it was started for.
+func (s *GatewayState) NextReadTurn() {
+	if s != nil {
+		s.credentials.readTurn.Add(1)
+	}
+}
+
 // keyGuard decides when a request may carry the management key. While the key is unproven, one
 // request leads and the others wait for its answer.
 type keyGuard struct {

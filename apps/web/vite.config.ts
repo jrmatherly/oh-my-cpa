@@ -175,6 +175,11 @@ export default defineConfig(({ command }) => ({
           if (id.includes('node_modules/@tanstack/react-query')) {
             return 'vendor-query';
           }
+          // Keep Trends' stylesheet pinned to its own lazy chunk so Rollup never folds it into
+          // the entry CSS when another lazy route shares an icon or utility.
+          if (normId.endsWith('/features/trends/trends.module.css')) {
+            return 'trends';
+          }
         },
       },
     },
