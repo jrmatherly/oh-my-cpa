@@ -680,7 +680,7 @@ func (r *Repository) ReadRankingDailySnapshot(ctx context.Context, instanceID, u
 	dayStartMS := dayStart.UnixMilli()
 	dayEndMS := dayStartMS + DayBucketMS - 1
 
-	tx, err := r.SQL().BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	tx, err := r.ReadSQL().BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return snapshot, fmt.Errorf("begin ranking daily snapshot: %w", err)
 	}

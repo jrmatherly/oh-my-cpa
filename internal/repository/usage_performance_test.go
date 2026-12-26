@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/oh-my-cpa/oh-my-cpa/internal/crypto"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/domain"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/pluginregistry"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/pricing"
@@ -639,7 +640,18 @@ func TestCachedClientsFitDefaultQueryTimeout(t *testing.T) {
 func TestConsoleReadsDoNotWaitForTheWriteConnection(t *testing.T) {
 	t.Parallel()
 	repo := performanceRepository(t, 50)
-	if _, err := repo.SQL().Exec(`UPDATE usage_events SET api_key_mask = 'sk-****', executor_type = 'plugin:' || ?`, pluginregistry.WorkBuddyOAuthID); err != nil {
+	cipher, err := crypto.New("01234567890123456789012345678901")
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo.db.cipher = cipher
+	if _, err := repo.SQL().Exec(`
+		INSERT INTO model_prices(model, prompt_price_per_1m, completion_price_per_1m, cache_read_price_per_1m, cache_write_price_per_1m, source, updated_at_ms) VALUES ('model', 1, 1, 1, 1, 'manual', 0);
+		INSERT INTO pricing_channels(channel, multiplier, updated_at_ms) VALUES ('provider', 1, 0);
+		INSERT INTO usage_events(id, instance_id, event_key, api_group_key, timestamp_ms, created_at_ms, model, pricing_status, cost_nanos, price_version_id, channel_version_id)
+			SELECT 1000, 'default', 'priced', 'group', 1700000000000 + 4*86400000, 0, 'model', 'priced', 0, MAX(p.id), MAX(c.id) FROM model_price_versions p, pricing_channel_versions c;
+		INSERT INTO usage_events(instance_id, event_key, api_group_key, timestamp_ms, created_at_ms, model) VALUES ('default', 'unpriced', 'group', 1700000000000 + 4*86400000, 0, 'model');
+		UPDATE usage_events SET api_key_mask = 'sk-****', executor_type = 'plugin:' || ?`, pluginregistry.WorkBuddyOAuthID); err != nil {
 		t.Fatal(err)
 	}
 	before, _ := repo.mutationSnap()
@@ -775,7 +787,10 @@ func TestConsoleReadsDoNotWaitForTheWriteConnection(t *testing.T) {
 			if _, err := repo.GetRankingBinding(ctx); err != nil {
 				return err
 			}
-			_, err := repo.ListRankingDayStates(ctx, []string{"2026-01-01"})
+			if _, err := repo.ListRankingDayStates(ctx, []string{"2026-01-01"}); err != nil {
+				return err
+			}
+			_, err := repo.ReadRankingDailySnapshot(ctx, "default", "2026-01-01")
 			return err
 		},
 		"stored credentials while CPA is unavailable": func(ctx context.Context) error {
@@ -785,7 +800,23 @@ func TestConsoleReadsDoNotWaitForTheWriteConnection(t *testing.T) {
 			if _, err := repo.ListStoredOAuthIdentities(ctx, "default"); err != nil {
 				return err
 			}
-			_, err := repo.ResolveArchivedAuthIndexesByFingerprints(ctx, "default", []string{"fingerprint"})
+			_, err := repo.ResolveArchivedAuthIndexesByFingerprints(ctx, "default", []string{"hmac:fingerprint"})
+			return err
+		},
+		"outbound proxy of a request to another service": func(ctx context.Context) error {
+			_, _, err := OutboundProxyStore{Repo: repo, Cipher: cipher}.Load(ctx)
+			return err
+		},
+		"agent usage analysis": func(ctx context.Context) error {
+			_, err := repo.AggregateUsage(ctx, UsageEventFilter{InstanceID: "default", FromMS: from, ToMS: to}, "all", nil)
+			return err
+		},
+		"agent price detail": func(ctx context.Context) error {
+			_, err := repo.QueryModelTokenProfile(ctx, "model", from)
+			return err
+		},
+		"agent audit list": func(ctx context.Context) error {
+			_, err := repo.ListAuditEvents(ctx, 10)
 			return err
 		},
 		"agent page": func(ctx context.Context) error {
@@ -843,7 +874,7 @@ func TestConsoleReadsDoNotWaitForTheWriteConnection(t *testing.T) {
 			if _, err := repo.CorrelatedErrorEvents(ctx, "auth", from, 0); err != nil {
 				return err
 			}
-			_, err := repo.GetUsageEventCostBreakdown(ctx, 1)
+			_, err := repo.GetUsageEventCostBreakdown(ctx, 1000)
 			return err
 		},
 		"custom icons and fonts": func(ctx context.Context) error {
@@ -857,6 +888,10 @@ func TestConsoleReadsDoNotWaitForTheWriteConnection(t *testing.T) {
 				return fmt.Errorf("read a font face: %w", err)
 			}
 			_, err := repo.ListFonts(ctx)
+			return err
+		},
+		"trends filter from a link": func(ctx context.Context) error {
+			_, err := repo.ResolveTrendsDimensionFilters(ctx, "default", from, to, nil, []string{TrendsRedactedPrefix + "token"})
 			return err
 		},
 		"exchange rates": func(ctx context.Context) error {

@@ -17,7 +17,7 @@ This runbook is intended for system administrators and operators running Oh My C
 
 3. **Single-Writer Design**:
    - The primary connection pool is fixed to `MaxOpenConns(1)` and `MaxIdleConns(1)`, with `busy_timeout=5000`, `page_size=16384` (for new databases), `auto_vacuum=INCREMENTAL`, `foreign_keys=1`, `journal_mode=WAL`, `synchronous=NORMAL`, `cache_size=-32768` (configurable via `OMCPA_SQLITE_CACHE_SIZE_MB`), `analysis_limit=1000`, and optional `mmap_size` (`OMCPA_SQLITE_MMAP_SIZE_MB`, default `0`);
-   - Dashboard reads and operator queries use separate read-only pools;
+   - Most console page reads and operator queries use separate read-only pools, and OMC does not start if the pool for page reads cannot open;
    - Concurrent writes are serialized inside the application process rather than relying on SQLite lock retries.
 
 4. **Demo mode is outside every rule above, and the runbook is not about it**:

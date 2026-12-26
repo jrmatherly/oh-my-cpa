@@ -125,10 +125,10 @@ async function runConsole(index, signal) {
       read(cookie, `filters ${preset}`, `/v1/usage/facets?preset=${preset}`),
     ]);
   }
-  // Whatever page is open, the console then loads these for its frame and for the pages it preloads.
+  // On a desktop, most pages then load these, for the frame or as an idle preload of other pages.
   await Promise.all([
     read(cookie, 'quota', '/v1/management/quota'),
-    read(cookie, 'warmup', '/v1/management/quota/warmup/settings'),
+    read(cookie, 'warmup', '/v1/management/quota/warmup/settings?include_catalog=false'),
     read(cookie, 'identities', '/v1/management/identity-directory'),
     read(cookie, 'updates', '/v1/management/system/updates'),
     read(cookie, 'clients', '/v1/management/insights/clients?preset=7d'),

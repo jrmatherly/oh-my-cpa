@@ -137,7 +137,7 @@ const tokenProfileSampleLimit = 1000
 // QueryModelTokenProfile returns the per-bucket median of the model's newest
 // successful requests since fromMS.
 func (r *Repository) QueryModelTokenProfile(ctx context.Context, model string, fromMS int64) (TokenProfile, error) {
-	rows, err := r.SQL().QueryContext(ctx, `SELECT input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens
+	rows, err := r.ReadSQL().QueryContext(ctx, `SELECT input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens
  FROM usage_events WHERE model = ? AND timestamp_ms >= ? AND failed = 0
  ORDER BY timestamp_ms DESC LIMIT ?`, model, fromMS, tokenProfileSampleLimit)
 	if err != nil {

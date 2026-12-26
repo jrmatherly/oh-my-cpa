@@ -87,7 +87,7 @@ func (r *Repository) ListAuditEvents(ctx context.Context, limit int) ([]AuditEve
 	if limit <= 0 || limit > 500 {
 		limit = 50
 	}
-	rows, err := r.SQL().QueryContext(ctx, `
+	rows, err := r.ReadSQL().QueryContext(ctx, `
 		SELECT id, occurred_at_ms, action, target_type, target_id, result,
 		       request_id, source_summary, details_json
 		FROM audit_events

@@ -217,7 +217,7 @@ func Open(ctx context.Context, databasePath string, options ...OpenOption) (*DB,
 }
 
 // ReadSQL returns the concurrent WAL read-only connection pool for file-backed
-// databases, falling back to the primary connection for in-memory databases.
+// databases, falling back to the primary connection for in-memory databases and SQLite URIs.
 func (db *DB) ReadSQL() *sql.DB {
 	if db == nil {
 		return nil

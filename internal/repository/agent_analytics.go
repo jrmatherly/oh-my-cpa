@@ -51,7 +51,7 @@ func (r *Repository) AggregateUsage(ctx context.Context, filter UsageEventFilter
 	if calendar != nil {
 		query = strings.Replace(query, "ORDER BY requests DESC,group_key LIMIT 50", "ORDER BY CAST(group_key AS INTEGER) DESC LIMIT 120", 1)
 	}
-	rows, err := r.SQL().QueryContext(ctx, query, args...)
+	rows, err := r.ReadSQL().QueryContext(ctx, query, args...)
 	if err != nil {
 		return UsageAggregation{}, err
 	}

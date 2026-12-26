@@ -156,8 +156,9 @@ func (c readOnlyConnector) Connect(ctx context.Context) (driver.Conn, error) {
 func (c readOnlyConnector) Driver() driver.Driver { return c.inner }
 
 // openConcurrentReadPool opens a bounded WAL read-only pool for file-backed
-// databases so concurrent dashboard/analytics/quota reads execute in parallel
-// without queueing behind the single writer connection.
+// databases so the reads that answer a console page execute in parallel
+// without queueing behind the single writer connection. In-memory databases and SQLite
+// URIs get no pool and no error.
 func openConcurrentReadPool(databasePath string, tuning SQLiteTuning) (*sql.DB, error) {
 	if !isFileDatabase(databasePath) || strings.Contains(databasePath, "?") {
 		return nil, nil
