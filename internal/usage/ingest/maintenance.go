@@ -306,7 +306,21 @@ func (m *Maintenance) purgeOnce(ctx context.Context) bool {
 			"request_record_days", setting.RequestRecordDays, "payload_days", setting.PayloadDays,
 			"retention_source", setting.Source, "complete", report.IsComplete && release.IsComplete)
 	}
+	if report.IsComplete && release.IsComplete {
+		m.fillFilterLists(ctx)
+	}
 	return report.IsComplete && release.IsComplete
+}
+
+// fillFilterLists reads the request page's filter lists over their longest preset, so that the
+// repository scans the records here instead of while the first person waits. It follows the
+// retention pass because deleting records discards what an earlier scan kept. That covers a
+// start too, when every open console may reconnect at once.
+func (m *Maintenance) fillFilterLists(ctx context.Context) {
+	now := m.now()
+	if _, err := m.store.GetUsageFacets(ctx, "default", now.Add(-90*24*time.Hour).UnixMilli(), now.UnixMilli()); err != nil && ctx.Err() == nil {
+		m.recordError(fmt.Errorf("fill filter lists: %w", err))
+	}
 }
 
 func (m *Maintenance) recordError(err error) {

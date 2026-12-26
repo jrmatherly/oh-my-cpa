@@ -294,9 +294,10 @@ func isUsageEventAppendContext(ctx context.Context) bool {
 	return marked
 }
 
-// usageEventsKeptContextKey marks a transaction that reads usage_events and writes
-// only temporary tables and usage totals. The classifier cannot tell that from the
-// text of a WITH ... INSERT or a CREATE TEMP TABLE, and would discard every read cache.
+// usageEventsKeptContextKey marks a transaction that reads usage_events and writes only
+// tables no read cache holds: temporary ones, usage totals or prices. The classifier cannot
+// tell that from the text of a WITH ... INSERT or a CREATE TEMP TABLE, and would discard
+// every read cache. A write to a cached table inside such a transaction would go unnoticed.
 type usageEventsKeptContextKey struct{}
 
 func withUsageEventsKeptContext(ctx context.Context) context.Context {
@@ -456,7 +457,9 @@ func classifyStatementAndMutations(ctx context.Context, query string) (bool, mut
 		return true, domains, txControlNone
 	case "PRAGMA":
 		// The whole rest of the statement must be the name, so any argument is a possible write.
-		if queryPragmas[strings.TrimSpace(rest)] {
+		// The planner's pragmas write only its own statistics, whatever their argument.
+		name, _ := nextSQLToken(rest)
+		if queryPragmas[strings.TrimSpace(rest)] || name == "optimize" || name == "analysis_limit" {
 			return true, 0, txControlNone
 		}
 		return true, mutAllDomains, txControlNone

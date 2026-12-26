@@ -838,6 +838,46 @@ func TestFoldingUsageTotalsKeepsTheReadCaches(t *testing.T) {
 	}
 }
 
+func TestRoutineMaintenanceKeepsTheReadCaches(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	repo := performanceRepository(t, 5)
+	if _, err := repo.AggregateUsageFacts(ctx, 1000); err != nil {
+		t.Fatal(err)
+	}
+	// The second pass is the one that deletes: the first only publishes its horizon.
+	purge := func(cutoffMS int64) error {
+		for range 2 {
+			if _, err := repo.RunLifecycle(ctx, map[string]int64{LifecycleUsageDetail: cutoffMS}, 5); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	for _, step := range []struct {
+		name   string
+		run    func() error
+		isKept bool
+	}{
+		{"retention with nothing expired", func() error { return purge(1600000000000) }, true},
+		{"the first planner optimization", func() error { return repo.OptimizeQueryPlanner(ctx, true) }, true},
+		{"a later planner optimization", func() error { return repo.OptimizeQueryPlanner(ctx, false) }, true},
+		{"a price catalog sync", func() error {
+			_, err := repo.ReplacePricingModels(ctx, map[string]string{"m": "m"})
+			return err
+		}, true},
+		{"retention that deletes records", func() error { return purge(1800000000000) }, false},
+	} {
+		before, _ := repo.mutationSnap()
+		if err := step.run(); err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		if after, _ := repo.mutationSnap(); (after == before) != step.isKept {
+			t.Errorf("%s: caches kept = %v, want %v", step.name, after == before, step.isKept)
+		}
+	}
+}
+
 func TestClassifyStatementMutationDomains(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -862,7 +902,10 @@ func TestClassifyStatementMutationDomains(t *testing.T) {
 		{`PRAGMA page_size = 4096`, mutAllDomains},
 		{`PRAGMA page_size(4096)`, mutAllDomains},
 		{`PRAGMA incremental_vacuum`, mutAllDomains},
-		{`PRAGMA optimize`, mutAllDomains},
+		{`PRAGMA optimize`, 0},
+		{`PRAGMA optimize(0x10002)`, 0},
+		{`PRAGMA analysis_limit = 1000`, 0},
+		{`PRAGMA optimizer`, mutAllDomains},
 	}
 	for _, tc := range domainCases {
 		isGated, domains, _ := classifyStatementAndMutations(ctx, tc.query)

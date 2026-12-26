@@ -769,6 +769,36 @@ func TestMaintenanceFoldsWhenLocalGrainRebuildFails(t *testing.T) {
 	}
 }
 
+func TestMaintenanceFillsTheFilterListsAfterItsRetentionPass(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	store := newStore(t)
+	now := time.Date(2026, 10, 28, 12, 0, 0, 0, time.UTC)
+	if _, err := store.SQL().Exec(`INSERT INTO usage_events (instance_id, event_key, api_group_key, model, timestamp_ms, created_at_ms)
+		VALUES ('default', 'fill', 'keyless', 'gpt-5', ?, 0)`, now.Add(-48*time.Hour).UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+	maintenance, err := NewMaintenance(store, nil, time.Second, repository.UsageRetention{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	maintenance.now = func() time.Time { return now }
+	maintenance.purgeOnce(ctx)
+
+	// With the only connection taken, just an answer that is already in memory comes back.
+	busy, err := store.SQL().Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer busy.Close()
+	readCtx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	facets, err := store.GetUsageFacets(readCtx, "default", now.Add(-90*24*time.Hour).UnixMilli(), now.UnixMilli())
+	if err != nil || len(facets.Models) != 1 {
+		t.Fatalf("models = %+v, err = %v", facets.Models, err)
+	}
+}
+
 // TestRetentionFollowsTheConsoleWithoutARestart pins that a pass reads the retention it
 // applies rather than the one the process started with: the environment keeps everything,
 // the console then asks for a week, and the next passes publish and apply that week.
