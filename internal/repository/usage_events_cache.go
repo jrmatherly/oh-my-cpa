@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -844,6 +845,8 @@ func (r *Repository) ensureFacetDays(
 	cache.mu.Lock()
 	defer cache.mu.Unlock()
 	index = cache.facetDays[instanceID]
+	// Trimmed only after the merge, because an old window can itself be the oldest days.
+	defer index.trimOldestDays()
 	for day := firstDay; day <= lastDay; day++ {
 		if bucket := index.days[day]; bucket == nil || bucket.overflowed {
 			return false, nil
@@ -853,6 +856,16 @@ func (r *Repository) ensureFacetDays(
 		mergeFacetDimCounts(totals, &index.days[day].counts)
 	}
 	return true, nil
+}
+
+func (index *facetInstanceIndex) trimOldestDays() {
+	excess := len(index.days) - facetMaxCachedDaysPerInstance
+	if excess <= 0 {
+		return
+	}
+	for _, day := range slices.Sorted(maps.Keys(index.days))[:excess] {
+		delete(index.days, day)
+	}
 }
 
 // facetRead is one open facet transaction and what is already known about its window.
@@ -1031,17 +1044,6 @@ func (r *Repository) storeFacetDayBuckets(
 			idx.days[d] = bucket
 		} else {
 			idx.days[d] = &facetDayBucket{}
-		}
-	}
-	if len(idx.days) > facetMaxCachedDaysPerInstance {
-		days := make([]int64, 0, len(idx.days))
-		for d := range idx.days {
-			days = append(days, d)
-		}
-		slices.Sort(days)
-		evict := len(days) - facetMaxCachedDaysPerInstance
-		for i := 0; i < evict; i++ {
-			delete(idx.days, days[i])
 		}
 	}
 }

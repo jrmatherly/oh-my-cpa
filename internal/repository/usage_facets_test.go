@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"maps"
@@ -366,10 +367,58 @@ func TestUsageFacetsWaiterTakesOverACanceledScan(t *testing.T) {
 	}
 	<-repo.cache.facetBuild
 
+	// The reader that holds the scan goes away while it waits for a connection.
+	var busy []*sql.Conn
+	for range repo.ReadSQL().Stats().MaxOpenConnections {
+		conn, err := repo.ReadSQL().Conn(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		busy = append(busy, conn)
+	}
+	holder, cancelHolder := context.WithCancel(context.Background())
+	go func() {
+		for len(repo.cache.facetBuild) == 0 {
+			time.Sleep(time.Millisecond)
+		}
+		cancelHolder()
+	}()
+	if _, err := repo.GetUsageFacets(holder, "default", from, to); !errors.Is(err, context.Canceled) {
+		t.Fatalf("a scan whose reader went away returned %v, want context.Canceled", err)
+	}
+	for _, conn := range busy {
+		_ = conn.Close()
+	}
+
 	ctx, cancelNext := context.WithTimeout(context.Background(), time.Second)
 	defer cancelNext()
 	if _, err := repo.GetUsageFacets(ctx, "default", from, to); err != nil {
 		t.Fatalf("the next waiter: %v", err)
+	}
+}
+
+func TestUsageFacetIndexCoversAWindowOlderThanAFullIndex(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	repo := performanceRepository(t, 5)
+	const lastDay = int64(19700)
+	for _, window := range []struct{ firstDay, lastDay int64 }{
+		{lastDay - facetMaxCachedDaysPerInstance + 1, lastDay},
+		{lastDay - 300, lastDay - 290},
+	} {
+		tx, snap, maxID, _, err := repo.beginFacetRead(ctx, "default")
+		if err != nil {
+			t.Fatal(err)
+		}
+		totals := newFacetDimCounts()
+		isCovered, err := repo.ensureFacetDays(ctx, tx, "default", window.firstDay, window.lastDay, snap, maxID, &totals)
+		_ = tx.Rollback()
+		if err != nil || !isCovered {
+			t.Fatalf("days %d to %d: covered=%v err=%v, so the caller scans them again", window.firstDay, window.lastDay, isCovered, err)
+		}
+	}
+	if days := len(repo.cache.facetDays["default"].days); days > facetMaxCachedDaysPerInstance {
+		t.Fatalf("the index holds %d days, over its limit", days)
 	}
 }
 
