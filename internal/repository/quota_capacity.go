@@ -179,7 +179,7 @@ func (r *Repository) ReconcileLiveCycleForRead(
 	last := cycles[live].Points[len(cycles[live].Points)-1]
 	isLegacy := cycleNeedsLegacyReconcile(cycles[live].Points)
 	var watermark int64
-	if err := r.SQL().QueryRowContext(ctx, `SELECT COALESCE(MAX(id), 0) FROM usage_events`).Scan(&watermark); err != nil {
+	if err := r.ReadSQL().QueryRowContext(ctx, `SELECT COALESCE(MAX(id), 0) FROM usage_events`).Scan(&watermark); err != nil {
 		return cycles
 	}
 	effectiveWatermark := max(watermark, last.UsageWatermarkID)
@@ -188,7 +188,7 @@ func (r *Repository) ReconcileLiveCycleForRead(
 	}
 	cloned := slices.Clone(cycles)
 	cloned[live].Points = slices.Clone(cycles[live].Points)
-	if _, ok, err := reconcileCycleLateUsage(ctx, r.SQL(), strings.TrimSpace(authIndex), window, &cloned[live], effectiveWatermark); err != nil || !ok {
+	if _, ok, err := reconcileCycleLateUsage(ctx, r.ReadSQL(), strings.TrimSpace(authIndex), window, &cloned[live], effectiveWatermark); err != nil || !ok {
 		return cycles
 	}
 	return cloned
@@ -1016,7 +1016,7 @@ func (r *Repository) QueryCapacityUsageSinceCycleStart(ctx context.Context, auth
 	if r == nil || r.SQL() == nil {
 		return quota.WindowUsage{}, "", errors.New("repository is not initialized")
 	}
-	usage, _, reason, err := queryCapacityUsageSince(ctx, r.SQL(), strings.TrimSpace(authIndex), window, max(0, min(cycleStartMS, fromMS)-capacityLatencyLookbackMS), fromMS, toMS)
+	usage, _, reason, err := queryCapacityUsageSince(ctx, r.ReadSQL(), strings.TrimSpace(authIndex), window, max(0, min(cycleStartMS, fromMS)-capacityLatencyLookbackMS), fromMS, toMS)
 	return usage, reason, err
 }
 
@@ -1026,7 +1026,7 @@ func (r *Repository) QueryCapacityUsageWithModels(ctx context.Context, authIndex
 	if r == nil || r.SQL() == nil {
 		return quota.WindowUsage{}, nil, "", errors.New("repository is not initialized")
 	}
-	return queryCapacityUsageSince(ctx, r.SQL(), strings.TrimSpace(authIndex), window, max(0, fromMS-capacityLatencyLookbackMS), fromMS, toMS)
+	return queryCapacityUsageSince(ctx, r.ReadSQL(), strings.TrimSpace(authIndex), window, max(0, fromMS-capacityLatencyLookbackMS), fromMS, toMS)
 }
 
 func queryCapacityUsageSince(ctx context.Context, q capacityQuerier, authIndex string, window quota.QuotaWindow, startLowerBoundMS, fromMS, toMS int64) (quota.WindowUsage, []quota.ModelWindowUsage, string, error) {

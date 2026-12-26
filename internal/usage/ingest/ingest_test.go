@@ -769,6 +769,43 @@ func TestMaintenanceFoldsWhenLocalGrainRebuildFails(t *testing.T) {
 	}
 }
 
+func TestMaintenanceFillsTheFilterListsAfterItsRetentionPass(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	store := newStore(t)
+	now := time.Date(2026, 10, 28, 12, 0, 0, 0, time.UTC)
+	for model, age := range map[string]time.Duration{"kept": 48 * time.Hour, "expired": 30 * 24 * time.Hour} {
+		if _, err := store.SQL().Exec(`INSERT INTO usage_events (instance_id, event_key, api_group_key, model, timestamp_ms, created_at_ms)
+			VALUES ('default', ?1, 'keyless', ?1, ?2, 0)`, model, now.Add(-age).UnixMilli()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	maintenance, err := NewMaintenance(store, nil, time.Second, repository.UsageRetention{RequestRecordDays: 7})
+	if err != nil {
+		t.Fatal(err)
+	}
+	maintenance.now = func() time.Time { return now }
+	maintenance.aggregateOnce(ctx)
+	// The first pass publishes what expired, and the second deletes it.
+	maintenance.purgeOnce(ctx)
+	maintenance.purgeOnce(ctx)
+
+	// With the only connection taken, just an answer that is already in memory comes back.
+	busy, err := store.SQL().Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer busy.Close()
+	for _, days := range []int{7, 30, 90} {
+		readCtx, cancel := context.WithTimeout(ctx, time.Second)
+		facets, err := store.GetUsageFacets(readCtx, "default", now.AddDate(0, 0, -days).UnixMilli(), now.UnixMilli())
+		cancel()
+		if err != nil || len(facets.Models) != 1 || facets.Models[0].Value != "kept" {
+			t.Fatalf("%d days: models = %+v, err = %v", days, facets.Models, err)
+		}
+	}
+}
+
 // TestRetentionFollowsTheConsoleWithoutARestart pins that a pass reads the retention it
 // applies rather than the one the process started with: the environment keeps everything,
 // the console then asks for a week, and the next passes publish and apply that week.

@@ -265,7 +265,8 @@ func lifecycleCutoffs(retention repository.UsageRetention, now time.Time) map[st
 
 // purgeOnce runs one retention pass and reports whether it finished. The store
 // keeps a request record until the usage facts have absorbed it, so the facts are
-// never asked to stand in for something they do not contain.
+// never asked to stand in for something they do not contain. A finished pass also fills
+// the filter lists.
 //
 // The retention is read on every pass rather than at start-up, which is what lets
 // the console change it without a restart.
@@ -306,7 +307,27 @@ func (m *Maintenance) purgeOnce(ctx context.Context) bool {
 			"request_record_days", setting.RequestRecordDays, "payload_days", setting.PayloadDays,
 			"retention_source", setting.Source, "complete", report.IsComplete && release.IsComplete)
 	}
+	if report.IsComplete && release.IsComplete {
+		m.fillFilterLists(ctx)
+	}
 	return report.IsComplete && release.IsComplete
+}
+
+// fillFilterLists reads the request page's filter lists, so that the repository scans the
+// records here instead of while the first person waits. It follows the retention pass because
+// deleting records discards what an earlier scan kept. That covers a start too, when every
+// open console may reconnect at once. The presets go from short to long: each scans only the
+// days the one before it lacks, and a reader already waiting gets its turn between them.
+func (m *Maintenance) fillFilterLists(ctx context.Context) {
+	now := m.now()
+	for _, days := range []int{7, 30, 90} {
+		if _, err := m.store.GetUsageFacets(ctx, "default", now.AddDate(0, 0, -days).UnixMilli(), now.UnixMilli()); err != nil {
+			if ctx.Err() == nil {
+				m.recordError(fmt.Errorf("fill filter lists: %w", err))
+			}
+			return
+		}
+	}
 }
 
 func (m *Maintenance) recordError(err error) {

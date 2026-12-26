@@ -1141,7 +1141,7 @@ func TestQuotaSnapshotHistoryAndCyclesBatch(t *testing.T) {
 func TestQueryLateCapacityEntriesLargeWatermarkGap(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	repo := usageTestRepository(t)
+	repo := performanceRepository(t, 1)
 	const hour = int64(3600 * 1000)
 	start := time.Date(2026, 10, 21, 10, 0, 0, 0, time.UTC).UnixMilli()
 	obs := start + 2*hour
@@ -1183,7 +1183,16 @@ func TestQueryLateCapacityEntriesLargeWatermarkGap(t *testing.T) {
 	period := 5.0
 	used := 20.0
 	window := quota.QuotaWindow{ID: "five_hour", Scope: "standard", PeriodHours: &period, UsedPercent: &used, ResetAtMS: &reset, ResetAccuracy: "exact"}
-	reconciled := repo.ReconcileLiveCycleForRead(ctx, "auth-gap", window, nil, obs, cycles["codex|five_hour|standard|"])
+	// The quota card reconciles on each read, so it must not wait for a writer. The function
+	// reports no error: a read that waits returns the cycle without its late request.
+	busy, err := repo.SQL().Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer busy.Close()
+	readCtx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	reconciled := repo.ReconcileLiveCycleForRead(readCtx, "auth-gap", window, nil, obs, cycles["codex|five_hour|standard|"])
 	if len(reconciled) != 1 || len(reconciled[0].Points) != 1 || reconciled[0].Points[0].Requests != 1 || reconciled[0].Points[0].Tokens != 100 {
 		t.Fatalf("large-gap late reconciliation failed: %+v", reconciled)
 	}

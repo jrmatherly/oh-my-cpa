@@ -18,6 +18,7 @@ import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { isEntryPoint } from './is-entry-point.mjs';
 
 const run = promisify(execFile);
 const DEFAULT_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -273,7 +274,7 @@ async function main() {
   console.log(`wrote ${target} (${(raw.length / 1024).toFixed(1)} KB)`);
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isEntryPoint(import.meta.url)) {
   main().catch((error) => {
     console.error(`demo-generate: ${error.message}`);
     process.exitCode = 1;

@@ -44,12 +44,16 @@ func (r *Repository) ReplacePricingModels(ctx context.Context, models map[string
 	if len(models) == 0 {
 		return 0, fmt.Errorf("refusing to publish an empty pricing catalog snapshot")
 	}
+	ctx = withUsageEventsKeptContext(ctx)
 	tx, err := r.SQL().BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
 	}
 	defer tx.Rollback()
-	if _, err = tx.ExecContext(ctx, `CREATE TEMP TABLE IF NOT EXISTS next_pricing_catalog(model TEXT PRIMARY KEY,price_model TEXT NOT NULL); DELETE FROM next_pricing_catalog;`); err != nil {
+	if _, err = tx.ExecContext(ctx, `CREATE TEMP TABLE IF NOT EXISTS next_pricing_catalog(model TEXT PRIMARY KEY,price_model TEXT NOT NULL)`); err != nil {
+		return 0, err
+	}
+	if _, err = tx.ExecContext(ctx, `DELETE FROM next_pricing_catalog`); err != nil {
 		return 0, err
 	}
 	stmt, err := tx.PrepareContext(ctx, `INSERT INTO next_pricing_catalog VALUES(?,?)`)
@@ -96,7 +100,10 @@ func (r *Repository) ReplacePricingModels(ctx context.Context, models map[string
 		return 0, fmt.Errorf("retire automatic prices: %w", err)
 	}
 	pruned, _ := result.RowsAffected()
-	if _, err = tx.ExecContext(ctx, `DELETE FROM pricing_model_catalog; INSERT INTO pricing_model_catalog SELECT * FROM next_pricing_catalog;`); err != nil {
+	if _, err = tx.ExecContext(ctx, `DELETE FROM pricing_model_catalog`); err != nil {
+		return 0, err
+	}
+	if _, err = tx.ExecContext(ctx, `INSERT INTO pricing_model_catalog SELECT * FROM next_pricing_catalog`); err != nil {
 		return 0, err
 	}
 	if providers == nil {

@@ -10,7 +10,9 @@ import (
 	"time"
 
 	"github.com/oh-my-cpa/oh-my-cpa/internal/domain"
+	"github.com/oh-my-cpa/oh-my-cpa/internal/pluginregistry"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/pricing"
+	"github.com/oh-my-cpa/oh-my-cpa/internal/quota"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/usage"
 )
 
@@ -634,6 +636,100 @@ func TestCachedClientsFitDefaultQueryTimeout(t *testing.T) {
 	}
 }
 
+func TestConsoleReadsDoNotWaitForTheWriteConnection(t *testing.T) {
+	t.Parallel()
+	repo := performanceRepository(t, 50)
+	if _, err := repo.SQL().Exec(`UPDATE usage_events SET api_key_mask = 'sk-****', executor_type = 'plugin:' || ?`, pluginregistry.WorkBuddyOAuthID); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := repo.mutationSnap()
+	busy, err := repo.SQL().Conn(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer busy.Close()
+
+	const from, to = int64(1700000000000), int64(1700000000000 + 3*86400000)
+	reads := map[string]func(context.Context) error{
+		"filter lists": func(ctx context.Context) error {
+			_, err := repo.GetUsageFacets(ctx, "default", from, to)
+			return err
+		},
+		"request list": func(ctx context.Context) error {
+			_, err := repo.ListUsageEvents(ctx, UsageEventFilter{InstanceID: "default", FromMS: from, ToMS: to, Limit: 10})
+			return err
+		},
+		"watermark": func(ctx context.Context) error {
+			_, err := repo.AnalyticsWatermark(ctx, "default")
+			return err
+		},
+		"retention horizon": func(ctx context.Context) error {
+			_, err := repo.LifecycleHorizonMS(ctx, LifecycleUsageDetail)
+			return err
+		},
+		"range probe": func(ctx context.Context) error {
+			_, err := repo.HasUsageEventsInRanges(ctx, "default", []UsageTimeRange{{FromMS: from, ToMS: to}})
+			return err
+		},
+		"first event after an ID": func(ctx context.Context) error {
+			_, _, err := repo.MinUsageEventTimestampAfterID(ctx, "default", 1)
+			return err
+		},
+		"key names": func(ctx context.Context) error {
+			_, err := repo.ClientKeyAliasesFor(ctx, "default", []string{"group"})
+			return err
+		},
+		"new requests since the last poll": func(ctx context.Context) error {
+			page, err := repo.ListUsageEvents(ctx, UsageEventFilter{InstanceID: "default", FromMS: from, ToMS: to, Limit: 10, SinceID: 40})
+			if err == nil && page.ArrivedCount != 10 {
+				return fmt.Errorf("arrived = %d, want 10", page.ArrivedCount)
+			}
+			return err
+		},
+		"request list from an old link": func(ctx context.Context) error {
+			// An id-only cursor for request 40, as the list handed out before it was sorted by time.
+			_, err := repo.ListUsageEvents(ctx, UsageEventFilter{InstanceID: "default", FromMS: from, ToMS: to, Limit: 10, Cursor: "NDA"})
+			return err
+		},
+		"plugin usage of listed requests": func(ctx context.Context) error {
+			_, err := repo.ListUsageEventsWithPluginUsage(ctx, UsageEventFilter{InstanceID: "default", FromMS: from, ToMS: to, Limit: 10})
+			return err
+		},
+		"requests waiting to be decoded": func(ctx context.Context) error {
+			_, err := repo.CountPendingUsageInbox(ctx)
+			return err
+		},
+		"first usage record": func(ctx context.Context) error {
+			_, err := repo.FirstUsageRecordMS(ctx, "default")
+			return err
+		},
+		"key masks": func(ctx context.Context) error {
+			_, err := repo.ClientKeyMasksFor(ctx, "default", []string{"group"})
+			return err
+		},
+		"quota window usage": func(ctx context.Context) error {
+			_, _, err := repo.QueryCapacityUsage(ctx, "auth", quota.QuotaWindow{ID: "five_hour"}, from, to)
+			return err
+		},
+		"quota window tail": func(ctx context.Context) error {
+			_, _, err := repo.QueryCapacityUsageSinceCycleStart(ctx, "auth", quota.QuotaWindow{ID: "five_hour"}, from, from, to)
+			return err
+		},
+	}
+	for name, read := range reads {
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+			defer cancel()
+			if err := read(ctx); err != nil {
+				t.Fatalf("read while the write connection is busy: %v", err)
+			}
+		})
+	}
+	if after, _ := repo.mutationSnap(); after != before {
+		t.Errorf("reading moved the cache versions from %+v to %+v", before, after)
+	}
+}
+
 func TestListUsageEventsCacheCoherence(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -784,7 +880,7 @@ func TestListUsageEventsCacheCoherence(t *testing.T) {
 	}
 
 	// Raw SQL transactions must keep activeMutWriters > 0 until COMMIT/ROLLBACK so
-	// reads executed inside an uncommitted raw transaction never poison caches.
+	// reads during an uncommitted raw transaction see committed data and never poison caches.
 	const (
 		facetFromMS = int64(1700000000000)
 		facetToMS   = int64(1700000030000)
@@ -800,7 +896,7 @@ func TestListUsageEventsCacheCoherence(t *testing.T) {
 		t.Fatal(err)
 	}
 	inTxFacets, err := repo.GetUsageFacets(ctx, "default", facetFromMS, facetToMS)
-	if err != nil || len(inTxFacets.Models) != 1 || inTxFacets.Models[0].Value != "uncommitted-model" {
+	if err != nil || len(inTxFacets.Models) != 1 || inTxFacets.Models[0].Value != "gpt-5" {
 		t.Fatalf("in-tx facets unexpected: %+v err=%v", inTxFacets.Models, err)
 	}
 	if _, err := repo.SQL().Exec(`ROLLBACK`); err != nil {

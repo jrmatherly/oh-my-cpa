@@ -11,6 +11,8 @@ Every script under `scripts/` lives in a purpose-scoped subdirectory. No loose s
 | `acceptance/` | Built-artifact browser acceptance modules and shared HTTP contract fixtures (`contracts/`) |
 | `fixture/` | Go fixture generator binary (`seed-usage/main.go`) compiled for browser acceptance |
 
+A script that other scripts or tests import guards its command with `isEntryPoint(import.meta.url)` from `build/is-entry-point.mjs`. Comparing `process.argv[1]` directly makes a gate that is started through a symlink check nothing and still pass.
+
 ## Verification gates
 
 | Gate | Entry | What it runs | Trigger |

@@ -21,6 +21,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { isEntryPoint } from '../build/is-entry-point.mjs';
 
 const DEFAULT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 let cachedTS;
@@ -169,6 +170,6 @@ export function runCheck({ projectRoot = DEFAULT_ROOT, output = console, files }
   return failures;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isEntryPoint(import.meta.url)) {
   if (runCheck().length > 0) process.exit(1);
 }

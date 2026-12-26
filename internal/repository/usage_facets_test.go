@@ -2,11 +2,14 @@ package repository
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/oh-my-cpa/oh-my-cpa/internal/security"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/usage"
@@ -279,6 +282,217 @@ func TestUsageFacetsCacheCoherence(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertMatch("after-rollback", base, base+30*dayMS-1)
+}
+
+func TestUsageFacetIndexSurvivesWritesDuringItsScan(t *testing.T) {
+	t.Parallel()
+	const day = int64(86400000)
+	const from, to = int64(1700000000000 - day), int64(1700000000000 + 4*day)
+	for name, test := range map[string]struct {
+		write     func(context.Context, *Repository) error
+		isKept    bool
+		wantAfter map[string]int64
+	}{
+		"a new request": {
+			// The production insert: the write gate counts a raw INSERT as a change to old records.
+			write: func(ctx context.Context, repo *Repository) error {
+				_, err := repo.InsertUsageEvents(ctx, []usage.Event{{InstanceID: "default", EventKey: "late", APIGroupKey: "group", Model: "late-model", TimestampMS: 1700000000000}})
+				return err
+			},
+			isKept:    true,
+			wantAfter: map[string]int64{"gpt-5": 50, "late-model": 1},
+		},
+		"a deletion": {
+			write: func(_ context.Context, repo *Repository) error {
+				_, err := repo.SQL().Exec(`DELETE FROM usage_events WHERE id <= 10`)
+				return err
+			},
+			isKept:    false,
+			wantAfter: map[string]int64{"gpt-5": 40},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			repo := performanceRepository(t, 50)
+			if _, err := repo.SQL().Exec(`UPDATE usage_events SET model = 'gpt-5', timestamp_ms = 1700000000000 + (id % 3) * 86400000`); err != nil {
+				t.Fatal(err)
+			}
+			firstDay, lastDay, _ := wholeUTCDaysInside(from, to)
+			read, err := repo.beginFacetRead(ctx, "default")
+			if err != nil || !read.isSettled {
+				t.Fatalf("begin: settled=%v err=%v", read.isSettled, err)
+			}
+			if err := test.write(ctx, repo); err != nil {
+				t.Fatal(err)
+			}
+			totals := newFacetDimCounts()
+			isCovered, err := repo.ensureFacetDays(ctx, read, "default", firstDay, lastDay, &totals)
+			_ = read.tx.Rollback()
+			if err != nil || !isCovered {
+				t.Fatalf("scan: covered=%v err=%v", isCovered, err)
+			}
+			if got := finalizeFacetCounts(&totals).Models; len(got) != 1 || got[0].Requests != 50 {
+				t.Fatalf("the scan saw a later write: %+v", got)
+			}
+			scannedDay := repo.cache.facetDays["default"].days[firstDay]
+			facets, err := repo.GetUsageFacets(ctx, "default", from, to)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := map[string]int64{}
+			for _, model := range facets.Models {
+				got[model.Value] = model.Requests
+			}
+			if !maps.Equal(got, test.wantAfter) {
+				t.Fatalf("next read = %v, want %v", got, test.wantAfter)
+			}
+			if isKept := repo.cache.facetDays["default"].days[firstDay] == scannedDay; isKept != test.isKept {
+				t.Fatalf("the next read kept the scanned days = %v, want %v", isKept, test.isKept)
+			}
+		})
+	}
+}
+
+func TestUsageFacetsWaiterTakesOverACanceledScan(t *testing.T) {
+	t.Parallel()
+	const day = int64(86400000)
+	const from, to = int64(1700000000000 - day), int64(1700000000000 + 4*day)
+	repo := performanceRepository(t, 5)
+	// If a scan never takes the token, nobody cancels it, and this ends the wait.
+	limit, cancelLimit := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancelLimit()
+
+	repo.cache.facetBuild <- struct{}{}
+	canceled, cancel := context.WithCancel(limit)
+	time.AfterFunc(20*time.Millisecond, cancel)
+	if _, err := repo.GetUsageFacets(canceled, "default", from, to); !errors.Is(err, context.Canceled) {
+		t.Fatalf("a waiter that went away returned %v, want context.Canceled", err)
+	}
+	<-repo.cache.facetBuild
+
+	// The reader that holds the scan goes away while it waits for a connection.
+	var busy []*sql.Conn
+	for range repo.ReadSQL().Stats().MaxOpenConnections {
+		conn, err := repo.ReadSQL().Conn(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		busy = append(busy, conn)
+	}
+	holder, cancelHolder := context.WithCancel(limit)
+	go func() {
+		for len(repo.cache.facetBuild) == 0 && limit.Err() == nil {
+			time.Sleep(time.Millisecond)
+		}
+		cancelHolder()
+	}()
+	if _, err := repo.GetUsageFacets(holder, "default", from, to); !errors.Is(err, context.Canceled) {
+		t.Fatalf("a scan whose reader went away returned %v, want context.Canceled", err)
+	}
+	for _, conn := range busy {
+		_ = conn.Close()
+	}
+
+	ctx, cancelNext := context.WithTimeout(context.Background(), time.Second)
+	defer cancelNext()
+	if _, err := repo.GetUsageFacets(ctx, "default", from, to); err != nil {
+		t.Fatalf("the next waiter: %v", err)
+	}
+}
+
+func TestFacetReadIsNotSettledWhileAWriteIsOpen(t *testing.T) {
+	t.Parallel()
+	repo := performanceRepository(t, 5)
+	for _, isWriting := range []bool{true, false} {
+		if isWriting {
+			repo.db.writeGate.beginMutation()
+		}
+		read, err := repo.beginFacetRead(context.Background(), "default")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = read.tx.Rollback()
+		if isWriting {
+			repo.db.writeGate.abortMutation()
+		}
+		if read.isSettled == isWriting {
+			t.Errorf("settled = %v while a write is open = %v", read.isSettled, isWriting)
+		}
+	}
+}
+
+func TestUsageFacetIndexCoversAWindowOlderThanAFullIndex(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	repo := performanceRepository(t, 5)
+	const lastDay = int64(19700)
+	for _, window := range []struct{ firstDay, lastDay int64 }{
+		{lastDay - facetMaxCachedDaysPerInstance + 1, lastDay},
+		{lastDay - 300, lastDay - 290},
+	} {
+		read, err := repo.beginFacetRead(ctx, "default")
+		if err != nil {
+			t.Fatal(err)
+		}
+		totals := newFacetDimCounts()
+		isCovered, err := repo.ensureFacetDays(ctx, read, "default", window.firstDay, window.lastDay, &totals)
+		_ = read.tx.Rollback()
+		if err != nil || !isCovered {
+			t.Fatalf("days %d to %d: covered=%v err=%v, so the caller scans them again", window.firstDay, window.lastDay, isCovered, err)
+		}
+	}
+	if days := len(repo.cache.facetDays["default"].days); days > facetMaxCachedDaysPerInstance {
+		t.Fatalf("the index holds %d days, over its limit", days)
+	}
+}
+
+func TestUsageFacetsCountADayWithTooManyValuesToIndex(t *testing.T) {
+	t.Parallel()
+	const day = int64(86400000)
+	const rows = facetMaxDistinctPerDayDim + 1
+	repo := performanceRepository(t, rows)
+	if _, err := repo.SQL().Exec(`UPDATE usage_events SET model = 'gpt-5', api_group_key = 'key-' || id`); err != nil {
+		t.Fatal(err)
+	}
+	facets, err := repo.GetUsageFacets(context.Background(), "default", 1700000000000-day, 1700000000000+2*day)
+	if err != nil || len(facets.Models) != 1 || facets.Models[0].Requests != rows {
+		t.Fatalf("models = %+v, err = %v, want %d requests", facets.Models, err, rows)
+	}
+}
+
+func TestUsageFacetsAnswerWithoutAReadPool(t *testing.T) {
+	t.Parallel()
+	const day = int64(86400000)
+	db, err := Open(context.Background(), ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if _, err := db.SQL.Exec(`INSERT INTO cpa_instances
+		(id, name, base_url, usage_addr, management_key_ciphertext, management_key_nonce, status, created_at, updated_at)
+		VALUES ('default','Default','http://localhost','localhost',x'00',x'00','ok',0,0)`); err != nil {
+		t.Fatal(err)
+	}
+	repo := New(db)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if _, err := repo.InsertUsageEvents(ctx, []usage.Event{
+		{InstanceID: "default", EventKey: "whole-day", Model: "gpt-5", TimestampMS: 1700000000000},
+		{InstanceID: "default", EventKey: "edge", Model: "gpt-5", TimestampMS: 1700000000000 + 2*day},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	facets, err := repo.GetUsageFacets(ctx, "default", 1700000000000-day, 1700000000000+2*day)
+	if err != nil || len(facets.Models) != 1 || facets.Models[0].Requests != 2 {
+		t.Fatalf("models = %+v, err = %v", facets.Models, err)
+	}
+	if _, err := repo.InsertUsageEvents(ctx, []usage.Event{{InstanceID: "default", EventKey: "late", Model: "gpt-5", TimestampMS: 1700000000000}}); err != nil {
+		t.Fatal(err)
+	}
+	facets, err = repo.GetUsageFacets(ctx, "default", 1700000000000-day, 1700000000000+2*day)
+	if err != nil || len(facets.Models) != 1 || facets.Models[0].Requests != 3 {
+		t.Fatalf("after a new request: models = %+v, err = %v", facets.Models, err)
+	}
 }
 
 func BenchmarkUsageFacetsStrategies(b *testing.B) {

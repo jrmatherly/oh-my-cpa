@@ -30,6 +30,7 @@ import { existsSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ensureDemoDataset } from './generate-demo-data.mjs';
+import { isEntryPoint } from './is-entry-point.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -127,7 +128,7 @@ export async function stageDemo({
   return { stageDirectory };
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isEntryPoint(import.meta.url)) {
   try {
     await ensureDemoDataset(root);
     const { stageDirectory } = await stageDemo();

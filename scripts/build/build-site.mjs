@@ -26,6 +26,7 @@ import { stageDemo } from './build-demo.mjs';
 import { ensureDemoDataset } from './generate-demo-data.mjs';
 import { DOCS_LANGUAGES, SITE_ORIGIN, docsUrl, listDocsPages } from './sync-docs-site.mjs';
 import { GITHUB_REPO } from '../../apps/site/site-meta.mjs';
+import { isEntryPoint } from './is-entry-point.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const require = createRequire(import.meta.url);
@@ -358,7 +359,7 @@ function parseArgs(argv) {
   return { apiReferenceOnly, skipDocs, skipDemo, fromBuiltDocs, outDir, landingDir };
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isEntryPoint(import.meta.url)) {
   try {
     const { apiReferenceOnly, skipDocs, skipDemo, fromBuiltDocs, outDir, landingDir } = parseArgs(process.argv.slice(2));
     if (apiReferenceOnly) {

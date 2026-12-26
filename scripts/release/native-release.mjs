@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createReleasePlan } from './release-plan.mjs';
+import { isEntryPoint } from '../build/is-entry-point.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const RELEASE_TARGETS = ['darwin', 'windows', 'linux', 'freebsd'].flatMap(goos =>
@@ -211,7 +212,7 @@ export function parseNativeArgs(argv) {
   return { mode, target, skipWebBuild };
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isEntryPoint(import.meta.url)) {
   const { mode, target, skipWebBuild } = parseNativeArgs(process.argv.slice(2));
   if (mode === 'verify') {
     const plan = readValidatedPlan(process.env.RELEASE_TAG);

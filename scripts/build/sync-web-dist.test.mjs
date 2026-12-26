@@ -160,7 +160,7 @@ for (const base of ['/', '/omc/']) {
       write('apps/web/index.html', '<!doctype html><title>Asset fixture</title>');
       write('apps/web/src/generated/lobeIconCatalog.json', '[{"id":"Codex","hasColor":true}]');
       fs.copyFileSync(path.join(root, 'apps/web/vite.config.ts'), path.join(sandbox, 'apps/web/vite.config.ts'));
-      for (const file of ['dev/api-target.mjs', 'build/sync-lobe-icons.mjs', 'build/bundle-graph.mjs', 'build/boot-manifest.mjs', 'dev/dev-base-redirect.mjs']) {
+      for (const file of ['dev/api-target.mjs', 'build/sync-lobe-icons.mjs', 'build/is-entry-point.mjs', 'build/bundle-graph.mjs', 'build/boot-manifest.mjs', 'dev/dev-base-redirect.mjs']) {
         const dest = path.join(sandbox, 'scripts', file);
         fs.mkdirSync(path.dirname(dest), { recursive: true });
         fs.copyFileSync(path.join(root, 'scripts', file), dest);
@@ -185,6 +185,7 @@ test('resyncing public icons leaves unchanged files in place for a running dev s
   const syncScript = path.join(sandbox, 'scripts/build/sync-lobe-icons.mjs');
   fs.mkdirSync(path.dirname(syncScript), { recursive: true });
   fs.copyFileSync(path.join(root, 'scripts/build/sync-lobe-icons.mjs'), syncScript);
+  fs.copyFileSync(path.join(root, 'scripts/build/is-entry-point.mjs'), path.join(sandbox, 'scripts/build/is-entry-point.mjs'));
   write('apps/web/package.json', '{"type":"module"}');
   write('apps/web/src/generated/lobeIconCatalog.json', JSON.stringify([
     { id: 'OpenCode', hasColor: false },
@@ -192,7 +193,11 @@ test('resyncing public icons leaves unchanged files in place for a running dev s
   ]));
   fs.symlinkSync(path.join(root, 'apps/web/node_modules'), path.join(sandbox, 'apps/web/node_modules'), process.platform === 'win32' ? 'junction' : 'dir');
 
-  const syncIcons = () => execFileSync(process.execPath, [syncScript], { encoding: 'utf8' });
+  // Started through a symlink, as from a macOS temp directory: the script must still see that it is the entry point.
+  const linked = `${sandbox}-link`;
+  fs.symlinkSync(sandbox, linked, process.platform === 'win32' ? 'junction' : 'dir');
+  t.after(() => fs.rmSync(linked, { force: true }));
+  const syncIcons = () => execFileSync(process.execPath, [path.join(linked, 'scripts/build/sync-lobe-icons.mjs')], { encoding: 'utf8' });
   const icons = path.join(sandbox, 'apps/web/public/lobe-icons');
   syncIcons();
   const unchanged = path.join(icons, 'opencode.svg');

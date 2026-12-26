@@ -31,6 +31,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { hasHanGlyphs, hasReadmeScreenshotContent } from './readme-screenshot-readiness.mjs';
+import { isEntryPoint } from '../build/is-entry-point.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const outDir = path.join(root, 'docs', 'images', 'readme');
@@ -366,7 +367,7 @@ async function main(shotNames) {
   }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isEntryPoint(import.meta.url)) {
   main(process.argv.slice(2)).catch((error) => {
     console.error(error);
     process.exitCode = 1;

@@ -69,7 +69,7 @@ func (r *Repository) attachPluginUsage(ctx context.Context, items []UsageEventRo
 	if len(ids) == 0 {
 		return nil
 	}
-	rows, err := r.SQL().QueryContext(ctx, `
+	rows, err := r.ReadSQL().QueryContext(ctx, `
 		SELECT id, json_extract(structured_usage, '$.measurements')
 		FROM usage_events WHERE id IN (`+placeholders(len(ids))+`)`, ids...)
 	if err != nil {

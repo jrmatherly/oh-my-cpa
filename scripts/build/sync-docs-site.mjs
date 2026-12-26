@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GITHUB_URL, SITE_ORIGIN } from '../../apps/site/site-meta.mjs';
+import { isEntryPoint } from './is-entry-point.mjs';
 
 const GITHUB_WEB = GITHUB_URL;
 export { SITE_ORIGIN };
@@ -630,7 +631,7 @@ export async function syncDocsSite({ repoRoot, docsAppDir = path.join(repoRoot, 
 }
 
 const selfPath = fileURLToPath(import.meta.url);
-if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(selfPath)) {
+if (isEntryPoint(import.meta.url)) {
   const repoRoot = path.resolve(path.dirname(selfPath), '..', '..');
   const result = await syncDocsSite({ repoRoot });
   console.log(`synced ${result.pageCount} MDX pages to ${path.relative(repoRoot, result.contentDir)}`);

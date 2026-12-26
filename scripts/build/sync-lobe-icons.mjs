@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isEntryPoint } from './is-entry-point.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const require = createRequire(path.join(root, 'apps', 'web', 'package.json'));
@@ -52,6 +53,6 @@ export function syncLobeIcons({ quiet = false } = {}) {
   if (!quiet) console.log(`synced ${icons.size} Lobe icons to apps/web/public/lobe-icons`);
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isEntryPoint(import.meta.url)) {
   syncLobeIcons();
 }

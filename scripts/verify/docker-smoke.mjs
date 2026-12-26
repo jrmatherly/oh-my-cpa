@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { isEntryPoint } from '../build/is-entry-point.mjs';
 
 function executeDocker(...args) {
   try {
@@ -211,7 +210,7 @@ export async function verifyUpdaterInstall(image) {
   }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isEntryPoint(import.meta.url)) {
   const image = process.argv[2] ?? 'oh-my-cpa:release-test';
   await verifyUpdaterRoleProbe(image);
   await verifyUpdaterInstall(image);

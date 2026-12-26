@@ -1209,6 +1209,7 @@ func (r *Repository) AggregateUsageFacts(ctx context.Context, batchSize int) (in
 	if batchSize <= 0 {
 		batchSize = 5000
 	}
+	ctx = withUsageEventsKeptContext(ctx)
 	tx, err := r.SQL().BeginTx(ctx, nil)
 	if err != nil {
 		return 0, fmt.Errorf("begin usage fold: %w", err)
@@ -1628,7 +1629,7 @@ func (r *Repository) FirstUsageRecordMS(ctx context.Context, instanceID string) 
 		return nil, errors.New("repository is not initialized")
 	}
 	var value *int64
-	err := r.SQL().QueryRowContext(ctx, `
+	err := r.ReadSQL().QueryRowContext(ctx, `
 		SELECT MIN(first_ms) FROM (
 			SELECT MIN(bucket_start_ms) AS first_ms FROM `+usageFactsFineTable+` WHERE instance_id = ?1
 			UNION ALL
@@ -1646,7 +1647,7 @@ func (r *Repository) LifecycleHorizonMS(ctx context.Context, policy string) (int
 	if r == nil || r.SQL() == nil {
 		return 0, errors.New("repository is not initialized")
 	}
-	return lifecycleHorizonMS(ctx, r.SQL(), policy)
+	return lifecycleHorizonMS(ctx, r.ReadSQL(), policy)
 }
 
 func lifecycleHorizonMS(ctx context.Context, q sqlQuerier, policy string) (int64, error) {

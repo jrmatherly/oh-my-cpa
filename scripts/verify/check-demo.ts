@@ -24,6 +24,7 @@ import { existsSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ensureDemoDataset } from '../build/generate-demo-data.mjs';
+import { isEntryPoint } from '../build/is-entry-point.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -172,6 +173,6 @@ export async function runDemoCheck(root = ROOT): Promise<number> {
   }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isEntryPoint(import.meta.url)) {
   process.exitCode = await runDemoCheck();
 }

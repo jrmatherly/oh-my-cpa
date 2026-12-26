@@ -46,9 +46,9 @@ import (
 // `WITH` is deliberately absent. A common table expression can introduce an
 // `UPDATE`, `DELETE` or `INSERT`, so its first keyword does not tell you what the
 // statement does - and treating it as a read would let a write through, which is the
-// direction this classifier must never fail in. The one `WITH` in this repository
-// selects from a `VALUES` list and therefore pays one wait during a rebuild for a
-// guarantee that holds without anyone having to re-check it.
+// direction this classifier must never fail in. A `WITH` that only selects therefore
+// pays one wait during a rebuild, for a guarantee that holds without anyone having to
+// re-check it. It still leaves the read caches alone, see isReadOnlyWith.
 var readKeywords = map[string]bool{
 	"SELECT":  true,
 	"VALUES":  true,
@@ -216,8 +216,8 @@ func nextSQLToken(s string) (string, string) {
 //
 // So any semicolon at all is treated as a possible second statement. A false positive
 // costs one wait behind a rebuild, and this repository pays it in exactly the places that
-// deserve it: the multi-statement strings in `pricing_catalog.go` and the migration
-// scripts are writes, and they run inside a transaction that has already passed the gate.
+// deserve it: the migration scripts are writes, and they run inside a
+// transaction that has already passed the gate.
 // No read in this repository contains a semicolon.
 func hasStatementSeparator(query string) bool {
 	return strings.ContainsRune(query, ';')
@@ -294,6 +294,21 @@ func isUsageEventAppendContext(ctx context.Context) bool {
 	return marked
 }
 
+// usageEventsKeptContextKey marks a transaction that reads usage_events and writes only
+// tables no read cache holds: temporary ones, usage totals or prices. The classifier cannot
+// tell that from the text of a WITH ... INSERT or a CREATE TEMP TABLE, and would discard
+// every read cache. A write to a cached table inside such a transaction would go unnoticed.
+type usageEventsKeptContextKey struct{}
+
+func withUsageEventsKeptContext(ctx context.Context) context.Context {
+	return context.WithValue(ctx, usageEventsKeptContextKey{}, true)
+}
+
+func isUsageEventsKeptContext(ctx context.Context) bool {
+	marked, _ := ctx.Value(usageEventsKeptContextKey{}).(bool)
+	return marked
+}
+
 // containsFoldASCII reports whether haystack contains lowerNeedle (which must be
 // lowercase ASCII) using ASCII case-insensitive matching without allocating.
 func containsFoldASCII(haystack, lowerNeedle string) bool {
@@ -330,6 +345,17 @@ func containsFoldASCII(haystack, lowerNeedle string) bool {
 		}
 	}
 	return false
+}
+
+// isReadOnlyWith reports whether a WITH statement names none of the keywords it could write
+// with. A column such as updated_at makes it answer no, which only discards a cache.
+func isReadOnlyWith(query string) bool {
+	for _, keyword := range []string{"insert", "update", "delete", "replace"} {
+		if containsFoldASCII(query, keyword) {
+			return false
+		}
+	}
+	return true
 }
 
 type txControlKind uint8
@@ -398,6 +424,9 @@ func classifyStatementAndMutations(ctx context.Context, query string) (bool, mut
 	if ctrl := classifyTxControl(keyword, rest); ctrl != txControlNone {
 		return true, 0, ctrl
 	}
+	if isUsageEventsKeptContext(ctx) || (keyword == "WITH" && isReadOnlyWith(query)) {
+		return true, 0, txControlNone
+	}
 	switch keyword {
 	case "INSERT", "UPDATE", "DELETE", "REPLACE", "WITH":
 		var domains mutationDomain
@@ -426,9 +455,18 @@ func classifyStatementAndMutations(ctx context.Context, query string) (bool, mut
 			}
 		}
 		return true, domains, txControlNone
+	case "VACUUM":
+		// VACUUM INTO writes a copy to another file, as a backup does.
+		if target, _ := nextSQLToken(rest); strings.EqualFold(target, "INTO") {
+			return true, 0, txControlNone
+		}
+		return true, mutAllDomains, txControlNone
 	case "PRAGMA":
 		// The whole rest of the statement must be the name, so any argument is a possible write.
-		if queryPragmas[strings.TrimSpace(rest)] {
+		// The planner's pragmas write only its own statistics, and incremental_vacuum only
+		// returns free pages, whatever their argument.
+		name, _ := nextSQLToken(rest)
+		if queryPragmas[strings.TrimSpace(rest)] || name == "optimize" || name == "analysis_limit" || name == "incremental_vacuum" {
 			return true, 0, txControlNone
 		}
 		return true, mutAllDomains, txControlNone

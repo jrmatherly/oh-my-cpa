@@ -54,7 +54,7 @@ func (r *Repository) AnalyticsWatermark(ctx context.Context, instanceID string) 
 		Revision:     r.AnalyticsRevision(),
 		MetaRevision: r.AnalyticsMetaRevision(),
 	}
-	err := r.SQL().QueryRowContext(ctx, `
+	err := r.ReadSQL().QueryRowContext(ctx, `
 		SELECT
 			COALESCE((SELECT MAX(id) FROM usage_events), 0),
 			COALESCE((SELECT MIN(id) FROM usage_events), 0),
@@ -86,7 +86,7 @@ func (r *Repository) MinUsageEventTimestampAfterID(ctx context.Context, instance
 		return 0, false, errors.New("repository is not initialized")
 	}
 	var value sql.NullInt64
-	if err := r.SQL().QueryRowContext(ctx, `
+	if err := r.ReadSQL().QueryRowContext(ctx, `
 		SELECT MIN(timestamp_ms)
 		FROM usage_events INDEXED BY idx_usage_events_instance_id
 		WHERE instance_id = ?1 AND id > ?2
@@ -116,7 +116,7 @@ func (r *Repository) HasUsageEventsInRanges(ctx context.Context, instanceID stri
 			continue
 		}
 		var exists bool
-		if err := r.SQL().QueryRowContext(ctx, `
+		if err := r.ReadSQL().QueryRowContext(ctx, `
 			SELECT EXISTS(
 				SELECT 1 FROM usage_events INDEXED BY idx_usage_events_instance_time
 				WHERE instance_id = ?1 AND timestamp_ms >= ?2 AND timestamp_ms <= ?3

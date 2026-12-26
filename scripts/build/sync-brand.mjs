@@ -20,6 +20,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isEntryPoint } from './is-entry-point.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -164,8 +165,7 @@ export function syncBrand({ quiet = false, check = false } = {}) {
   return stale;
 }
 
-const invokedDirectly = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-if (invokedDirectly) {
+if (isEntryPoint(import.meta.url)) {
   const stale = syncBrand({ check: process.argv.includes('--check') });
   if (stale.length > 0) {
     console.error(`brand artwork is stale, run \`pnpm sync-brand\`: ${stale.join(', ')}`);
