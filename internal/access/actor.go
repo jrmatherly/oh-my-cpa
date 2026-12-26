@@ -31,7 +31,7 @@ type Actor struct {
 var (
 	// ManagementKey is a shared key, so it names no person.
 	ManagementKey = Actor{Kind: KindManagementKey, Role: RoleAdmin}
-	// System is work that no request asked for.
+	// System is the console acting by itself, or work with no request behind it.
 	System = Actor{Kind: KindSystem}
 )
 
@@ -41,9 +41,11 @@ func WithActor(ctx context.Context, actor Actor) context.Context {
 	return context.WithValue(ctx, actorKey{}, actor)
 }
 
-// ActorFrom reports false for a context that never passed through a request. A request
-// without a sign-in reports true with the zero Actor.
-func ActorFrom(ctx context.Context) (Actor, bool) {
-	actor, ok := ctx.Value(actorKey{}).(Actor)
-	return actor, ok
+// ActorFrom returns System for a context that never passed through a request, and the zero
+// Actor for a request without a sign-in.
+func ActorFrom(ctx context.Context) Actor {
+	if actor, ok := ctx.Value(actorKey{}).(Actor); ok {
+		return actor
+	}
+	return System
 }

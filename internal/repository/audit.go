@@ -56,11 +56,7 @@ func (r *Repository) RecordAuditEvent(ctx context.Context, event AuditEvent) (in
 	requestID := security.RedactText(strings.TrimSpace(event.RequestID))
 	sourceSummary := security.RedactText(strings.TrimSpace(event.SourceSummary))
 
-	actor, hasActor := access.ActorFrom(ctx)
-	if !hasActor {
-		actor = access.System
-	}
-	if actor != (access.Actor{}) {
+	if actor := access.ActorFrom(ctx); actor != (access.Actor{}) {
 		details := make(map[string]any, len(event.Details)+1)
 		maps.Copy(details, event.Details)
 		details["actor"] = actor

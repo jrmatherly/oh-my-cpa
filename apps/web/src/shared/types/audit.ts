@@ -161,7 +161,7 @@ export interface AuditActor {
   name?: string;
 }
 
-/** The recorded actor, or undefined for an older event, a failed sign-in or an unknown shape. */
+/** The recorded actor, or undefined for an older event, a request without a sign-in or an unknown shape. */
 export function auditActor(details: Record<string, unknown> | undefined): AuditActor | undefined {
   const actor = details?.actor as AuditActor | null | undefined;
   return actor && ACTOR_KINDS.includes(actor.kind) ? actor : undefined;

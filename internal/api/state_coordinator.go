@@ -2225,14 +2225,13 @@ func (h *Handler) buildPendingAuditRecord(request *http.Request, action, targetT
 		}
 		clonedDetails["client_request_id"] = clientID
 	}
-	actor, _ := access.ActorFrom(request.Context())
 	return statecoord.PendingAuditRecord{
 		Action:        action,
 		TargetType:    targetType,
 		TargetID:      targetID,
 		RequestID:     getOrGenerateRequestID(request),
 		SourceSummary: requestSourceSummary(request),
-		Actor:         actor,
+		Actor:         access.ActorFrom(request.Context()),
 		Details:       clonedDetails,
 	}
 }

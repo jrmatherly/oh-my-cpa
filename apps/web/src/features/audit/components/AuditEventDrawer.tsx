@@ -43,8 +43,8 @@ function actorLabel(actor: AuditActor, t: TFunc): string {
  * One audit entry in full, in the Drawer every other console record opens in.
  *
  * The row is a reading (what, on what, how it ended); everything a reader needs to act on
- * an entry - the action code, the request that carried it, where it came from and the
- * detail it recorded - lives here, with the two questions an entry raises one click away:
+ * an entry - who acted, the action code, the request that carried it, where it came from
+ * and the detail it recorded - lives here, with the two questions an entry raises one click away:
  * what else happened to this target, and what else did this request do.
  */
 export const AuditEventDrawer: React.FC<AuditEventDrawerProps> = ({ event, pager, onClose, onSearch }) => {

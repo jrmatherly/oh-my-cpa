@@ -82,7 +82,7 @@ var ManagementKey = Actor{Kind: KindManagementKey, Role: RoleAdmin}
 var System = Actor{Kind: KindSystem}
 
 func WithActor(ctx context.Context, actor Actor) context.Context
-func ActorFrom(ctx context.Context) (Actor, bool)
+func ActorFrom(ctx context.Context) Actor // System without a request
 ```
 
 The zero `Actor` means "nobody has signed in".

@@ -16,7 +16,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/oh-my-cpa/oh-my-cpa/internal/access"
 	appcrypto "github.com/oh-my-cpa/oh-my-cpa/internal/crypto"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/outbound"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/repository"
@@ -302,7 +301,7 @@ func (m *Manager) automationTick(now time.Time) {
 	}
 }
 
-// RunAutomatic starts the automatic backup now. The job outlives ctx, which only names who asked.
+// RunAutomatic starts the automatic backup now. The job outlives ctx.
 func (m *Manager) RunAutomatic(ctx context.Context) (Job, error) {
 	return m.runAutomatic(ctx, time.Now(), false)
 }
@@ -324,11 +323,7 @@ func (m *Manager) runAutomatic(ctx context.Context, now time.Time, onlyDue bool)
 	if err != nil {
 		return Job{}, err
 	}
-	admission := m.lifecycle
-	if actor, ok := access.ActorFrom(ctx); ok {
-		admission = access.WithActor(admission, actor)
-	}
-	if err := m.audit(admission, "automation.run", job.ID, "admitted"); err != nil {
+	if err := m.audit(ctx, "automation.run", job.ID, "admitted"); err != nil {
 		m.failed(job, err)
 		m.release()
 		return Job{}, err
