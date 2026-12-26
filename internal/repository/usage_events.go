@@ -313,7 +313,7 @@ func (r *Repository) countUsageEventsIngestedAfter(ctx context.Context, filter U
 	}
 	query := `SELECT COUNT(1) FROM ` + from + ` WHERE ` + strings.Join(where, " AND ")
 	var count int64
-	if err := r.SQL().QueryRowContext(ctx, query, args...).Scan(&count); err != nil {
+	if err := r.ReadSQL().QueryRowContext(ctx, query, args...).Scan(&count); err != nil {
 		return 0, fmt.Errorf("count usage events ingested since id: %w", err)
 	}
 	return count, nil
@@ -1297,7 +1297,7 @@ func (r *Repository) resolveEventCursor(ctx context.Context, instanceID string, 
 		return cursor, nil
 	}
 	var timestampMS int64
-	err := r.SQL().QueryRowContext(ctx,
+	err := r.ReadSQL().QueryRowContext(ctx,
 		`SELECT timestamp_ms FROM usage_events WHERE instance_id = ? AND id = ?`,
 		instanceID, cursor.ID).Scan(&timestampMS)
 	if errors.Is(err, sql.ErrNoRows) {

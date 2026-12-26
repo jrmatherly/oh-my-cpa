@@ -1629,7 +1629,7 @@ func (r *Repository) FirstUsageRecordMS(ctx context.Context, instanceID string) 
 		return nil, errors.New("repository is not initialized")
 	}
 	var value *int64
-	err := r.SQL().QueryRowContext(ctx, `
+	err := r.ReadSQL().QueryRowContext(ctx, `
 		SELECT MIN(first_ms) FROM (
 			SELECT MIN(bucket_start_ms) AS first_ms FROM `+usageFactsFineTable+` WHERE instance_id = ?1
 			UNION ALL

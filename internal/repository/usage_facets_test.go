@@ -318,16 +318,16 @@ func TestUsageFacetIndexSurvivesWritesDuringItsScan(t *testing.T) {
 				t.Fatal(err)
 			}
 			firstDay, lastDay, _ := wholeUTCDaysInside(from, to)
-			tx, snap, maxID, isSettled, err := repo.beginFacetRead(ctx, "default")
-			if err != nil || !isSettled {
-				t.Fatalf("begin: settled=%v err=%v", isSettled, err)
+			read, err := repo.beginFacetRead(ctx, "default")
+			if err != nil || !read.isSettled {
+				t.Fatalf("begin: settled=%v err=%v", read.isSettled, err)
 			}
 			if err := test.write(ctx, repo); err != nil {
 				t.Fatal(err)
 			}
 			totals := newFacetDimCounts()
-			isCovered, err := repo.ensureFacetDays(ctx, tx, "default", firstDay, lastDay, snap, maxID, &totals)
-			_ = tx.Rollback()
+			isCovered, err := repo.ensureFacetDays(ctx, read, "default", firstDay, lastDay, &totals)
+			_ = read.tx.Rollback()
 			if err != nil || !isCovered {
 				t.Fatalf("scan: covered=%v err=%v", isCovered, err)
 			}
@@ -397,6 +397,27 @@ func TestUsageFacetsWaiterTakesOverACanceledScan(t *testing.T) {
 	}
 }
 
+func TestFacetReadIsNotSettledWhileAWriteIsOpen(t *testing.T) {
+	t.Parallel()
+	repo := performanceRepository(t, 5)
+	for _, isWriting := range []bool{true, false} {
+		if isWriting {
+			repo.db.writeGate.beginMutation()
+		}
+		read, err := repo.beginFacetRead(context.Background(), "default")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = read.tx.Rollback()
+		if isWriting {
+			repo.db.writeGate.abortMutation()
+		}
+		if read.isSettled == isWriting {
+			t.Errorf("settled = %v while a write is open = %v", read.isSettled, isWriting)
+		}
+	}
+}
+
 func TestUsageFacetIndexCoversAWindowOlderThanAFullIndex(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -406,13 +427,13 @@ func TestUsageFacetIndexCoversAWindowOlderThanAFullIndex(t *testing.T) {
 		{lastDay - facetMaxCachedDaysPerInstance + 1, lastDay},
 		{lastDay - 300, lastDay - 290},
 	} {
-		tx, snap, maxID, _, err := repo.beginFacetRead(ctx, "default")
+		read, err := repo.beginFacetRead(ctx, "default")
 		if err != nil {
 			t.Fatal(err)
 		}
 		totals := newFacetDimCounts()
-		isCovered, err := repo.ensureFacetDays(ctx, tx, "default", window.firstDay, window.lastDay, snap, maxID, &totals)
-		_ = tx.Rollback()
+		isCovered, err := repo.ensureFacetDays(ctx, read, "default", window.firstDay, window.lastDay, &totals)
+		_ = read.tx.Rollback()
 		if err != nil || !isCovered {
 			t.Fatalf("days %d to %d: covered=%v err=%v, so the caller scans them again", window.firstDay, window.lastDay, isCovered, err)
 		}
@@ -447,6 +468,13 @@ func TestUsageFacetsAnswerWithoutAReadPool(t *testing.T) {
 	facets, err := repo.GetUsageFacets(ctx, "default", 1700000000000-day, 1700000000000+2*day)
 	if err != nil || len(facets.Models) != 1 || facets.Models[0].Requests != 2 {
 		t.Fatalf("models = %+v, err = %v", facets.Models, err)
+	}
+	if _, err := repo.InsertUsageEvents(ctx, []usage.Event{{InstanceID: "default", EventKey: "late", Model: "gpt-5", TimestampMS: 1700000000000}}); err != nil {
+		t.Fatal(err)
+	}
+	facets, err = repo.GetUsageFacets(ctx, "default", 1700000000000-day, 1700000000000+2*day)
+	if err != nil || len(facets.Models) != 1 || facets.Models[0].Requests != 3 {
+		t.Fatalf("after a new request: models = %+v, err = %v", facets.Models, err)
 	}
 }
 

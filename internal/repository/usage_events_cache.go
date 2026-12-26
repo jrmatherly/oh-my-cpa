@@ -766,66 +766,73 @@ func (r *Repository) catchUpFacetDayIndex(
 	idx.watermarkID = newWatermark
 }
 
-// beginFacetRead opens the transaction one facet read runs in. When isSettled is true, the
-// transaction shows exactly the data that snap describes, so its results may be cached under
-// snap however many writes land before they are ready. The order of the reads proves that: the
-// first query fixes what the transaction sees, and the same versions with no writer active on
-// both sides of it mean no commit fell in between.
-func (r *Repository) beginFacetRead(ctx context.Context, instanceID string) (tx *sql.Tx, snap mutationSnapshot, maxID int64, isSettled bool, err error) {
+// facetRead is one open facet transaction. When isSettled is true, the transaction shows
+// exactly the data that snap describes, so its results may be cached under snap however many
+// writes land before they are ready.
+type facetRead struct {
+	tx        *sql.Tx
+	snap      mutationSnapshot
+	maxID     int64
+	isSettled bool
+}
+
+// beginFacetRead opens the transaction one facet read runs in. The order of its reads proves
+// isSettled: the first query fixes what the transaction sees, and the same versions with no
+// writer active on both sides of it mean no commit fell in between.
+func (r *Repository) beginFacetRead(ctx context.Context, instanceID string) (facetRead, error) {
 	for attempt := 1; ; attempt++ {
-		tx, err = r.ReadSQL().BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+		tx, err := r.ReadSQL().BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 		if err != nil {
-			return nil, mutationSnapshot{}, 0, false, fmt.Errorf("begin usage facet read: %w", err)
+			return facetRead{}, fmt.Errorf("begin usage facet read: %w", err)
 		}
+		read := facetRead{tx: tx}
 		before, hasGate := r.mutationSnap()
-		if err = tx.QueryRowContext(ctx,
-			`SELECT COALESCE(MAX(id), 0) FROM usage_events WHERE instance_id = ?`, instanceID).Scan(&maxID); err != nil {
+		if err := tx.QueryRowContext(ctx,
+			`SELECT COALESCE(MAX(id), 0) FROM usage_events WHERE instance_id = ?`, instanceID).Scan(&read.maxID); err != nil {
 			_ = tx.Rollback()
-			return nil, mutationSnapshot{}, 0, false, fmt.Errorf("read usage facet head id: %w", err)
+			return facetRead{}, fmt.Errorf("read usage facet head id: %w", err)
 		}
-		snap, _ = r.mutationSnap()
-		isSettled = hasGate && before.activeWriters == 0 && snap == before
-		if isSettled || !hasGate || attempt == facetSettleAttempts {
-			return tx, snap, maxID, isSettled, nil
+		read.snap, _ = r.mutationSnap()
+		read.isSettled = hasGate && before.activeWriters == 0 && read.snap == before
+		if read.isSettled || !hasGate || attempt == facetSettleAttempts {
+			return read, nil
 		}
 		_ = tx.Rollback()
 		select {
 		case <-ctx.Done():
-			return nil, mutationSnapshot{}, 0, false, ctx.Err()
+			return facetRead{}, ctx.Err()
 		case <-time.After(facetSettleDelay):
 		}
 	}
 }
 
-// ensureFacetDays brings the day index to the state tx shows, scanning only the days it
+// ensureFacetDays brings the day index to the state a settled read shows, scanning only the days it
 // lacks, and adds the requested days to totals. It leaves totals alone and reports false
 // when a day has too many distinct values to index. The caller holds facetBuild.
 func (r *Repository) ensureFacetDays(
 	ctx context.Context,
-	tx *sql.Tx,
+	read facetRead,
 	instanceID string,
 	firstDay, lastDay int64,
-	snap mutationSnapshot,
-	maxID int64,
 	totals *facetDimCounts,
 ) (isCovered bool, err error) {
 	cache := r.readCache()
 	cache.mu.Lock()
 	index := cache.facetDays[instanceID]
-	isBehind := index != nil && index.dirtySeq == snap.usageDirtySeq && index.watermarkID < maxID
+	isBehind := index != nil && index.dirtySeq == read.snap.usageDirtySeq && index.watermarkID < read.maxID
 	var watermarkID int64
 	if isBehind {
 		watermarkID = index.watermarkID
 	}
 	cache.mu.Unlock()
 	if isBehind {
-		r.catchUpFacetDayIndex(ctx, tx, instanceID, snap.usageDirtySeq, watermarkID)
+		r.catchUpFacetDayIndex(ctx, read.tx, instanceID, read.snap.usageDirtySeq, watermarkID)
 	}
 
 	missingFrom, missingTo := firstDay, lastDay
 	cache.mu.Lock()
 	index = cache.facetDays[instanceID]
-	if index != nil && index.dirtySeq == snap.usageDirtySeq && index.watermarkID == maxID {
+	if index != nil && index.dirtySeq == read.snap.usageDirtySeq && index.watermarkID == read.maxID {
 		for missingFrom <= missingTo && index.days[missingFrom] != nil {
 			missingFrom++
 		}
@@ -836,10 +843,10 @@ func (r *Repository) ensureFacetDays(
 	cache.mu.Unlock()
 	if missingFrom <= missingTo {
 		scanned := make(map[int64]*facetDayBucket, int(missingTo-missingFrom+1))
-		if err := scanFacetsRange(ctx, tx, instanceID, missingFrom*DayBucketMS, (missingTo+1)*DayBucketMS-1, nil, scanned); err != nil {
+		if err := scanFacetsRange(ctx, read.tx, instanceID, missingFrom*DayBucketMS, (missingTo+1)*DayBucketMS-1, nil, scanned); err != nil {
 			return false, err
 		}
-		r.storeFacetDayBuckets(instanceID, missingFrom, missingTo, scanned, maxID, snap)
+		r.storeFacetDayBuckets(instanceID, missingFrom, missingTo, scanned, read.maxID, read.snap)
 	}
 
 	cache.mu.Lock()
@@ -868,38 +875,27 @@ func (index *facetInstanceIndex) trimOldestDays() {
 	}
 }
 
-// facetRead is one open facet transaction and what is already known about its window.
-type facetRead struct {
-	tx        *sql.Tx
-	snap      mutationSnapshot
-	isSettled bool
-	isCovered bool
-}
-
 // openFacetRead begins a facet read and, when canIndex is set, answers the whole days from
 // the index. It holds facetBuild only while it runs, never when it returns the transaction.
-func (r *Repository) openFacetRead(ctx context.Context, instanceID string, firstDay, lastDay int64, canIndex bool, totals *facetDimCounts) (facetRead, error) {
+func (r *Repository) openFacetRead(ctx context.Context, instanceID string, firstDay, lastDay int64, canIndex bool, totals *facetDimCounts) (read facetRead, isCovered bool, err error) {
 	if canIndex {
 		build := r.readCache().facetBuild
 		select {
 		case build <- struct{}{}:
 			defer func() { <-build }()
 		case <-ctx.Done():
-			return facetRead{}, ctx.Err()
+			return facetRead{}, false, ctx.Err()
 		}
 	}
-	tx, snap, maxID, isSettled, err := r.beginFacetRead(ctx, instanceID)
+	read, err = r.beginFacetRead(ctx, instanceID)
+	if err != nil || !canIndex || !read.isSettled {
+		return read, false, err
+	}
+	isCovered, err = r.ensureFacetDays(ctx, read, instanceID, firstDay, lastDay, totals)
 	if err != nil {
-		return facetRead{}, err
+		_ = read.tx.Rollback()
 	}
-	read := facetRead{tx: tx, snap: snap, isSettled: isSettled}
-	if canIndex && isSettled {
-		if read.isCovered, err = r.ensureFacetDays(ctx, tx, instanceID, firstDay, lastDay, snap, maxID, totals); err != nil {
-			_ = tx.Rollback()
-			return facetRead{}, err
-		}
-	}
-	return read, nil
+	return read, isCovered, err
 }
 
 func (r *Repository) getUsageFacetsCached(ctx context.Context, instanceID string, fromMS, toMS int64) (UsageFacets, error) {
@@ -972,14 +968,14 @@ func (r *Repository) getUsageFacetsCached(ctx context.Context, instanceID string
 	firstDay, lastDay, hasWholeDays := wholeUTCDaysInside(fromMS, toMS)
 	canIndex := hasGate && hasWholeDays && lastDay-firstDay < facetMaxCachedDaysPerInstance
 	totals := newFacetDimCounts()
-	read, err := r.openFacetRead(ctx, instanceID, firstDay, lastDay, canIndex, &totals)
+	read, isCovered, err := r.openFacetRead(ctx, instanceID, firstDay, lastDay, canIndex, &totals)
 	if err != nil {
 		return emptyUsageFacets(), err
 	}
 	defer func() { _ = read.tx.Rollback() }()
 
 	unread := []UsageTimeRange{{FromMS: fromMS, ToMS: toMS}}
-	if read.isCovered {
+	if isCovered {
 		unread = []UsageTimeRange{
 			{FromMS: fromMS, ToMS: firstDay*DayBucketMS - 1},
 			{FromMS: (lastDay + 1) * DayBucketMS, ToMS: toMS},

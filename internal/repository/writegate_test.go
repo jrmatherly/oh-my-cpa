@@ -42,7 +42,7 @@ func TestClassifyStatement(t *testing.T) {
 		"-- a leading comment\nINSERT INTO probe(id) VALUES (1)",
 		"/* block */ DELETE FROM probe",
 		// A CTE can introduce a write and its first keyword does not say which, so WITH
-		// is gated whether or not the statement selects. The one WITH in this repository
+		// is gated whether or not the statement selects. One that only selects
 		// pays a wait during a rebuild for a guarantee that needs no re-checking.
 		`WITH day_range(day_index) AS (SELECT 1) SELECT * FROM day_range`,
 		`WITH x AS (SELECT 1) DELETE FROM probe`,
@@ -854,6 +854,10 @@ func TestClassifyStatementMutationDomains(t *testing.T) {
 		{`UPDATE OR REPLACE cpa_instances SET id = 'other'`, mutAllDomains},
 		{`WITH doomed AS (SELECT 'default') DELETE FROM cpa_instances WHERE id IN (SELECT * FROM doomed)`, mutAllDomains},
 		{"\ufeffDELETE FROM usage_events WHERE id = 1", mutUsageEventsDirty},
+		{`WITH recent AS (SELECT * FROM usage_events) SELECT COUNT(*) FROM recent`, 0},
+		{`WITH recent AS (SELECT * FROM usage_events) Insert INTO totals SELECT * FROM recent`, mutUsageEventsDirty},
+		{`WITH old AS (SELECT 1) UPDATE usage_events SET model = ''`, mutUsageEventsDirty},
+		{`WITH old AS (SELECT 1) REPLACE INTO usage_events SELECT * FROM old`, mutUsageEventsDirty},
 		{`PRAGMA page_count`, 0},
 		{`PRAGMA page_size = 4096`, mutAllDomains},
 		{`PRAGMA page_size(4096)`, mutAllDomains},

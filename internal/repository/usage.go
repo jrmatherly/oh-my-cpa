@@ -442,7 +442,7 @@ func (r *Repository) CountPendingUsageInbox(ctx context.Context) (int64, error) 
 		return 0, errors.New("repository is not initialized")
 	}
 	var pending int64
-	if err := r.SQL().QueryRowContext(ctx,
+	if err := r.ReadSQL().QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM usage_inboxes WHERE status = '`+InboxPending+`'`).Scan(&pending); err != nil {
 		return 0, fmt.Errorf("count pending usage inbox: %w", err)
 	}

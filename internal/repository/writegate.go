@@ -46,9 +46,9 @@ import (
 // `WITH` is deliberately absent. A common table expression can introduce an
 // `UPDATE`, `DELETE` or `INSERT`, so its first keyword does not tell you what the
 // statement does - and treating it as a read would let a write through, which is the
-// direction this classifier must never fail in. The one `WITH` in this repository
-// selects from a `VALUES` list and therefore pays one wait during a rebuild for a
-// guarantee that holds without anyone having to re-check it.
+// direction this classifier must never fail in. A `WITH` that only selects therefore
+// pays one wait during a rebuild, for a guarantee that holds without anyone having to
+// re-check it. It still leaves the read caches alone, see isReadOnlyWith.
 var readKeywords = map[string]bool{
 	"SELECT":  true,
 	"VALUES":  true,
@@ -346,6 +346,17 @@ func containsFoldASCII(haystack, lowerNeedle string) bool {
 	return false
 }
 
+// isReadOnlyWith reports whether a WITH statement names none of the keywords it could write
+// with. A column such as updated_at makes it answer no, which only discards a cache.
+func isReadOnlyWith(query string) bool {
+	for _, keyword := range []string{"insert", "update", "delete", "replace"} {
+		if containsFoldASCII(query, keyword) {
+			return false
+		}
+	}
+	return true
+}
+
 type txControlKind uint8
 
 const (
@@ -412,7 +423,7 @@ func classifyStatementAndMutations(ctx context.Context, query string) (bool, mut
 	if ctrl := classifyTxControl(keyword, rest); ctrl != txControlNone {
 		return true, 0, ctrl
 	}
-	if isUsageEventsKeptContext(ctx) {
+	if isUsageEventsKeptContext(ctx) || (keyword == "WITH" && isReadOnlyWith(query)) {
 		return true, 0, txControlNone
 	}
 	switch keyword {

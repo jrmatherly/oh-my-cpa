@@ -324,7 +324,7 @@ func (r *Repository) ClientKeyMasksFor(ctx context.Context, instanceID string, k
 			), '')`)
 			args = append(args, fingerprint, fingerprint, instanceID)
 		}
-		rows, err := r.SQL().QueryContext(ctx, sqlBuf.String(), args...)
+		rows, err := r.ReadSQL().QueryContext(ctx, sqlBuf.String(), args...)
 		if err != nil {
 			return nil, fmt.Errorf("resolve client key masks: %w", err)
 		}

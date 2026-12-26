@@ -10,7 +10,9 @@ import (
 	"time"
 
 	"github.com/oh-my-cpa/oh-my-cpa/internal/domain"
+	"github.com/oh-my-cpa/oh-my-cpa/internal/pluginregistry"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/pricing"
+	"github.com/oh-my-cpa/oh-my-cpa/internal/quota"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/usage"
 )
 
@@ -637,6 +639,10 @@ func TestCachedClientsFitDefaultQueryTimeout(t *testing.T) {
 func TestConsoleReadsDoNotWaitForTheWriteConnection(t *testing.T) {
 	t.Parallel()
 	repo := performanceRepository(t, 50)
+	if _, err := repo.SQL().Exec(`UPDATE usage_events SET api_key_mask = 'sk-****', executor_type = 'plugin:' || ?`, pluginregistry.WorkBuddyOAuthID); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := repo.mutationSnap()
 	busy, err := repo.SQL().Conn(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -673,6 +679,42 @@ func TestConsoleReadsDoNotWaitForTheWriteConnection(t *testing.T) {
 			_, err := repo.ClientKeyAliasesFor(ctx, "default", []string{"group"})
 			return err
 		},
+		"new requests since the last poll": func(ctx context.Context) error {
+			page, err := repo.ListUsageEvents(ctx, UsageEventFilter{InstanceID: "default", FromMS: from, ToMS: to, Limit: 10, SinceID: 40})
+			if err == nil && page.ArrivedCount != 10 {
+				return fmt.Errorf("arrived = %d, want 10", page.ArrivedCount)
+			}
+			return err
+		},
+		"request list from an old link": func(ctx context.Context) error {
+			// An id-only cursor for request 40, as the list handed out before it was sorted by time.
+			_, err := repo.ListUsageEvents(ctx, UsageEventFilter{InstanceID: "default", FromMS: from, ToMS: to, Limit: 10, Cursor: "NDA"})
+			return err
+		},
+		"plugin usage of listed requests": func(ctx context.Context) error {
+			_, err := repo.ListUsageEventsWithPluginUsage(ctx, UsageEventFilter{InstanceID: "default", FromMS: from, ToMS: to, Limit: 10})
+			return err
+		},
+		"requests waiting to be decoded": func(ctx context.Context) error {
+			_, err := repo.CountPendingUsageInbox(ctx)
+			return err
+		},
+		"first usage record": func(ctx context.Context) error {
+			_, err := repo.FirstUsageRecordMS(ctx, "default")
+			return err
+		},
+		"key masks": func(ctx context.Context) error {
+			_, err := repo.ClientKeyMasksFor(ctx, "default", []string{"group"})
+			return err
+		},
+		"quota window usage": func(ctx context.Context) error {
+			_, _, err := repo.QueryCapacityUsage(ctx, "auth", quota.QuotaWindow{ID: "five_hour"}, from, to)
+			return err
+		},
+		"quota window tail": func(ctx context.Context) error {
+			_, _, err := repo.QueryCapacityUsageSinceCycleStart(ctx, "auth", quota.QuotaWindow{ID: "five_hour"}, from, from, to)
+			return err
+		},
 	}
 	for name, read := range reads {
 		t.Run(name, func(t *testing.T) {
@@ -682,6 +724,9 @@ func TestConsoleReadsDoNotWaitForTheWriteConnection(t *testing.T) {
 				t.Fatalf("read while the write connection is busy: %v", err)
 			}
 		})
+	}
+	if after, _ := repo.mutationSnap(); after != before {
+		t.Errorf("reading moved the cache versions from %+v to %+v", before, after)
 	}
 }
 
