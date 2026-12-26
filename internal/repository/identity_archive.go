@@ -482,7 +482,7 @@ func (r *Repository) ListIdentityArchive(ctx context.Context, instanceID string)
 	}
 
 	credByIndex := make(map[string]ArchivedCredential)
-	credRows, err := r.SQL().QueryContext(ctx, `
+	credRows, err := r.ReadSQL().QueryContext(ctx, `
 		SELECT auth_index, kind, provider_key, oauth_provider, provider_family,
 		       provider_name, upstream_name, base_url, icon_id, file_name,
 		       display_name, masked_account, key_mask, is_ambiguous, updated_at_ms
@@ -525,7 +525,7 @@ func (r *Repository) ListIdentityArchive(ctx context.Context, instanceID string)
 		return credentials[i].AuthIndex < credentials[j].AuthIndex
 	})
 
-	provRows, err := r.SQL().QueryContext(ctx, `
+	provRows, err := r.ReadSQL().QueryContext(ctx, `
 		SELECT provider_key, kind, name, upstream_name, family, base_url,
 		       icon_id, logo, is_multi_portal, is_plugin_owned, is_ambiguous, updated_at_ms
 		FROM archived_providers
@@ -563,7 +563,7 @@ func (r *Repository) mergeDiscoveredResourceFallbacks(
 	instanceID string,
 	credByIndex map[string]ArchivedCredential,
 ) {
-	rows, err := r.SQL().QueryContext(ctx, `
+	rows, err := r.ReadSQL().QueryContext(ctx, `
 		SELECT d.cpa_auth_index,
 		       COUNT(1) AS cnt,
 		       MIN(d.cpa_resource_type),
@@ -689,7 +689,7 @@ func (r *Repository) mergeQuotaSnapshotFallbacks(
 	ctx context.Context,
 	credByIndex map[string]ArchivedCredential,
 ) {
-	rows, err := r.SQL().QueryContext(ctx, `
+	rows, err := r.ReadSQL().QueryContext(ctx, `
 		SELECT q.auth_index, q.provider
 		FROM quota_snapshots q
 		JOIN (

@@ -1056,7 +1056,7 @@ func (r *Repository) ResolveTrendsDimensionFilters(ctx context.Context, instance
 				args = []any{instanceID, instanceID, instanceID}
 			}
 		}
-		rows, err := r.SQL().QueryContext(ctx, sqlText, args...)
+		rows, err := r.ReadSQL().QueryContext(ctx, sqlText, args...)
 		if err != nil {
 			return nil, fmt.Errorf("resolve redacted %s filter: %w", dimension, err)
 		}

@@ -622,7 +622,7 @@ func (r *Repository) GetUsageEvent(ctx context.Context, id int64) (UsageEventRow
 	var costUSD sql.NullFloat64
 	var accounting, structuredUsage sql.NullString
 	var storedClientAgent string
-	err := r.SQL().QueryRowContext(ctx, `
+	err := r.ReadSQL().QueryRowContext(ctx, `
 		SELECT e.id, e.instance_id, e.event_key, e.request_id, e.timestamp_ms,
 		       e.provider, e.endpoint, e.executor_type, e.auth_type, e.auth_index, e.account_id,
 		       e.api_group_key, e.api_group_label, e.api_key_mask, e.source, e.model, e.model_alias, e.reasoning_effort,
@@ -689,7 +689,7 @@ func (r *Repository) CorrelatedErrorEvents(ctx context.Context, authIndex string
 	if windowMS <= 0 {
 		windowMS = 2 * 60 * 1000
 	}
-	rows, err := r.SQL().QueryContext(ctx, `
+	rows, err := r.ReadSQL().QueryContext(ctx, `
 		SELECT id, instance_id, event_key, provider, model, auth_index, status_code, code,
 		       body, retryable, auth_status, auth_disabled, auth_unavailable, quota_exceeded,
 		       quota_reason, next_retry_after_ms, next_recover_at_ms, backoff_level, timestamp_ms

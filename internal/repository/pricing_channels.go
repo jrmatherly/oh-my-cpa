@@ -15,7 +15,7 @@ func (r *Repository) ListChannelMultipliers(ctx context.Context) ([]pricing.Chan
 	if err := r.requirePricingSchema(ctx); err != nil {
 		return nil, err
 	}
-	rows, err := r.SQL().QueryContext(ctx, `SELECT channel, multiplier, note, updated_at_ms FROM pricing_channels ORDER BY channel`)
+	rows, err := r.ReadSQL().QueryContext(ctx, `SELECT channel, multiplier, note, updated_at_ms FROM pricing_channels ORDER BY channel`)
 	if err != nil {
 		return nil, fmt.Errorf("list channel multipliers: %w", err)
 	}

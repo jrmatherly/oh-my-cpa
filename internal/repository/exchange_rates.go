@@ -13,7 +13,7 @@ import (
 func (r *Repository) ReadExchangeRates(ctx context.Context) (exchangerate.Snapshot, error) {
 	snapshot := exchangerate.Snapshot{Rates: []exchangerate.Rate{}}
 	var raw string
-	err := r.SQL().QueryRowContext(ctx, `SELECT rates_json, updated_at_ms, attempted_at_ms, last_error FROM exchange_rate_cache WHERE id=1`).Scan(&raw, &snapshot.UpdatedAtMS, &snapshot.AttemptedAtMS, &snapshot.LastError)
+	err := r.ReadSQL().QueryRowContext(ctx, `SELECT rates_json, updated_at_ms, attempted_at_ms, last_error FROM exchange_rate_cache WHERE id=1`).Scan(&raw, &snapshot.UpdatedAtMS, &snapshot.AttemptedAtMS, &snapshot.LastError)
 	if errors.Is(err, sql.ErrNoRows) {
 		return snapshot, nil
 	}

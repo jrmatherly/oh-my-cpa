@@ -711,6 +711,103 @@ func TestConsoleReadsDoNotWaitForTheWriteConnection(t *testing.T) {
 			_, _, err := repo.QueryCapacityUsage(ctx, "auth", quota.QuotaWindow{ID: "five_hour"}, from, to)
 			return err
 		},
+		"active cooldowns": func(ctx context.Context) error {
+			_, err := repo.BatchCorrelatedCooldowns(ctx, []string{"auth"}, to)
+			return err
+		},
+		"model cooldowns": func(ctx context.Context) error {
+			_, err := repo.BatchModelCooldowns(ctx, []string{"auth"}, to, nil)
+			return err
+		},
+		"automatic pauses": func(ctx context.Context) error {
+			if _, err := repo.GetQuotaAutoPause(ctx, "auth"); err != nil {
+				return err
+			}
+			_, err := repo.BatchActiveQuotaAutoPauses(ctx, []string{"auth"})
+			return err
+		},
+		"quota history": func(ctx context.Context) error {
+			if _, err := repo.GetQuotaSnapshotHistory(ctx, "auth", 10); err != nil {
+				return err
+			}
+			_, err := repo.GetQuotaSnapshotHistoryBatch(ctx, []string{"auth"}, 10)
+			return err
+		},
+		"identity archive": func(ctx context.Context) error {
+			_, _, err := repo.ListIdentityArchive(ctx, "default")
+			return err
+		},
+		"warmup overview": func(ctx context.Context) error {
+			if _, err := repo.ListWarmupTasks(ctx, "default"); err != nil {
+				return err
+			}
+			if _, err := repo.ListWarmupMarks(ctx, "default"); err != nil {
+				return err
+			}
+			if _, err := repo.ListWarmupRuns(ctx, "default"); err != nil {
+				return err
+			}
+			_, err := repo.ListLatestWarmupRuns(ctx, "default")
+			return err
+		},
+		"release notices": func(ctx context.Context) error {
+			if _, err := repo.GetReleaseCheckState(ctx, ReleaseProductOMC); err != nil {
+				return err
+			}
+			_, err := repo.ListReleases(ctx, ReleaseProductOMC, "")
+			return err
+		},
+		"usage by client": func(ctx context.Context) error {
+			_, err := repo.QueryUsageClientAgents(ctx, "default", from, to, nil)
+			return err
+		},
+		"collection status": func(ctx context.Context) error {
+			_, err := repo.StatsUsagePipeline(ctx)
+			return err
+		},
+		"price book": func(ctx context.Context) error {
+			if _, err := repo.ListModelPrices(ctx); err != nil {
+				return err
+			}
+			if _, err := repo.ListModelLinks(ctx); err != nil {
+				return err
+			}
+			if _, err := repo.ListChannelModelPrices(ctx); err != nil {
+				return err
+			}
+			if _, err := repo.ListPricingModels(ctx); err != nil {
+				return err
+			}
+			if _, err := repo.GetPricingSyncState(ctx, "openrouter"); err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
+			if _, err := repo.QueryPricingUsageByModel(ctx, from); err != nil {
+				return err
+			}
+			_, err := repo.ListObservedPricingModels(ctx, from)
+			return err
+		},
+		"one request": func(ctx context.Context) error {
+			if _, err := repo.GetUsageEvent(ctx, 1); err != nil {
+				return err
+			}
+			if _, err := repo.CorrelatedErrorEvents(ctx, "auth", from, 0); err != nil {
+				return err
+			}
+			_, err := repo.GetUsageEventCostBreakdown(ctx, 1)
+			return err
+		},
+		"custom icons and fonts": func(ctx context.Context) error {
+			if _, err := repo.ListCustomIcons(ctx); err != nil {
+				return err
+			}
+			_, err := repo.ListFonts(ctx)
+			return err
+		},
+		"exchange rates": func(ctx context.Context) error {
+			_, err := repo.ReadExchangeRates(ctx)
+			return err
+		},
 		"quota window tail": func(ctx context.Context) error {
 			_, _, err := repo.QueryCapacityUsageSinceCycleStart(ctx, "auth", quota.QuotaWindow{ID: "five_hour"}, from, from, to)
 			return err

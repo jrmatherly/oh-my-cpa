@@ -212,7 +212,7 @@ func (r *Repository) ListReleases(ctx context.Context, product, repository strin
 	if err := knownReleaseProduct(product); err != nil {
 		return nil, err
 	}
-	rows, err := r.SQL().QueryContext(ctx, `
+	rows, err := r.ReadSQL().QueryContext(ctx, `
 		SELECT product, repository, tag, name, published_at_ms, prerelease, checked_at_ms
 		FROM release_index
 		WHERE product = ? AND repository = ?
@@ -256,7 +256,7 @@ func (r *Repository) GetReleaseCheckState(ctx context.Context, product string) (
 	}
 	var running, truncated int
 	var attempt, success *int64
-	err := r.SQL().QueryRowContext(ctx, `
+	err := r.ReadSQL().QueryRowContext(ctx, `
 		SELECT product, repository, running, last_attempt_at_ms, last_success_at_ms, last_error, latest_tag, etag, truncated, updated_at_ms
 		FROM release_check_state WHERE product = ?`, product).
 		Scan(&state.Product, &state.Repository, &running, &attempt, &success, &state.LastError, &state.LatestTag, &state.ETag, &truncated, &state.UpdatedAtMS)

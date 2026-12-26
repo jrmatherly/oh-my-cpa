@@ -10,7 +10,7 @@ import (
 )
 
 func (r *Repository) ListChannelModelPrices(ctx context.Context) ([]pricing.ModelPrice, error) {
-	rows, err := r.SQL().QueryContext(ctx, `SELECT channel, model, prompt_price_per_1m, completion_price_per_1m,
+	rows, err := r.ReadSQL().QueryContext(ctx, `SELECT channel, model, prompt_price_per_1m, completion_price_per_1m,
  cache_read_price_per_1m, cache_write_price_per_1m, price_multiplier, tiers_json, updated_at_ms
  FROM channel_model_prices ORDER BY channel, model`)
 	if err != nil {

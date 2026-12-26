@@ -68,7 +68,7 @@ func newFontID() (string, error) {
 
 // ListFonts returns every installed family with its face declarations.
 func (r *Repository) ListFonts(ctx context.Context) ([]Font, error) {
-	rows, err := r.SQL().QueryContext(ctx, `SELECT id,family,source,created_at_ms FROM fonts ORDER BY created_at_ms DESC, id`)
+	rows, err := r.ReadSQL().QueryContext(ctx, `SELECT id,family,source,created_at_ms FROM fonts ORDER BY created_at_ms DESC, id`)
 	if err != nil {
 		return nil, err
 	}
@@ -89,7 +89,7 @@ func (r *Repository) ListFonts(ctx context.Context) ([]Font, error) {
 	if err != nil {
 		return nil, err
 	}
-	faceRows, err := r.SQL().QueryContext(ctx, `SELECT id,font_id,weight_min,weight_max,style,unicode_range,format,length(content) FROM font_faces ORDER BY font_id, position`)
+	faceRows, err := r.ReadSQL().QueryContext(ctx, `SELECT id,font_id,weight_min,weight_max,style,unicode_range,format,length(content) FROM font_faces ORDER BY font_id, position`)
 	if err != nil {
 		return nil, err
 	}
@@ -161,7 +161,7 @@ func (r *Repository) CreateFont(ctx context.Context, family string, source FontS
 // GetFontFace returns one face with its file.
 func (r *Repository) GetFontFace(ctx context.Context, fontID, faceID string) (FontFace, error) {
 	var face FontFace
-	err := r.SQL().QueryRowContext(ctx, `SELECT id,weight_min,weight_max,style,unicode_range,format,content FROM font_faces WHERE id=? AND font_id=?`, faceID, fontID).
+	err := r.ReadSQL().QueryRowContext(ctx, `SELECT id,weight_min,weight_max,style,unicode_range,format,content FROM font_faces WHERE id=? AND font_id=?`, faceID, fontID).
 		Scan(&face.ID, &face.WeightMin, &face.WeightMax, &face.Style, &face.UnicodeRange, &face.Format, &face.Content)
 	if errors.Is(err, sql.ErrNoRows) {
 		return FontFace{}, ErrFontMissing

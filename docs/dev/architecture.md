@@ -262,9 +262,10 @@ in [Updates](../operate/updates.md#console-updates), publication in [Releasing](
 
 One OMC replica owns each data directory. The normal SQLite writer pool serializes writes;
 a bounded concurrent read-only SQLite WAL pool (`ReadSQL`, `mode=ro`, `query_only=1`) serves
-hot read-only queries (`usage_facts`, `usage_events`, `usage_trends`, `audit`, `quota`,
-`preferences`) in parallel without competing with ingestion writes, while maintenance takes
-the write gate so ingestion waits instead of failing. Separate bounded read-only query and
+the reads that answer a console page in parallel, without competing with ingestion writes.
+During a rebuild, maintenance holds the write gate and ingestion waits on the writer
+connection instead of failing, so a page read that used that connection would wait too. Reads
+that belong to a write or a background job, and those of the settings pages, stay on it. Separate bounded read-only query and
 maintenance connections do not authorize a second application replica. Migrations run forward
 and back up the WAL-backed database consistently; audit events and price versions are
 append-only. See the [SQLite runbook](../ops/sqlite-operations.md).

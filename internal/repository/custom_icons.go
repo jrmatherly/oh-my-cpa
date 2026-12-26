@@ -44,7 +44,7 @@ func validateCustomIconName(name string) (string, error) {
 	return name, nil
 }
 func (r *Repository) ListCustomIcons(ctx context.Context) ([]CustomIcon, error) {
-	rows, err := r.SQL().QueryContext(ctx, `SELECT id,name,mime_type,revision,created_at_ms,updated_at_ms FROM custom_icons ORDER BY created_at_ms DESC, id`)
+	rows, err := r.ReadSQL().QueryContext(ctx, `SELECT id,name,mime_type,revision,created_at_ms,updated_at_ms FROM custom_icons ORDER BY created_at_ms DESC, id`)
 	if err != nil {
 		return nil, err
 	}
@@ -99,7 +99,7 @@ func customIconReferences(raw string) (map[string]int, error) {
 }
 func (r *Repository) GetCustomIcon(ctx context.Context, id string) (CustomIcon, error) {
 	var icon CustomIcon
-	err := r.SQL().QueryRowContext(ctx, `SELECT id,name,mime_type,revision,created_at_ms,updated_at_ms,content FROM custom_icons WHERE id=?`, id).Scan(&icon.ID, &icon.Name, &icon.MIMEType, &icon.Revision, &icon.CreatedAtMS, &icon.UpdatedAtMS, &icon.Content)
+	err := r.ReadSQL().QueryRowContext(ctx, `SELECT id,name,mime_type,revision,created_at_ms,updated_at_ms,content FROM custom_icons WHERE id=?`, id).Scan(&icon.ID, &icon.Name, &icon.MIMEType, &icon.Revision, &icon.CreatedAtMS, &icon.UpdatedAtMS, &icon.Content)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrCustomIconMissing
 	}

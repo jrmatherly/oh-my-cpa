@@ -1402,7 +1402,7 @@ func (r *Repository) QueryUsageClientAgents(
 		)
 		GROUP BY client_agent, client_prefix`
 
-	rows, err := r.SQL().QueryContext(ctx, statement, args...)
+	rows, err := r.ReadSQL().QueryContext(ctx, statement, args...)
 	if err != nil {
 		return result, fmt.Errorf("query usage client agents: %w", err)
 	}
