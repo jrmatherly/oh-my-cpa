@@ -784,7 +784,7 @@ func TestListUsageEventsCacheCoherence(t *testing.T) {
 	}
 
 	// Raw SQL transactions must keep activeMutWriters > 0 until COMMIT/ROLLBACK so
-	// reads executed inside an uncommitted raw transaction never poison caches.
+	// reads during an uncommitted raw transaction see committed data and never poison caches.
 	const (
 		facetFromMS = int64(1700000000000)
 		facetToMS   = int64(1700000030000)
@@ -800,7 +800,7 @@ func TestListUsageEventsCacheCoherence(t *testing.T) {
 		t.Fatal(err)
 	}
 	inTxFacets, err := repo.GetUsageFacets(ctx, "default", facetFromMS, facetToMS)
-	if err != nil || len(inTxFacets.Models) != 1 || inTxFacets.Models[0].Value != "uncommitted-model" {
+	if err != nil || len(inTxFacets.Models) != 1 || inTxFacets.Models[0].Value != "gpt-5" {
 		t.Fatalf("in-tx facets unexpected: %+v err=%v", inTxFacets.Models, err)
 	}
 	if _, err := repo.SQL().Exec(`ROLLBACK`); err != nil {

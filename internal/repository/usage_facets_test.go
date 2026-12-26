@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/oh-my-cpa/oh-my-cpa/internal/security"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/usage"
@@ -279,6 +281,124 @@ func TestUsageFacetsCacheCoherence(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertMatch("after-rollback", base, base+30*dayMS-1)
+}
+
+func TestUsageFacetIndexSurvivesWritesDuringItsScan(t *testing.T) {
+	t.Parallel()
+	const day = int64(86400000)
+	const from, to = int64(1700000000000 - day), int64(1700000000000 + 4*day)
+	for name, test := range map[string]struct {
+		write     func(context.Context, *Repository) error
+		isKept    bool
+		wantAfter map[string]int64
+	}{
+		"a new request": {
+			// The production insert: the write gate counts a raw INSERT as a change to old records.
+			write: func(ctx context.Context, repo *Repository) error {
+				_, err := repo.InsertUsageEvents(ctx, []usage.Event{{InstanceID: "default", EventKey: "late", APIGroupKey: "group", Model: "late-model", TimestampMS: 1700000000000}})
+				return err
+			},
+			isKept:    true,
+			wantAfter: map[string]int64{"gpt-5": 50, "late-model": 1},
+		},
+		"a deletion": {
+			write: func(_ context.Context, repo *Repository) error {
+				_, err := repo.SQL().Exec(`DELETE FROM usage_events WHERE id <= 10`)
+				return err
+			},
+			isKept:    false,
+			wantAfter: map[string]int64{"gpt-5": 40},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			repo := performanceRepository(t, 50)
+			if _, err := repo.SQL().Exec(`UPDATE usage_events SET model = 'gpt-5', timestamp_ms = 1700000000000 + (id % 3) * 86400000`); err != nil {
+				t.Fatal(err)
+			}
+			firstDay, lastDay, _ := wholeUTCDaysInside(from, to)
+			tx, snap, maxID, isSettled, err := repo.beginFacetRead(ctx, "default")
+			if err != nil || !isSettled {
+				t.Fatalf("begin: settled=%v err=%v", isSettled, err)
+			}
+			if err := test.write(ctx, repo); err != nil {
+				t.Fatal(err)
+			}
+			totals := newFacetDimCounts()
+			isCovered, err := repo.ensureFacetDays(ctx, tx, "default", firstDay, lastDay, snap, maxID, &totals)
+			_ = tx.Rollback()
+			if err != nil || !isCovered {
+				t.Fatalf("scan: covered=%v err=%v", isCovered, err)
+			}
+			if got := finalizeFacetCounts(&totals).Models; len(got) != 1 || got[0].Requests != 50 {
+				t.Fatalf("the scan saw a later write: %+v", got)
+			}
+			now, _ := repo.mutationSnap()
+			if index := repo.cache.facetDays["default"]; (index.dirtySeq == now.usageDirtySeq) != test.isKept {
+				t.Fatalf("index usable = %v, want %v", !test.isKept, test.isKept)
+			}
+			facets, err := repo.GetUsageFacets(ctx, "default", from, to)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := map[string]int64{}
+			for _, model := range facets.Models {
+				got[model.Value] = model.Requests
+			}
+			if !maps.Equal(got, test.wantAfter) {
+				t.Fatalf("next read = %v, want %v", got, test.wantAfter)
+			}
+		})
+	}
+}
+
+func TestUsageFacetsWaiterTakesOverACanceledScan(t *testing.T) {
+	t.Parallel()
+	const day = int64(86400000)
+	const from, to = int64(1700000000000 - day), int64(1700000000000 + 4*day)
+	repo := performanceRepository(t, 5)
+
+	repo.cache.facetBuild <- struct{}{}
+	canceled, cancel := context.WithCancel(context.Background())
+	time.AfterFunc(20*time.Millisecond, cancel)
+	if _, err := repo.GetUsageFacets(canceled, "default", from, to); !errors.Is(err, context.Canceled) {
+		t.Fatalf("a waiter that went away returned %v, want context.Canceled", err)
+	}
+	<-repo.cache.facetBuild
+
+	ctx, cancelNext := context.WithTimeout(context.Background(), time.Second)
+	defer cancelNext()
+	if _, err := repo.GetUsageFacets(ctx, "default", from, to); err != nil {
+		t.Fatalf("the next waiter: %v", err)
+	}
+}
+
+func TestUsageFacetsAnswerWithoutAReadPool(t *testing.T) {
+	t.Parallel()
+	const day = int64(86400000)
+	db, err := Open(context.Background(), ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if _, err := db.SQL.Exec(`INSERT INTO cpa_instances
+		(id, name, base_url, usage_addr, management_key_ciphertext, management_key_nonce, status, created_at, updated_at)
+		VALUES ('default','Default','http://localhost','localhost',x'00',x'00','ok',0,0)`); err != nil {
+		t.Fatal(err)
+	}
+	repo := New(db)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if _, err := repo.InsertUsageEvents(ctx, []usage.Event{
+		{InstanceID: "default", EventKey: "whole-day", Model: "gpt-5", TimestampMS: 1700000000000},
+		{InstanceID: "default", EventKey: "edge", Model: "gpt-5", TimestampMS: 1700000000000 + 2*day},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	facets, err := repo.GetUsageFacets(ctx, "default", 1700000000000-day, 1700000000000+2*day)
+	if err != nil || len(facets.Models) != 1 || facets.Models[0].Requests != 2 {
+		t.Fatalf("models = %+v, err = %v", facets.Models, err)
+	}
 }
 
 func BenchmarkUsageFacetsStrategies(b *testing.B) {
