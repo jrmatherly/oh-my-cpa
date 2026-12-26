@@ -1,6 +1,6 @@
 # Company access: people, roles and load
 
-**Status:** proposed on 2026-12-25 and reviewed against the code the same day. The owner's decisions below are settled. Nothing in it is built. Phase 1 has a plan, `docs/superpowers/plans/2026-12-25-console-load.md`.
+**Status:** proposed on 2026-12-25 and reviewed against the code the same day. The owner's decisions below are settled. Phase 1 is built, by the plan `docs/superpowers/plans/2026-12-25-console-load.md`. Phases 2 to 7 are not.
 
 ## Goal
 
@@ -88,6 +88,8 @@ L1 without L2 made the test slower, because every console repeated the scan in p
 - **Reading the filter lists from the stored totals.** L2 makes it unnecessary, and the totals lack some filter fields.
 
 `scripts/verify/load-test.mjs` repeats the test. The work is done when 100 consoles that open at once all get an answer, and the 95th percentile of every first read is under 5 seconds on the same data and machine.
+
+**Result, 2026-12-25.** The first half is met: no page read failed in ten runs of the finished build, while 90 to 98 of 100 first dashboard reads failed in each of three runs of `main`. The second half is met only while the machine is quiet. In four runs that started on a mostly idle machine, the 95th percentile of the filter lists was 3.7 to 5.9 seconds, and one of the four was over the limit. In the six other runs it was 1.9 to 30 seconds. What remains is the one full scan that the first reader after a start waits for.
 
 ## Design: identity
 

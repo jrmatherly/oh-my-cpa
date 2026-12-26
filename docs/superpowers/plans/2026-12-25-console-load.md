@@ -10,6 +10,8 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-25-company-access-design.md`, phase 1 (L1 and L2)
 
+**Status:** built on 2026-12-25. The spec has the measured result, which misses the limit of 5 seconds for the filter lists in some runs. The code differs from the steps below in two places. The index has no `appendSeq`, because `dirtySeq` and `watermarkID` already identify what it holds. It drops its oldest days after a read has used them, so a window older than a full index is not scanned twice.
+
 ## Global Constraints
 
 - One branch, `perf/console-load`, and one pull request with the title `perf(sqlite): keep the console fast with many people` and the label `perf`. Commit, push or open it only when the owner says so.
@@ -387,7 +389,7 @@ rm -r "$LOAD"
 - [ ] **Step 5: Run the repository's checks**
 
 Run: `.claude/skills/verify-change/scripts/pick-checks.sh main`, then every command that it lists.
-Expected: all pass. On the owner's Mac, one test of `pnpm test:self` failed on 2026-12-25 before any change (`resyncing public icons leaves unchanged files in place`). Compare with `main` if it still does.
+Expected: all pass.
 
 - [ ] **Step 6: Hand over**
 
