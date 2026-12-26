@@ -78,6 +78,15 @@ for Codex quota probes) is projected internally via the watermark-cached catalog
 metadata reader, zeroing downloaded bytes immediately while leaving upstream
 authentication on CPA's server-side `$TOKEN$` substitution.
 
+An audit event names its actor. The authentication middleware puts the actor in the
+request's context, and the audit writer reads it there. The management key is shared, so
+it names no person. A request without a sign-in, such as a failed one, names nobody. Work
+without a request is recorded as `system`, and so is a decision that the console makes by
+itself after somebody's request, such as pausing a credential at its quota limit. A delayed
+configuration write keeps the actor of its request. For a backup export, a restore,
+database maintenance or a product update, the event that admits the job names who asked,
+and the event written when the job finishes names `system`.
+
 ### Prometheus metrics port
 
 `OMCPA_METRICS_LISTEN_ADDR` opens a second listener without authentication; unset, it does

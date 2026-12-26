@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/oh-my-cpa/oh-my-cpa/internal/access"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/applog"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/repository"
 )
@@ -47,11 +48,23 @@ var demoAuditTrail = []demoAuditEntry{
 	{71 * time.Hour, "system.check_updates", "system", "release_feed", []string{"checked"}, nil},
 }
 
+// demoAuditActor names who a live server would have recorded for the entry.
+func demoAuditActor(entry demoAuditEntry) access.Actor {
+	switch {
+	case entry.action == "auth.login" && entry.results[0] == "failure":
+		return access.Actor{}
+	case entry.action == "system.maintenance.wal_checkpoint.completed":
+		return access.System
+	}
+	return access.ManagementKey
+}
+
 // seedAudit writes the fixture's operator trail, anchored at now so every row is
 // deterministic for a given reference instant.
 func seedAudit(ctx context.Context, repo *repository.Repository, now time.Time) (int, error) {
 	written := 0
 	for index, entry := range demoAuditTrail {
+		ctx := access.WithActor(ctx, demoAuditActor(entry))
 		requestID := fmt.Sprintf("req_demo_audit_%02d", index+1)
 		at := now.Add(-entry.ago).UnixMilli()
 		for step, result := range entry.results {

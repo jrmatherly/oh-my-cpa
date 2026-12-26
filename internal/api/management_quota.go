@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/oh-my-cpa/oh-my-cpa/internal/access"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/cpa/management"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/quota"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/repository"
@@ -407,7 +408,7 @@ func (h *Handler) releaseRestoredCooldown(ctx context.Context, svc *quota.Servic
 			return
 		}
 	}
-	if err := h.recordBackgroundAuditStrict(ctx, "quota.clear_cooldown.automatic", "quota", authIndex, "attempt", map[string]any{"reason": "capacity_restored"}); err != nil {
+	if err := h.recordBackgroundAuditStrict(access.WithActor(ctx, access.System), "quota.clear_cooldown.automatic", "quota", authIndex, "attempt", map[string]any{"reason": "capacity_restored"}); err != nil {
 		if h.logger != nil {
 			h.logger.Warn("skipping CPA cooldown release: automatic cooldown audit could not be recorded",
 				"auth_index", authIndex,

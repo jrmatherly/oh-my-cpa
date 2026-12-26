@@ -72,6 +72,31 @@
   font-size: var(--text-caption);
 }
 
+/* The operation gets what the other columns leave, so a narrow table drops two of them, then
+   wraps the sentence. The entry's Drawer holds both, and the row's mark already shows the
+   category. */
+.audit-table {
+  container: audit-table / inline-size;
+}
+
+@container audit-table (width < 1120px) {
+  .audit-col-source {
+    display: none;
+  }
+}
+
+@container audit-table (width < 920px) {
+  .audit-col-category {
+    display: none;
+  }
+}
+
+@container audit-table (width < 760px) {
+  .audit-table .audit-action {
+    white-space: normal;
+  }
+}
+
 .audit-row {
   cursor: pointer;
 }

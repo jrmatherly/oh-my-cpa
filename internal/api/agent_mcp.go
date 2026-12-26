@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/oh-my-cpa/oh-my-cpa/internal/access"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/capability"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/mcpbridge"
 )
@@ -353,6 +354,7 @@ func (h *Handler) serveMCP(writer http.ResponseWriter, request *http.Request) {
 	if !h.authenticateBearer(writer, request) {
 		return
 	}
+	request = request.WithContext(access.WithActor(request.Context(), access.ManagementKey))
 	if _, err := requestedMCPProfile(request); err != nil {
 		writePlaygroundError(writer, 400, "invalid_parameters")
 		return

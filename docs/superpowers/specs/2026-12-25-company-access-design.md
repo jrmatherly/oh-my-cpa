@@ -1,6 +1,6 @@
 # Company access: people, roles and load
 
-**Status:** proposed on 2026-12-25 and reviewed against the code the same day. The owner's decisions below are settled. Phase 1 is built, by the plan `docs/superpowers/plans/completed/2026-12-25-console-load.md`. Phases 2 to 7 are not.
+**Status:** proposed on 2026-12-25 and reviewed against the code the same day. The owner's decisions below are settled. Phase 1 is built, by the plan `docs/superpowers/plans/completed/2026-12-25-console-load.md`. Phase 2 has the actor and not yet the role table. Phases 3 to 7 are not built.
 
 ## Goal
 
@@ -109,13 +109,13 @@ A caller is the fingerprint that every usage record and total already stores as 
 
 ### Who did what
 
-Audit events have no field for the person today. The actor goes into the event's details, where `recordAudit` already adds the client's request ID. No migration is needed. An actor is one of three kinds:
+Audit events had no field for the person before phase 2. The actor goes into the event's details, where `recordAudit` already adds the client's request ID. No migration is needed. An actor is one of three kinds:
 
 - **A person**, with their ID, role and name.
 - **`management-key`**, because a shared key cannot name a person.
 - **`system`**, for background jobs.
 
-`recordAudit` is not the only writer. The actor must also travel in `PendingAuditRecord`, because configuration writes record their outcome after the request has ended, and in `capability.Principal`, because the agent and external tools record their own events. Backups, warmup and quota jobs record `system`.
+`recordAudit` is not the only writer. The actor must also travel in `PendingAuditRecord`, because configuration writes record their outcome after the request has ended. The agent and external tools record their own events, and the request's context already carries the actor to them. Scheduled backups, warmup and quota jobs record `system`. The same work started by a person names that person. A decision that the console makes by itself after it, and the event of a finished job, still record `system`.
 
 This part comes first, because every later part needs it.
 

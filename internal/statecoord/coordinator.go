@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"golang.org/x/sync/singleflight"
+
+	"github.com/oh-my-cpa/oh-my-cpa/internal/access"
 )
 
 const (
@@ -182,6 +184,7 @@ type PendingAuditRecord struct {
 	MemberKey     string
 	RequestID     string
 	SourceSummary string
+	Actor         access.Actor
 	Details       map[string]any
 }
 

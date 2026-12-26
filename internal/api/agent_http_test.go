@@ -16,6 +16,7 @@ import (
 	"github.com/oh-my-cpa/oh-my-cpa/internal/auth"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/capability"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/operations"
+	"github.com/oh-my-cpa/oh-my-cpa/internal/repository"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/testkit"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/usage"
 )
@@ -154,6 +155,15 @@ func TestAgentApprovalRequiresBrowserOrigin(t *testing.T) {
 	raw, _ := json.Marshal(events)
 	if strings.Contains(string(raw), "agent-private-key-marker") {
 		t.Fatal("audit secret leak")
+	}
+	outcome := slices.IndexFunc(events, func(event repository.AuditEvent) bool {
+		return event.Action == "capability.secret_provision" && event.Result == "success"
+	})
+	if outcome < 0 {
+		t.Fatalf("approved operation was not audited: %s", raw)
+	}
+	if actor, _ := events[outcome].Details["actor"].(map[string]any); actor["kind"] != "management-key" {
+		t.Fatalf("approved operation actor = %v", events[outcome].Details["actor"])
 	}
 }
 

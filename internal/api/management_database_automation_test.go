@@ -108,6 +108,18 @@ func TestDatabaseAutomationHTTPHidesSecretsAndPreservesBlankInputs(t *testing.T)
 			if status != 400 {
 				t.Fatal("configuration accepted a command hook")
 			}
+			input["destinations"] = []any{}
+			if status, body = request("PUT", input); status != 200 {
+				t.Fatalf("local-only settings %d: %s", status, body)
+			}
+			endpoint += "/run"
+			if status, body = request("POST", nil); status != 202 {
+				t.Fatalf("manual run %d: %s", status, body)
+			}
+			var kind string
+			if err := database.SQL.QueryRow(`SELECT COALESCE(json_extract(details_json, '$.actor.kind'), '') FROM audit_events WHERE action = 'system.database.automation.run'`).Scan(&kind); err != nil || kind != "management-key" {
+				t.Fatalf("manual run actor = %q %v", kind, err)
+			}
 		})
 	}
 }

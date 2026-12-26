@@ -35,7 +35,12 @@
       "target_type": "model_catalog",
       "target_id": "all",
       "result": "attempt",
-      "details": null
+      "details": {
+        "actor": {
+          "kind": "management-key",
+          "role": "admin"
+        }
+      }
     },
     {
       "action": "model_catalog.refresh",
@@ -43,6 +48,10 @@
       "target_id": "all",
       "result": "success",
       "details": {
+        "actor": {
+          "kind": "management-key",
+          "role": "admin"
+        },
         "catalogs": [
           {
             "catalog": "catalog",

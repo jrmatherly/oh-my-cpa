@@ -296,12 +296,17 @@ func nextDailyRun(from time.Time, minuteOfDay int) int64 {
 }
 
 func (m *Manager) automationTick(now time.Time) {
-	if _, err := m.runAutomatic(now, true); err != nil && !errors.Is(err, ErrBusy) {
+	if _, err := m.runAutomatic(m.lifecycle, now, true); err != nil && !errors.Is(err, ErrBusy) {
 		m.options.Logger.Error("automatic database backup could not start", "error", publicError(err))
 	}
 }
-func (m *Manager) RunAutomatic() (Job, error) { return m.runAutomatic(time.Now(), false) }
-func (m *Manager) runAutomatic(now time.Time, onlyDue bool) (Job, error) {
+
+// RunAutomatic starts the automatic backup now. The job outlives ctx.
+func (m *Manager) RunAutomatic(ctx context.Context) (Job, error) {
+	return m.runAutomatic(ctx, time.Now(), false)
+}
+
+func (m *Manager) runAutomatic(ctx context.Context, now time.Time, onlyDue bool) (Job, error) {
 	m.automationMu.Lock()
 	defer m.automationMu.Unlock()
 	value, err := m.loadAutomation(m.lifecycle)
@@ -318,7 +323,7 @@ func (m *Manager) runAutomatic(now time.Time, onlyDue bool) (Job, error) {
 	if err != nil {
 		return Job{}, err
 	}
-	if err := m.audit(m.lifecycle, "automation.run", job.ID, "admitted"); err != nil {
+	if err := m.audit(ctx, "automation.run", job.ID, "admitted"); err != nil {
 		m.failed(job, err)
 		m.release()
 		return Job{}, err

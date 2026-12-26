@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/oh-my-cpa/oh-my-cpa/internal/access"
 	appcrypto "github.com/oh-my-cpa/oh-my-cpa/internal/crypto"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/repository"
 	pkgsftp "github.com/pkg/sftp"
@@ -67,7 +68,7 @@ func TestAutomaticBackupVerifiesRetentionAndDisasterRecoveryWithoutDatabase(t *t
 	}
 	for index := range 2 {
 		setBackupTestValue(t, database, fmt.Sprintf("snapshot-%d", index))
-		job, err := manager.RunAutomatic()
+		job, err := manager.RunAutomatic(ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -166,7 +167,7 @@ func TestAutomaticBackupVerifiesRetentionAndDisasterRecoveryWithoutDatabase(t *t
 		t.Fatal("restored schedule can run with the source retention namespace")
 	}
 	recoveredManager.codec.workFactor = 10
-	if _, err := recoveredManager.RunAutomatic(); err != nil {
+	if _, err := recoveredManager.RunAutomatic(ctx); err != nil {
 		t.Fatal(err)
 	}
 	recoveredManager.workers.Wait()
@@ -230,7 +231,7 @@ func TestAutomaticBackupFailureKeepsLocalAndDoesNotPruneCloud(t *testing.T) {
 	}
 	for _, fail := range []bool{false, true} {
 		destination.fail = fail
-		if _, err := manager.RunAutomatic(); err != nil {
+		if _, err := manager.RunAutomatic(ctx); err != nil {
 			t.Fatal(err)
 		}
 		manager.workers.Wait()
@@ -281,7 +282,7 @@ func TestAutomaticBackupFailureKeepsLocalAndDoesNotPruneCloud(t *testing.T) {
 	if err := manager.ConfigureAutomation(ctx, settings); !errors.Is(err, ErrAudit) {
 		t.Fatalf("settings audit: %v", err)
 	}
-	if _, err := manager.RunAutomatic(); !errors.Is(err, ErrAudit) {
+	if _, err := manager.RunAutomatic(ctx); !errors.Is(err, ErrAudit) {
 		t.Fatalf("run audit: %v", err)
 	}
 	if destination.uploads != 2 {
@@ -310,7 +311,7 @@ func TestCloudOnlyBackupKeepsLocalCopyOnlyWhileDeliveryFails(t *testing.T) {
 		local int
 	}{{false, 0}, {true, 1}, {false, 0}} {
 		destination.fail = step.fail
-		if _, err := manager.RunAutomatic(); err != nil {
+		if _, err := manager.RunAutomatic(ctx); err != nil {
 			t.Fatal(err)
 		}
 		manager.workers.Wait()
@@ -342,11 +343,11 @@ func TestAutomaticBackupCoalescesOverdueRunAfterRestart(t *testing.T) {
 	}
 	defer restarted.Close()
 	now := time.Now()
-	job, err := restarted.runAutomatic(now, true)
+	job, err := restarted.runAutomatic(ctx, now, true)
 	if err != nil || job.ID == "" {
 		t.Fatalf("overdue run: %v", err)
 	}
-	if again, err := restarted.runAutomatic(now, true); err != nil || again.ID != "" {
+	if again, err := restarted.runAutomatic(ctx, now, true); err != nil || again.ID != "" {
 		t.Fatalf("downtime replayed several backups: %+v %v", again, err)
 	}
 	restarted.workers.Wait()
@@ -608,5 +609,49 @@ func TestRcloneSFTPTransfersWithoutShellAndChecksHostKey(t *testing.T) {
 	if other, err := newRcloneDestination(context.Background(), destinationConfig, nil); err == nil {
 		other.Close()
 		t.Fatal("SFTP accepted an untrusted server host key")
+	}
+}
+
+func TestAutomaticBackupAuditNamesWhoStartedIt(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	manager, database := backupTestManager(t)
+	settings := testAutomation(DestinationConfig{})
+	settings.Destinations = nil
+	if err := manager.ConfigureAutomation(ctx, settings); err != nil {
+		t.Fatal(err)
+	}
+	startedBy := func() any {
+		t.Helper()
+		manager.workers.Wait()
+		events, err := repository.New(database).ListAuditEvents(ctx, 20)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, event := range events {
+			if event.Action == "system.database.automation.run" {
+				actor, _ := event.Details["actor"].(map[string]any)
+				return actor["kind"]
+			}
+		}
+		t.Fatal("automatic backup was not audited")
+		return nil
+	}
+	// The request that starts a run ends before the run does.
+	request, endRequest := context.WithCancel(access.WithActor(ctx, access.ManagementKey))
+	job, err := manager.RunAutomatic(request)
+	endRequest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if kind := startedBy(); kind != "management-key" {
+		t.Fatalf("manual run actor = %v", kind)
+	}
+	if finished, err := manager.Get(job.ID); err != nil || finished.State != "ready" {
+		t.Fatalf("manual run after its request ended: %+v %v", finished, err)
+	}
+	manager.automationTick(time.Now().Add(48 * time.Hour))
+	if kind := startedBy(); kind != "system" {
+		t.Fatalf("scheduled run actor = %v", kind)
 	}
 }

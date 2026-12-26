@@ -96,6 +96,9 @@ pages. It has a deliberately different credential boundary from ordinary console
 **Audit Trail**: The security record of operator/agent actions, distinct from CPA's
 request logs and OMC's service logs.
 
+**Actor**: Who an audit event says acted: a person, the shared management key, or the
+system itself.
+
 **Updater**: The separate Docker-authorized process that applies product updates.
 An **Update Check** only observes releases; it does not install them.
 

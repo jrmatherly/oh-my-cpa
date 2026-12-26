@@ -22,6 +22,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/oh-my-cpa/oh-my-cpa/internal/access"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/applog"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/auth"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/backup"
@@ -715,7 +716,8 @@ func (h *Handler) login(writer http.ResponseWriter, request *http.Request) {
 	if payload.Remember {
 		lifetime = auth.RememberedSessionLifetime
 	}
-	_ = h.recordAudit(request, "auth.login", "auth", "operator", "success", map[string]any{"ip": security.MaskIP(ip), "remembered": payload.Remember})
+	signedIn := request.WithContext(access.WithActor(request.Context(), access.ManagementKey))
+	_ = h.recordAudit(signedIn, "auth.login", "auth", "operator", "success", map[string]any{"ip": security.MaskIP(ip), "remembered": payload.Remember})
 	if err := h.auth.Issue(writer, lifetime); err != nil {
 		writeInternalError(writer, err)
 		return
@@ -799,7 +801,7 @@ func (h *Handler) requireAuthentication(next http.Handler) http.Handler {
 			writeError(writer, http.StatusForbidden, "same-origin request required")
 			return
 		}
-		next.ServeHTTP(writer, request)
+		next.ServeHTTP(writer, request.WithContext(access.WithActor(request.Context(), access.ManagementKey)))
 	})
 }
 
@@ -1592,11 +1594,15 @@ type requestIDKey struct{}
 // caller's own X-Request-ID: a caller that sent one value on two requests would pair an
 // attempt with another request's outcome and hide it. A caller's id is kept on the audit
 // row as `client_request_id` instead (see recordAudit).
+//
+// It also starts the request with nobody as its actor, so an audit event written before
+// or without a sign-in is never recorded as the system's own work.
 func assignRequestID(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		id := uuid.NewString()
 		writer.Header().Set("X-Request-ID", id)
-		next.ServeHTTP(writer, request.WithContext(context.WithValue(request.Context(), requestIDKey{}, id)))
+		ctx := access.WithActor(context.WithValue(request.Context(), requestIDKey{}, id), access.Actor{})
+		next.ServeHTTP(writer, request.WithContext(ctx))
 	})
 }
 

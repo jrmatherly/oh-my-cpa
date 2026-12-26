@@ -152,6 +152,21 @@ export function parseAuditSource(summary: string): AuditSource {
   return source;
 }
 
+const ACTOR_KINDS = ['person', 'management-key', 'system'] as const;
+
+export interface AuditActor {
+  kind: (typeof ACTOR_KINDS)[number];
+  id?: string;
+  role?: string;
+  name?: string;
+}
+
+/** The recorded actor, or undefined for an older event, a request without a sign-in or an unknown shape. */
+export function auditActor(details: Record<string, unknown> | undefined): AuditActor | undefined {
+  const actor = details?.actor as AuditActor | null | undefined;
+  return actor && ACTOR_KINDS.includes(actor.kind) ? actor : undefined;
+}
+
 /** Renders one detail value for the detail view: scalars as text, structures as JSON. */
 export function formatDetailValue(value: unknown): string {
   if (value === null || value === undefined) return '—';

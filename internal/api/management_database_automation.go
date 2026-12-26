@@ -131,7 +131,7 @@ func (h *Handler) runDatabaseAutomation(w http.ResponseWriter, r *http.Request) 
 	if !h.databaseBackupsReady(w) {
 		return
 	}
-	job, err := h.databaseBackups.RunAutomatic()
+	job, err := h.databaseBackups.RunAutomatic(r.Context())
 	if err != nil {
 		h.databaseBackupError(w, err)
 		return

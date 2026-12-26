@@ -470,7 +470,7 @@ function recordSandboxAudit(
     result: 'success',
     request_id: `req_sandbox_${id}`,
     source_summary: 'sandbox=browser session=isolated',
-    details,
+    details: { ...details, actor: { kind: 'management-key', role: 'admin' } },
   });
   if (state.auditTrail.length > 60) state.auditTrail.length = 60;
   state.extraLogLines.unshift(
