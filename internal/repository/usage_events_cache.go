@@ -20,12 +20,14 @@ import (
 )
 
 const (
-	facetDimensionCount            = 12
-	facetResultLimit               = 200
-	facetExactCacheLimit           = 32
-	facetMaxCachedDaysPerInstance  = 120
-	facetMaxDistinctPerDayDim      = 2000
-	facetMaxIncrementalCatchupRows = 5000
+	facetDimensionCount           = 12
+	facetResultLimit              = 200
+	facetExactCacheLimit          = 32
+	facetMaxCachedDaysPerInstance = 120
+	facetMaxDistinctPerDayDim     = 2000
+	// More new events than this and the index is scanned again. Maintenance catches it up every
+	// hour, so this holds the busiest hour of an install with a million requests a day.
+	facetMaxIncrementalCatchupRows = 50000
 	usageEventPageCacheLimit       = 64
 	facetSettleAttempts            = 20
 	facetSettleDelay               = 2 * time.Millisecond

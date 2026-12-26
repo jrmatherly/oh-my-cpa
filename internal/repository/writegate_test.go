@@ -906,6 +906,8 @@ func TestClassifyStatementMutationDomains(t *testing.T) {
 		{`PRAGMA optimize(0x10002)`, 0},
 		{`PRAGMA analysis_limit = 1000`, 0},
 		{`PRAGMA optimizer`, mutAllDomains},
+		{`VACUUM INTO '/tmp/copy.db'`, 0},
+		{`VACUUM`, mutAllDomains},
 	}
 	for _, tc := range domainCases {
 		isGated, domains, _ := classifyStatementAndMutations(ctx, tc.query)

@@ -312,14 +312,20 @@ func (m *Maintenance) purgeOnce(ctx context.Context) bool {
 	return report.IsComplete && release.IsComplete
 }
 
-// fillFilterLists reads the request page's filter lists over their longest preset, so that the
-// repository scans the records here instead of while the first person waits. It follows the
-// retention pass because deleting records discards what an earlier scan kept. That covers a
-// start too, when every open console may reconnect at once.
+// fillFilterLists reads the request page's filter lists, so that the repository scans the
+// records here instead of while the first person waits. It follows the retention pass because
+// deleting records discards what an earlier scan kept. That covers a start too, when every
+// open console may reconnect at once. The presets go from short to long: each scans only the
+// days the one before it lacks, and a reader of a short one does not wait for the longest.
 func (m *Maintenance) fillFilterLists(ctx context.Context) {
 	now := m.now()
-	if _, err := m.store.GetUsageFacets(ctx, "default", now.Add(-90*24*time.Hour).UnixMilli(), now.UnixMilli()); err != nil && ctx.Err() == nil {
-		m.recordError(fmt.Errorf("fill filter lists: %w", err))
+	for _, days := range []int{7, 30, 90} {
+		if _, err := m.store.GetUsageFacets(ctx, "default", now.AddDate(0, 0, -days).UnixMilli(), now.UnixMilli()); err != nil {
+			if ctx.Err() == nil {
+				m.recordError(fmt.Errorf("fill filter lists: %w", err))
+			}
+			return
+		}
 	}
 }
 

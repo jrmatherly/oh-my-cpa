@@ -216,8 +216,8 @@ func nextSQLToken(s string) (string, string) {
 //
 // So any semicolon at all is treated as a possible second statement. A false positive
 // costs one wait behind a rebuild, and this repository pays it in exactly the places that
-// deserve it: the multi-statement strings in `pricing_catalog.go` and the migration
-// scripts are writes, and they run inside a transaction that has already passed the gate.
+// deserve it: the migration scripts are writes, and they run inside a
+// transaction that has already passed the gate.
 // No read in this repository contains a semicolon.
 func hasStatementSeparator(query string) bool {
 	return strings.ContainsRune(query, ';')
@@ -455,6 +455,12 @@ func classifyStatementAndMutations(ctx context.Context, query string) (bool, mut
 			}
 		}
 		return true, domains, txControlNone
+	case "VACUUM":
+		// VACUUM INTO writes a copy to another file, as a backup does.
+		if target, _ := nextSQLToken(rest); strings.EqualFold(target, "INTO") {
+			return true, 0, txControlNone
+		}
+		return true, mutAllDomains, txControlNone
 	case "PRAGMA":
 		// The whole rest of the statement must be the name, so any argument is a possible write.
 		// The planner's pragmas write only its own statistics, whatever their argument.

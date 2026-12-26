@@ -292,7 +292,8 @@ func (r *Repository) deleteExpiredBatch(ctx context.Context, table string, rule 
 		predicate += ` AND id <= (SELECT last_usage_event_id FROM usage_aggregation_checkpoints WHERE name = '` + CheckpointFacts + `')`
 	}
 	// Most passes find nothing, because request records expire by the whole day. The write gate
-	// counts any DELETE as a change, so running one anyway would discard the read caches.
+	// counts a DELETE on usage_events as a change even when it removes nothing, so running one
+	// anyway would discard the read caches.
 	var hasExpired bool
 	if err := r.SQL().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM `+table+` WHERE `+predicate+`)`, horizonMS).Scan(&hasExpired); err != nil {
 		return 0, fmt.Errorf("find expired %s rows: %w", table, err)
