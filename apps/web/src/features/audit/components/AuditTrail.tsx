@@ -284,12 +284,13 @@ export const AuditTrail: React.FC<AuditTrailProps> = ({ title, filters, onFilter
       title: t('audit.col_operation'),
       render: (_, event) => {
         const eventCategory = categoryOf(event.action);
+        const action = auditActionLabel(event.action, t);
         return (
           <span className={styles['audit-operation']}>
             <span className={styles['audit-mark']} aria-hidden="true">
               {(eventCategory && CATEGORY_ICONS[eventCategory]) ?? <DatabaseOutlined />}
             </span>
-            <span className={`${styles['audit-action']} glyph-label is-clipped`}>{auditActionLabel(event.action, t)}</span>
+            <span className={`${styles['audit-action']} glyph-label is-clipped`} data-tip={action} data-tip-overflow="">{action}</span>
           </span>
         );
       },
@@ -297,6 +298,7 @@ export const AuditTrail: React.FC<AuditTrailProps> = ({ title, filters, onFilter
     {
       key: 'target',
       title: t('audit.field_target'),
+      width: '22%',
       render: (_, event) => {
         const target = readableTarget(event);
         return target
@@ -308,6 +310,7 @@ export const AuditTrail: React.FC<AuditTrailProps> = ({ title, filters, onFilter
       key: 'category',
       title: t('audit.col_category'),
       width: 140,
+      className: styles['audit-col-category'],
       render: (_, event) => {
         const eventCategory = categoryOf(event.action);
         return <span className={styles['audit-meta']}>{eventCategory ? translateOr(t, `audit.cat.${eventCategory}`, eventCategory) : '—'}</span>;
@@ -317,6 +320,7 @@ export const AuditTrail: React.FC<AuditTrailProps> = ({ title, filters, onFilter
       key: 'source',
       title: t('audit.field_ip'),
       width: 160,
+      className: styles['audit-col-source'],
       render: (_, event) => <span className={styles['audit-meta']}>{parseAuditSource(event.source_summary).ip ?? '—'}</span>,
     },
     {
@@ -457,6 +461,7 @@ export const AuditTrail: React.FC<AuditTrailProps> = ({ title, filters, onFilter
           isBlocked={isBlocked}
           emptyText={isFiltered ? t('audit.filter_empty') : t('audit.empty')}
           phone={AUDIT_PHONE_LAYOUT}
+          tableProps={{ className: styles['audit-table'] }}
         />
       ) : (
         <div className={cn(styles['audit-trail'], query.isPlaceholderData && styles['audit-trail-stale'])} data-testid="audit-trail">
@@ -489,7 +494,7 @@ export const AuditTrail: React.FC<AuditTrailProps> = ({ title, filters, onFilter
                   phone={AUDIT_PHONE_LAYOUT}
                   tableProps={{
                     size: 'sm',
-                    className: index > 0 ? 'data-table-head-hidden' : undefined,
+                    className: cn(styles['audit-table'], index > 0 && 'data-table-head-hidden'),
                     tableLayout: 'fixed',
                     onRow: (event) => ({
                       onClick: () => setOpenId(event.id),
