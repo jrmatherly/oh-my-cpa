@@ -93,7 +93,7 @@ L1 without L2 made the test slower, because every console repeated the scan in p
 
 **On a machine without free CPU, everything is slower.** With other work using nearly all of it, the filter lists took up to 30 seconds and dashboards up to 14. In one run with consoles opening over 40 seconds, three live dashboard reads failed after waiting 15 seconds for a read connection. Five more such runs had no failure.
 
-**After a start.** Maintenance fills the index at once, so a person who opens the page a few seconds later does not wait for it. It scans each day once. Before, routine work at the start discarded the index up to four times, and the first readers scanned 95 to 178 days. An hourly pass no longer discards it either, unless the pass deletes records, and that happens about once a day. The same pass then fills it again. While one write stays open for seconds, readers still scan by themselves.
+**After a start.** Maintenance fills the index at once, so a person who opens the page after that does not wait for it. It scans each day once. Before, routine work at the start discarded the index up to four times, and the first readers scanned 95 to 178 days. An hourly pass no longer discards it either, unless the pass deletes request records, and that happens about once a day. The same pass then fills it again. While one write stays open for seconds, readers still scan by themselves.
 
 ## Design: identity
 

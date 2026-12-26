@@ -862,6 +862,23 @@ func TestRoutineMaintenanceKeepsTheReadCaches(t *testing.T) {
 		{"retention with nothing expired", func() error { return purge(1600000000000) }, true},
 		{"the first planner optimization", func() error { return repo.OptimizeQueryPlanner(ctx, true) }, true},
 		{"a later planner optimization", func() error { return repo.OptimizeQueryPlanner(ctx, false) }, true},
+		{"payload retention that frees pages", func() error {
+			if _, err := repo.SQL().Exec(`WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n < 200)
+				INSERT INTO usage_inboxes (instance_id, source_mode, message_hash, raw_message, status, popped_at, processed_at)
+				SELECT 'default', 'http_pull', 'payload-'||n, zeroblob(2000), 'processed', 1, 1 FROM seq`); err != nil {
+				return err
+			}
+			for range 2 {
+				if _, err := repo.RunLifecycle(ctx, map[string]int64{LifecycleUsageInbox: 1000}, 5); err != nil {
+					return err
+				}
+			}
+			release, err := repo.ReleaseFreePages(ctx, 25)
+			if err == nil && release.ReleasedPages == 0 {
+				return errors.New("no page was released")
+			}
+			return err
+		}, true},
 		{"a price catalog sync", func() error {
 			_, err := repo.ReplacePricingModels(ctx, map[string]string{"m": "m"})
 			return err
@@ -901,7 +918,7 @@ func TestClassifyStatementMutationDomains(t *testing.T) {
 		{`PRAGMA page_count`, 0},
 		{`PRAGMA page_size = 4096`, mutAllDomains},
 		{`PRAGMA page_size(4096)`, mutAllDomains},
-		{`PRAGMA incremental_vacuum`, mutAllDomains},
+		{`PRAGMA incremental_vacuum(512)`, 0},
 		{`PRAGMA optimize`, 0},
 		{`PRAGMA optimize(0x10002)`, 0},
 		{`PRAGMA analysis_limit = 1000`, 0},

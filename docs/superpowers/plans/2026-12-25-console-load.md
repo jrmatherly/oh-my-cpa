@@ -10,7 +10,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-25-company-access-design.md`, phase 1 (L1 and L2)
 
-**Status:** built on 2026-12-25. The spec has the measured result. The code differs from the steps below in five places. A review found more hot reads on the write connection: the pending count, the first usage record, the count of new requests, key masks, plugin usage, old list links and the quota windows. They moved too. It also found that the quota windows are read with `WITH ... SELECT`, which the write gate counted as a change to request records. A `WITH` that only selects no longer does. Last, the owner asked for the wait after a start to go too. Retention passes that delete nothing, the planner pragmas, `VACUUM INTO` and the price sync no longer discard the index, and maintenance fills it after each complete retention pass, a start included. The index can catch up on 50,000 new requests instead of 5,000. The index has no `appendSeq`, because `dirtySeq` and `watermarkID` already identify what it holds. It drops its oldest days after a read has used them, so a window older than a full index is not scanned twice.
+**Status:** built on 2026-12-25. The spec has the measured result. The code differs from the steps below in five places. A review found more hot reads on the write connection: the pending count, the first usage record, the count of new requests, key masks, plugin usage, old list links and the quota windows. They moved too. It also found that the quota windows are read with `WITH ... SELECT`, which the write gate counted as a change to request records. A `WITH` that only selects no longer does. Last, the owner asked for the wait after a start to go too. Retention passes that delete nothing, the planner pragmas, the release of free pages, `VACUUM INTO` and the price sync no longer discard the index, and maintenance fills it after each complete retention pass, a start included. The index can catch up on 50,000 new requests instead of 5,000. The index has no `appendSeq`, because `dirtySeq` and `watermarkID` already identify what it holds. It drops its oldest days after a read has used them, so a window older than a full index is not scanned twice.
 
 ## Global Constraints
 
@@ -399,5 +399,5 @@ Report both measurements with the number of runs. Ask the owner before you push 
 
 - **A shared dashboard cache, more read connections, and more than 64 live readers.** The spec gives the measurements.
 - **The other reads on the write connection**, such as ranking, pricing, warmup and system information. They are rare or belong to a write.
-- **A catch-up of more than 50,000 new requests.** `catchUpFacetDayIndex` then drops the index and scans again. Maintenance catches the index up every hour, so this needs more than a million requests a day.
+- **A catch-up of more than 50,000 new requests.** `catchUpFacetDayIndex` then drops the index and scans again. Maintenance catches the index up every hour, so this needs more than 50,000 requests in one hour.
 - **Phases 2 to 7 of the spec.** Each gets its own plan when it is next.

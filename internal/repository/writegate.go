@@ -463,9 +463,10 @@ func classifyStatementAndMutations(ctx context.Context, query string) (bool, mut
 		return true, mutAllDomains, txControlNone
 	case "PRAGMA":
 		// The whole rest of the statement must be the name, so any argument is a possible write.
-		// The planner's pragmas write only its own statistics, whatever their argument.
+		// The planner's pragmas write only its own statistics, and incremental_vacuum only
+		// returns free pages, whatever their argument.
 		name, _ := nextSQLToken(rest)
-		if queryPragmas[strings.TrimSpace(rest)] || name == "optimize" || name == "analysis_limit" {
+		if queryPragmas[strings.TrimSpace(rest)] || name == "optimize" || name == "analysis_limit" || name == "incremental_vacuum" {
 			return true, 0, txControlNone
 		}
 		return true, mutAllDomains, txControlNone

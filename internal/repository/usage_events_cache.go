@@ -26,7 +26,7 @@ const (
 	facetMaxCachedDaysPerInstance = 120
 	facetMaxDistinctPerDayDim     = 2000
 	// More new events than this and the index is scanned again. Maintenance catches it up every
-	// hour, so this holds the busiest hour of an install with a million requests a day.
+	// hour, so this is the most requests one hour can bring before each pass scans everything.
 	facetMaxIncrementalCatchupRows = 50000
 	usageEventPageCacheLimit       = 64
 	facetSettleAttempts            = 20
@@ -691,7 +691,8 @@ type caughtUpFacetRow struct {
 }
 
 // catchUpFacetDayIndex adds the events appended since watermarkID to the days the index
-// already holds. When it cannot, the index stays behind and the caller scans again.
+// already holds. When it cannot, the index stays behind or is dropped, and the caller scans
+// again.
 func (r *Repository) catchUpFacetDayIndex(
 	ctx context.Context,
 	q sqlQuerier,
