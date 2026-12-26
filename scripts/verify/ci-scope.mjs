@@ -9,9 +9,9 @@
  */
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { isEntryPoint } from '../build/is-entry-point.mjs';
 
-export const SHARED_INPUTS = /^(?:package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.node-version|packages\/config\/.*|scripts\/verify\/tools-versions\.json|\.github\/workflows\/ci\.yml|\.github\/actions\/.*|scripts\/verify\/ci-scope\.(?:mjs|test\.mjs)|scripts\/verify\/run-gates\.mjs)$/;
+export const SHARED_INPUTS = /^(?:package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.node-version|packages\/config\/.*|scripts\/verify\/tools-versions\.json|\.github\/workflows\/ci\.yml|\.github\/actions\/.*|scripts\/verify\/ci-scope\.(?:mjs|test\.mjs)|scripts\/verify\/run-gates\.mjs|scripts\/build\/is-entry-point\.mjs)$/;
 
 const DOCKER_INPUTS = /^(?:Dockerfile|\.dockerignore|deploy\/native\/(?:base-path|healthcheck)\.sh)$/;
 const GO_TEST_ONLY = /_test\.go$/;
@@ -187,7 +187,7 @@ export function decideRunScope(env, execute = execFileSync) {
   return { ...scope, full: false, fileCount: files.length };
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isEntryPoint(import.meta.url)) {
   const result = decideRunScope(process.env);
   for (const key of ['go', 'frontend', 'browser', 'docker', 'docs', 'full']) {
     console.log(`${key}=${result[key]}`);

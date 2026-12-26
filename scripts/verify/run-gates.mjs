@@ -15,6 +15,7 @@ import fs from 'node:fs';
 import { availableParallelism } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isEntryPoint } from '../build/is-entry-point.mjs';
 
 const SELF_TEST_CONCURRENCY = String(Math.max(2, Math.min(6, availableParallelism())));
 
@@ -459,7 +460,7 @@ export async function runGateMode(mode, { root = ROOT } = {}) {
   }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isEntryPoint(import.meta.url)) {
   const mode = process.argv[2];
   runGateMode(mode)
     .then((ok) => {

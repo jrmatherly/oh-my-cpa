@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { isEntryPoint } from '../build/is-entry-point.mjs';
 
 // A tag is mutable. Resolve annotated tags to their commit at each publication boundary.
 export function assertReleaseIdentity({ tag, revision, repository, head, resolve }) {
@@ -21,7 +20,7 @@ export function assertReleaseIdentity({ tag, revision, repository, head, resolve
   assert.equal(object.sha, revision, 'Release tag moved after verification');
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isEntryPoint(import.meta.url)) {
   assertReleaseIdentity({
     tag: process.env.RELEASE_TAG, revision: process.env.RELEASE_REVISION,
     repository: process.env.GITHUB_REPOSITORY,

@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { isEntryPoint } from './is-entry-point.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const require = createRequire(path.join(root, 'apps', 'web', 'package.json'));
@@ -32,7 +33,7 @@ export async function buildLucideIcons() {
   return `${JSON.stringify(icons)}\n`;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isEntryPoint(import.meta.url)) {
   const next = await buildLucideIcons();
   if (process.argv.includes('--check')) {
     if (!fs.existsSync(LUCIDE_ICONS_PATH) || fs.readFileSync(LUCIDE_ICONS_PATH, 'utf8') !== next) {

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseDocument } from 'yaml';
+import { isEntryPoint } from '../build/is-entry-point.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const workflowDirectory = path.join(root, '.github', 'workflows');
@@ -164,4 +165,4 @@ export function runWorkflowLint(execute = execFileSync) {
   console.log(`actionlint ${version}: ${files.length} workflows and composite action pins passed`);
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) runWorkflowLint();
+if (isEntryPoint(import.meta.url)) runWorkflowLint();

@@ -3,6 +3,7 @@ import { writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { gunzipSync } from 'node:zlib';
+import { isEntryPoint } from './is-entry-point.mjs';
 
 const CATALOG_PACKAGE = '@lobehub/icons';
 const CATALOG_ENTRY = 'package/es/toc.json';
@@ -72,7 +73,7 @@ async function fetchChecked(url) {
   return response;
 }
 
-if (process.argv[1]?.endsWith('sync-lobe-icon-catalog.mjs')) {
+if (isEntryPoint(import.meta.url)) {
   const requested = process.argv[2] ?? 'latest';
   const manifest = await (await fetchChecked(`${REGISTRY}/${CATALOG_PACKAGE}/${requested}`)).json();
   const tarball = Buffer.from(await (await fetchChecked(manifest.dist.tarball)).arrayBuffer());

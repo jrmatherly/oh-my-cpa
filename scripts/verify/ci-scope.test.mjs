@@ -243,6 +243,13 @@ test('container, lockfile, CI, and unrecognized changes trigger docker or full v
     docker: true,
     docs: true,
   });
+  assert.deepEqual(scopeOf(['scripts/build/is-entry-point.mjs']), {
+    go: true,
+    frontend: true,
+    browser: true,
+    docker: true,
+    docs: true,
+  });
   assert.deepEqual(scopeOf(['unexpected/new-top-level.txt']), {
     go: true,
     frontend: true,

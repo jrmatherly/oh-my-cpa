@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { analyzeBundle, evaluateBundle, renderBundleSummary } from './bundle-report.mjs';
 import { loadBundleReference } from './bundle-baseline.mjs';
+import { isEntryPoint } from '../build/is-entry-point.mjs';
 
 export function runBundleVerification({ root, environment = process.env,
   resolveRevision = (reference) => execFileSync('git', ['rev-parse', reference], { cwd: root, encoding: 'utf8' }).trim(),
@@ -47,7 +48,7 @@ export function runBundleVerification({ root, environment = process.env,
   }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isEntryPoint(import.meta.url)) {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
   if (!runBundleVerification({ root })) process.exitCode = 1;
 }

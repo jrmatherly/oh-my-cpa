@@ -12,6 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createPrivateKey, createPublicKey, generateKeyPairSync, sign, verify } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { isEntryPoint } from '../build/is-entry-point.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 // Embedded into the Go binary, so the key a release is signed for and the key an
@@ -71,7 +72,7 @@ export function writeSignedManifest(directory, environment, trustedPublicKey) {
   fs.writeFileSync(path.join(directory, SIGNATURE_NAME), `${signature}\n`);
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isEntryPoint(import.meta.url)) {
   const [first, second] = process.argv.slice(2);
   if (first === '--generate-key') {
     assert.ok(second, 'Usage: sign-release-manifest.mjs --generate-key <private key file>');

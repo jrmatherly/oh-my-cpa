@@ -19,6 +19,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { messagePlaceholders, pluralBranches } from '../../apps/web/src/shared/i18n/format.ts';
 import { LANGUAGES } from '../../apps/web/src/shared/i18n/language.ts';
+import { isEntryPoint } from '../build/is-entry-point.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const I18N = path.join(ROOT, 'apps', 'web', 'src', 'shared', 'i18n');
@@ -349,7 +350,7 @@ function isTitleCase(value: string): boolean {
   });
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isEntryPoint(import.meta.url)) {
   const { problems } = await checkCatalogs();
   for (const problem of problems) console.error(`${problem.kind.toUpperCase()}: ${problem.message}`);
   console.log(problems.length === 0 ? `i18n: ${LANGUAGES.length} languages consistent` : `i18n: ${problems.length} problems`);
