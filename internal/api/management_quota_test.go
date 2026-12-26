@@ -1042,6 +1042,9 @@ func TestPluginHostedCopilotAutoRefreshAndVerifyWithoutDownload(t *testing.T) {
 		var sawAttempt, sawSuccess bool
 		for _, ev := range auditEvents {
 			if ev.Action == "quota.clear_cooldown.automatic" && ev.TargetID == "codex-cool" {
+				if actor, _ := ev.Details["actor"].(map[string]any); actor["kind"] != "system" {
+					t.Fatalf("automatic cooldown clear %s actor = %v, want system", ev.Result, ev.Details["actor"])
+				}
 				if ev.Result == "attempt" {
 					sawAttempt = true
 				}

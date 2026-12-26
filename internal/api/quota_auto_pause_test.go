@@ -1917,3 +1917,56 @@ func TestQuotaAutoPauseGoogleUltraMonthly429AndResume(t *testing.T) {
 		t.Fatal("google-ultra credential stayed disabled after monthly reset")
 	}
 }
+
+// A person's refresh or redemption can make the console pause or resume a credential. The
+// person asked for the reading; the pause and the resume are the console's own decisions.
+func TestQuotaAutoPauseAuditNamesTheSystem(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	fixture := &autoPauseFixture{
+		files:      []map[string]any{{"id": "f-1", "name": "codex-1.json", "auth_index": "codex-1", "type": "codex", "provider": "codex"}},
+		usageUsed:  map[string]int{"codex-1": 94},
+		resetAtSec: map[string]int64{"codex-1": time.Now().Add(time.Hour).Unix()},
+	}
+	handler, appServer, client := newAutoPauseTestEnv(t, fixture, false)
+	if err := handler.repo.PutPreference(ctx, repository.PreferenceQuotaAutoPause, `{"five_hour_max_used_percent":90}`); err != nil {
+		t.Fatal(err)
+	}
+	post := func(route string) {
+		t.Helper()
+		response, err := client.Post(appServer.URL+"/api/v1/management/quota/"+route, "application/json", strings.NewReader(`{"auth_index":"codex-1"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		response.Body.Close()
+		if response.StatusCode != http.StatusOK {
+			t.Fatalf("%s: status %d", route, response.StatusCode)
+		}
+	}
+	post("refresh")
+	fixture.mu.Lock()
+	fixture.usageUsed["codex-1"] = 0
+	fixture.mu.Unlock()
+	post("redeem-credit")
+
+	events, err := handler.repo.ListAuditEvents(ctx, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kinds := map[string]any{}
+	for _, event := range events {
+		actor, _ := event.Details["actor"].(map[string]any)
+		kinds[event.Action+" "+event.Result] = actor["kind"]
+	}
+	for key, want := range map[string]string{
+		"quota.refresh success":     "management-key",
+		"quota.auto_pause attempt":  "system",
+		"quota.auto_pause success":  "system",
+		"quota.auto_resume attempt": "system",
+		"quota.auto_resume success": "system",
+	} {
+		if kinds[key] != want {
+			t.Errorf("%s: actor = %v, want %s (recorded: %v)", key, kinds[key], want, kinds)
+		}
+	}
+}

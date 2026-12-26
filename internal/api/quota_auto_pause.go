@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/oh-my-cpa/oh-my-cpa/internal/access"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/cpa/management"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/operations"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/quota"
@@ -953,6 +954,8 @@ func matchesAutoPauseIdentity(file management.AuthFile, rec repository.QuotaAuto
 	return true
 }
 
+// recordBackgroundAuditStrict names the actor of ctx. An action the console decides by itself
+// passes access.System, because a person's request can be what led to it.
 func (h *Handler) recordBackgroundAuditStrict(ctx context.Context, action, targetType, targetID, result string, details map[string]any) error {
 	if h == nil || h.repo == nil {
 		return errors.New("repository is unavailable")
@@ -1103,7 +1106,7 @@ func (h *Handler) applyQuotaAutoPause(
 		"reset_at_ms":       breach.ResetAtMS,
 		"recover_at_ms":     breach.RecoverAtMS,
 	}
-	if err := h.recordBackgroundAuditStrict(ctx, "quota.auto_pause", "auth_file", file.Name, "attempt", auditDetails); err != nil {
+	if err := h.recordBackgroundAuditStrict(access.WithActor(ctx, access.System), "quota.auto_pause", "auth_file", file.Name, "attempt", auditDetails); err != nil {
 		return false, err
 	}
 
@@ -1391,7 +1394,7 @@ func (h *Handler) reconcileAutoPausesInRound(
 			"reset_at_ms":   rec.ResetAtMS,
 			"recover_at_ms": rec.RecoverAtMS,
 		}
-		if err := h.recordBackgroundAuditStrict(ctx, "quota.auto_resume", "auth_file", file.Name, "attempt", auditDetails); err != nil {
+		if err := h.recordBackgroundAuditStrict(access.WithActor(ctx, access.System), "quota.auto_resume", "auth_file", file.Name, "attempt", auditDetails); err != nil {
 			if h.logger != nil {
 				h.logger.Warn("auto-resume audit failed; skipping CPA re-enable", "auth_index", rec.AuthIndex, "error", err.Error())
 			}
@@ -1601,7 +1604,7 @@ func (h *Handler) releaseQuotaAutoPauseOnCreditRedemption(
 			isAlreadyEnabled = true
 			return errAutoPauseStateMismatch
 		}
-		return h.recordBackgroundAuditStrict(ctx, "quota.auto_resume", "auth_file", file.Name, "attempt", auditDetails)
+		return h.recordBackgroundAuditStrict(access.WithActor(ctx, access.System), "quota.auto_resume", "auth_file", file.Name, "attempt", auditDetails)
 	}, nil)
 	if err != nil && !isAlreadyEnabled {
 		if !errors.Is(err, errAutoPauseStateMismatch) {
