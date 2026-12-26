@@ -62,6 +62,7 @@ Every script under `scripts/` lives in a purpose-scoped subdirectory. No loose s
 - `ci-scope.mjs`: Computes required CI lanes (`go`, `frontend`, `browser`, `docker`, `docs`, `full`) from git diffs.
 - `ci-scope.test.mjs`: Unit tests for `ci-scope.mjs` lane classification and fail-closed defaults.
 - `deployment.test.mjs`: Validates Compose topology invariants, CPA bootstrap config and demo Go toolchain resolution.
+- `load-test.mjs`: Runs the real binary with seeded history, live requests and many open consoles, and prints read times and failures. It is a manual tool and no gate runs it. Its header has the commands.
 - `docker-smoke.mjs`: Runs end-to-end container smoke assertions against a built Docker image.
 - `install-chromium.mjs`: Installs Playwright Chromium and fetches OS shared libraries only when launch requires them.
 - `lint-workflows.mjs`: Runs `actionlint` and checks workflow SHA pins and `persist-credentials: false`.

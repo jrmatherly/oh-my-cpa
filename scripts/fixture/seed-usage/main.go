@@ -10,6 +10,7 @@
 // Usage (the argument is the app's own database file):
 //
 //	seed-usage -db <path>
+//	seed-usage -db <path> -rows <n> -days <n> -people <n>   # history for scripts/verify/load-test.mjs
 package main
 
 import (
@@ -84,6 +85,9 @@ func main() {
 	// identity is a keyed fingerprint: seeding under a different key would store an
 	// identity the running application can never produce.
 	masterKey := flag.String("master-key", "", "master key the application will run with")
+	rows := flag.Int("rows", 0, "write this many records of load-test history instead of the acceptance list")
+	days := flag.Int("days", 90, "days the load-test history covers")
+	people := flag.Int("people", 200, "distinct caller keys in the load-test history")
 	flag.Parse()
 	if *databasePath == "" {
 		fail(errors.New("-db is required"))
@@ -114,7 +118,14 @@ func main() {
 		fail(err)
 	}
 
-	if err := seedList(ctx, repo); err != nil {
+	if *rows > 0 {
+		if *days <= 0 || *people <= 0 {
+			fail(errors.New("-days and -people must be positive"))
+		}
+		if err := seedHistory(ctx, repo, *rows, *days, *people); err != nil {
+			fail(err)
+		}
+	} else if err := seedList(ctx, repo); err != nil {
 		fail(err)
 	}
 	fmt.Println("SEED_USAGE_OK")
@@ -251,6 +262,46 @@ func seedList(ctx context.Context, repo *repository.Repository) error {
 
 	if _, err := repo.InsertUsageEvents(ctx, events); err != nil {
 		return fmt.Errorf("seed list scenario: %w", err)
+	}
+	return nil
+}
+
+// seedHistory spreads rows evenly over the past days, oldest first as a live console records them.
+// Twenty people are active in any quarter hour, each on their own model, client and credential,
+// so the usage totals group the way real work does instead of holding one row per request.
+func seedHistory(ctx context.Context, repo *repository.Repository, rows, days, people int) error {
+	const batchSize = 20000
+	// A crash only costs a throwaway database, so the seed does not wait for the disk.
+	if _, err := repo.SQL().ExecContext(ctx, `PRAGMA synchronous = OFF`); err != nil {
+		return fmt.Errorf("relax load fixture durability: %w", err)
+	}
+	models := []string{"claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5", "gpt-5-codex"}
+	agents := []string{"claude-code", "opencode", "vscode"}
+	const activePeople = 20
+	span := time.Duration(days) * 24 * time.Hour
+	start := time.Now().UTC().Add(-span)
+	step := span / time.Duration(rows)
+	events := make([]usage.Event, 0, batchSize)
+	for index := range rows {
+		startedAt := start.Add(time.Duration(index) * step)
+		event := fixtureEvent(fmt.Sprintf("load-%09d", index), startedAt, int64(800+index%9000), index%50 == 0)
+		quarterHour := int(startedAt.Unix() / 900)
+		person := (quarterHour*activePeople + index%activePeople) % people
+		event.APIGroupKey = fmt.Sprintf("load-person-%04d", person)
+		event.APIGroupLabel = "api_key"
+		event.APIKeyMask = fmt.Sprintf("sk-...%04d", person)
+		event.Model = models[person%len(models)]
+		event.ClientAgent = agents[person%len(agents)]
+		event.AuthIndex = fmt.Sprintf("load-auth-%d", person%8)
+		event.InputTokens, event.OutputTokens = int64(500+index%4000), int64(100+index%900)
+		event.TotalTokens = event.InputTokens + event.OutputTokens
+		events = append(events, event)
+		if len(events) == batchSize || index == rows-1 {
+			if _, err := repo.InsertUsageEvents(ctx, events); err != nil {
+				return fmt.Errorf("seed load history: %w", err)
+			}
+			events = events[:0]
+		}
 	}
 	return nil
 }
