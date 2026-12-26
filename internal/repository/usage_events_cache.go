@@ -219,7 +219,7 @@ func (r *Repository) discoveredResourceClaimsForInstance(ctx context.Context, in
 		cache.mu.Unlock()
 	}
 
-	rows, err := r.SQL().QueryContext(ctx, `
+	rows, err := r.ReadSQL().QueryContext(ctx, `
 		SELECT cpa_auth_index, MIN(id), COALESCE(MIN(cpa_resource_name), '')
 		FROM discovered_resources
 		WHERE instance_id = ? AND cpa_auth_index IS NOT NULL AND cpa_auth_index <> ''
@@ -278,7 +278,7 @@ func (r *Repository) clientKeyAliasesSnapshot(ctx context.Context, instanceID st
 		cache.mu.Unlock()
 	}
 
-	rows, err := r.SQL().QueryContext(ctx, `
+	rows, err := r.ReadSQL().QueryContext(ctx, `
 		SELECT key_fingerprint, alias, version, created_at_ms, updated_at_ms
 		FROM client_key_aliases
 		WHERE instance_id = ?`, instanceID)
@@ -335,7 +335,7 @@ func (r *Repository) cachedMaxUsageEventID(ctx context.Context) (int64, error) {
 	}
 
 	var maxID int64
-	if err := r.SQL().QueryRowContext(ctx, `SELECT COALESCE(MAX(id), 0) FROM usage_events`).Scan(&maxID); err != nil {
+	if err := r.ReadSQL().QueryRowContext(ctx, `SELECT COALESCE(MAX(id), 0) FROM usage_events`).Scan(&maxID); err != nil {
 		return 0, fmt.Errorf("read usage event head id: %w", err)
 	}
 	if hasGate {
@@ -373,7 +373,7 @@ func (r *Repository) cachedUsageEventSpan(ctx context.Context, instanceID string
 		cache.mu.Unlock()
 	}
 
-	err = r.SQL().QueryRowContext(ctx, `
+	err = r.ReadSQL().QueryRowContext(ctx, `
 		SELECT COALESCE((SELECT timestamp_ms FROM usage_events WHERE instance_id = ? ORDER BY timestamp_ms ASC LIMIT 1), 0),
 		       COALESCE((SELECT timestamp_ms FROM usage_events WHERE instance_id = ? ORDER BY timestamp_ms DESC LIMIT 1), 0)`,
 		instanceID, instanceID).Scan(&firstMS, &lastMS)

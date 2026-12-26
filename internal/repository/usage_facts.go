@@ -1647,7 +1647,7 @@ func (r *Repository) LifecycleHorizonMS(ctx context.Context, policy string) (int
 	if r == nil || r.SQL() == nil {
 		return 0, errors.New("repository is not initialized")
 	}
-	return lifecycleHorizonMS(ctx, r.SQL(), policy)
+	return lifecycleHorizonMS(ctx, r.ReadSQL(), policy)
 }
 
 func lifecycleHorizonMS(ctx context.Context, q sqlQuerier, policy string) (int64, error) {

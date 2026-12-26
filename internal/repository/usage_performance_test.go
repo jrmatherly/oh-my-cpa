@@ -634,6 +634,57 @@ func TestCachedClientsFitDefaultQueryTimeout(t *testing.T) {
 	}
 }
 
+func TestConsoleReadsDoNotWaitForTheWriteConnection(t *testing.T) {
+	t.Parallel()
+	repo := performanceRepository(t, 50)
+	busy, err := repo.SQL().Conn(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer busy.Close()
+
+	const from, to = int64(1700000000000), int64(1700000000000 + 3*86400000)
+	reads := map[string]func(context.Context) error{
+		"filter lists": func(ctx context.Context) error {
+			_, err := repo.GetUsageFacets(ctx, "default", from, to)
+			return err
+		},
+		"request list": func(ctx context.Context) error {
+			_, err := repo.ListUsageEvents(ctx, UsageEventFilter{InstanceID: "default", FromMS: from, ToMS: to, Limit: 10})
+			return err
+		},
+		"watermark": func(ctx context.Context) error {
+			_, err := repo.AnalyticsWatermark(ctx, "default")
+			return err
+		},
+		"retention horizon": func(ctx context.Context) error {
+			_, err := repo.LifecycleHorizonMS(ctx, LifecycleUsageDetail)
+			return err
+		},
+		"range probe": func(ctx context.Context) error {
+			_, err := repo.HasUsageEventsInRanges(ctx, "default", []UsageTimeRange{{FromMS: from, ToMS: to}})
+			return err
+		},
+		"first event after an ID": func(ctx context.Context) error {
+			_, _, err := repo.MinUsageEventTimestampAfterID(ctx, "default", 1)
+			return err
+		},
+		"key names": func(ctx context.Context) error {
+			_, err := repo.ClientKeyAliasesFor(ctx, "default", []string{"group"})
+			return err
+		},
+	}
+	for name, read := range reads {
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+			defer cancel()
+			if err := read(ctx); err != nil {
+				t.Fatalf("read while the write connection is busy: %v", err)
+			}
+		})
+	}
+}
+
 func TestListUsageEventsCacheCoherence(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
