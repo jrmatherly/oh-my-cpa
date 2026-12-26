@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -270,4 +271,90 @@ func TestRemoteMCPProfilesSizeBudgetCharsetAndInstantWait(t *testing.T) {
 		t.Fatalf("operation status did not wake immediately: %v", elapsed)
 	}
 	t.Logf("Event-driven MCP approval wakeup latency: %v", elapsed)
+}
+
+// A client key deletion records its outcome after its request has ended, and a capability
+// call records its own events, so both have to carry the actor past the middleware.
+func TestAuditNamesTheManagementKey(t *testing.T) {
+	fixture := newProviderTestFixture(t)
+	// Only the coordinator, which the server always runs, delays the deletion's outcome.
+	if err := fixture.handler.EnableStateCoordinator(context.Background(), StateCoordinatorOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { fixture.handler.CloseStateCoordinator(context.Background()) })
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	loginURL := fixture.baseURL + "/omc/api/auth/login"
+	refused, err := http.Post(loginURL, "application/json", strings.NewReader(`{"password":"wrong"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	refused.Body.Close()
+	if refused.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("wrong key: %d", refused.StatusCode)
+	}
+	client := signedInClient(t, loginURL, "management-secret-value")
+	deletion, _ := http.NewRequestWithContext(ctx, http.MethodDelete, fixture.baseURL+"/omc/api/v1/management/api-keys/0", nil)
+	deletion.Header.Set("Origin", fixture.baseURL)
+	deleted, err := client.Do(deletion)
+	if err != nil {
+		t.Fatal(err)
+	}
+	deleted.Body.Close()
+	if deleted.StatusCode >= 300 {
+		t.Fatalf("delete client key: %d", deleted.StatusCode)
+	}
+	session, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil).Connect(ctx, &mcp.StreamableClientTransport{Endpoint: fixture.baseURL + "/omc/api/mcp", HTTPClient: &http.Client{Transport: bearerTransport{key: "management-secret-value"}}, DisableStandaloneSSE: true}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	if read, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "inventory_read", Arguments: map[string]any{"resource": "client_keys"}}); err != nil || read.IsError {
+		t.Fatalf("inventory_read: %+v %v", read, err)
+	}
+	invoked, err := (&http.Client{Transport: bearerTransport{key: "management-secret-value"}}).Post(fixture.baseURL+"/omc/api/v1/capabilities/invoke", "application/json", strings.NewReader(`{"name":"omc_overview","arguments":{}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	invoked.Body.Close()
+	if invoked.StatusCode != http.StatusOK {
+		t.Fatalf("capability call: %d", invoked.StatusCode)
+	}
+
+	recorded := map[string][]any{}
+	for deadline := time.Now().Add(5 * time.Second); len(recorded["api_key.delete success"]) == 0; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("the deletion's outcome was not recorded: %v", recorded)
+		}
+		events, err := fixture.handler.repo.ListAuditEvents(ctx, 50)
+		if err != nil {
+			t.Fatal(err)
+		}
+		clear(recorded)
+		for _, event := range events {
+			key := event.Action + " " + event.Result
+			recorded[key] = append(recorded[key], event.Details["actor"])
+		}
+	}
+	want := map[string]any{"kind": "management-key", "role": "admin"}
+	for key, expected := range map[string]any{
+		"auth.login failure":                nil,
+		"auth.login success":                want,
+		"api_key.delete attempt":            want,
+		"api_key.delete success":            want,
+		"capability.inventory_read attempt": want,
+		"capability.inventory_read success": want,
+		"capability.omc_overview attempt":   want,
+		"capability.omc_overview success":   want,
+	} {
+		if len(recorded[key]) == 0 {
+			t.Errorf("%s was not recorded", key)
+		}
+		for _, actor := range recorded[key] {
+			if !reflect.DeepEqual(actor, expected) {
+				t.Errorf("%s: actor = %v, want %v", key, actor, expected)
+			}
+		}
+	}
 }

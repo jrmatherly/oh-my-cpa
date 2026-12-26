@@ -10,7 +10,12 @@
       "target_type": "model_catalog",
       "target_id": "all",
       "result": "attempt",
-      "details": null
+      "details": {
+        "actor": {
+          "kind": "management-key",
+          "role": "admin"
+        }
+      }
     },
     {
       "action": "model_catalog.refresh",
@@ -18,6 +23,10 @@
       "target_id": "all",
       "result": "failure",
       "details": {
+        "actor": {
+          "kind": "management-key",
+          "role": "admin"
+        },
         "code": "catalog_refresh_failed",
         "provenance_refreshed": true
       }

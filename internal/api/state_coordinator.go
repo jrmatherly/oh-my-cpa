@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/oh-my-cpa/oh-my-cpa/internal/access"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/cpa/configyaml"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/cpa/management"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/operations"
@@ -2224,12 +2225,14 @@ func (h *Handler) buildPendingAuditRecord(request *http.Request, action, targetT
 		}
 		clonedDetails["client_request_id"] = clientID
 	}
+	actor, _ := access.ActorFrom(request.Context())
 	return statecoord.PendingAuditRecord{
 		Action:        action,
 		TargetType:    targetType,
 		TargetID:      targetID,
 		RequestID:     getOrGenerateRequestID(request),
 		SourceSummary: requestSourceSummary(request),
+		Actor:         actor,
 		Details:       clonedDetails,
 	}
 }
@@ -2247,7 +2250,7 @@ func (h *Handler) recordDeferredDomainAudit(rec statecoord.PendingAuditRecord, f
 		}
 		details["error"] = publicCPAErrorMessage(flushErr)
 	}
-	auditCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	auditCtx, cancel := context.WithTimeout(access.WithActor(context.Background(), rec.Actor), 5*time.Second)
 	defer cancel()
 	_, _ = h.repo.RecordAuditEvent(auditCtx, repository.AuditEvent{
 		OccurredAtMS:  time.Now().UnixMilli(),

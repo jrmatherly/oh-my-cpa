@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/oh-my-cpa/oh-my-cpa/internal/access"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/agent"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/agui"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/capability"
@@ -60,7 +61,7 @@ func (h *Handler) requireConsoleOrCapability(next http.Handler) http.Handler {
 		prefix := strings.TrimRight(h.cfg.BasePath, "/") + "/api/v1/capabilities"
 		if request.Header.Get("Authorization") != "" && (request.URL.Path == prefix || strings.HasPrefix(request.URL.Path, prefix+"/")) {
 			if h.authenticateBearer(writer, request) {
-				next.ServeHTTP(writer, request)
+				next.ServeHTTP(writer, request.WithContext(access.WithActor(request.Context(), access.ManagementKey)))
 			}
 			return
 		}

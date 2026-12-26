@@ -127,6 +127,24 @@ func TestBackupAuthorizationHTTPUsesPrivateSessionsAndMountAwareCallback(t *test
 			if status != 200 || !bytes.Contains(body, []byte(`"status":"connected"`)) || bytes.Contains(body, []byte("server-only-http")) {
 				t.Fatalf("callback result: %d %s", status, body)
 			}
+			events, err := handler.repo.ListAuditEvents(ctx, 50)
+			if err != nil {
+				t.Fatal(err)
+			}
+			actors := map[string]any{}
+			for _, event := range events {
+				// Newest first, so the callback's own event wins over the refused attempts before it.
+				if _, isSeen := actors[event.Action]; !isSeen {
+					actors[event.Action] = event.Details["actor"]
+				}
+			}
+			if start, _ := actors["system.database.authorization.start"].(map[string]any); start["kind"] != "management-key" {
+				t.Fatalf("authorization start actor: %v", actors)
+			}
+			// The provider's redirect carries no sign-in, so its event names nobody.
+			if actor, isRecorded := actors["system.database.authorization.complete"]; !isRecorded || actor != nil {
+				t.Fatalf("callback actor: %v recorded=%v", actor, isRecorded)
+			}
 			status, _ = request(noRedirects, "GET", callback, nil, "")
 			if status != 422 || tokenCalls != 1 {
 				t.Fatal("automatic callback replay reached provider")

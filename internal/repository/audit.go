@@ -6,11 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/oh-my-cpa/oh-my-cpa/internal/access"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/security"
 )
 
@@ -29,7 +31,8 @@ type AuditEvent struct {
 
 // RecordAuditEvent writes one audit record to the append-only audit_events table.
 // Target identifiers, action names, and details are sanitized to ensure no secret
-// material is retained in audit logs.
+// material is retained in audit logs. The actor comes from the context: work without a
+// request is the system's, and a request without a sign-in names nobody.
 func (r *Repository) RecordAuditEvent(ctx context.Context, event AuditEvent) (int64, error) {
 	if r == nil || r.SQL() == nil {
 		return 0, errors.New("repository is not initialized")
@@ -52,6 +55,17 @@ func (r *Repository) RecordAuditEvent(ctx context.Context, event AuditEvent) (in
 	}
 	requestID := security.RedactText(strings.TrimSpace(event.RequestID))
 	sourceSummary := security.RedactText(strings.TrimSpace(event.SourceSummary))
+
+	actor, hasActor := access.ActorFrom(ctx)
+	if !hasActor {
+		actor = access.System
+	}
+	if actor != (access.Actor{}) {
+		details := make(map[string]any, len(event.Details)+1)
+		maps.Copy(details, event.Details)
+		details["actor"] = actor
+		event.Details = details
+	}
 
 	detailsJSON := "{}"
 	if len(event.Details) > 0 {

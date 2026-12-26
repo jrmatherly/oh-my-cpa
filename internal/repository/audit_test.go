@@ -3,10 +3,12 @@ package repository
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/oh-my-cpa/oh-my-cpa/internal/access"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/security"
 )
 
@@ -200,4 +202,41 @@ func TestQueryAuditEventsFiltersFoldsAndPages(t *testing.T) {
 	}
 	expect("after the upgrade", actions(AuditQuery{FoldAttempts: true, Categories: []string{"provider"}}),
 		"provider.toggle_status:success", "provider.toggle_status:attempt", "provider.delete:attempt", "provider.update:success")
+}
+
+func TestAuditEventNamesItsActor(t *testing.T) {
+	t.Parallel()
+	repo, _ := testRepository(t)
+	ctx := context.Background()
+	for _, test := range []struct {
+		name string
+		ctx  context.Context
+		want any
+	}{
+		{"no actor", ctx, map[string]any{"kind": "system"}},
+		{"management key", access.WithActor(ctx, access.ManagementKey), map[string]any{"kind": "management-key", "role": "admin"}},
+		// The name holds a word that the redaction step looks for.
+		{"person", access.WithActor(ctx, access.Actor{Kind: access.KindPerson, ID: "p-1", Role: access.RoleAuditor, Name: "Ana Token-Smith"}),
+			map[string]any{"kind": "person", "id": "p-1", "role": "auditor", "name": "Ana Token-Smith"}},
+		{"nobody signed in", access.WithActor(ctx, access.Actor{}), nil},
+	} {
+		details := map[string]any{"count": 1}
+		if _, err := repo.RecordAuditEvent(test.ctx, AuditEvent{Action: "logs.clear", TargetType: "logs", Details: details}); err != nil {
+			t.Fatal(err)
+		}
+		if len(details) != 1 {
+			t.Fatalf("%s: the caller's details changed: %v", test.name, details)
+		}
+		events, err := repo.ListAuditEvents(ctx, 1)
+		if err != nil || len(events) != 1 {
+			t.Fatalf("%s: %v %v", test.name, events, err)
+		}
+		got, isPresent := events[0].Details["actor"]
+		if isPresent != (test.want != nil) || !reflect.DeepEqual(got, test.want) {
+			t.Fatalf("%s: actor = %v, want %v", test.name, got, test.want)
+		}
+		if events[0].Details["count"] != float64(1) {
+			t.Fatalf("%s: details lost: %v", test.name, events[0].Details)
+		}
+	}
 }
