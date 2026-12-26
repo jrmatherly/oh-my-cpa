@@ -125,6 +125,14 @@ async function runConsole(index, signal) {
       read(cookie, `filters ${preset}`, `/v1/usage/facets?preset=${preset}`),
     ]);
   }
+  // On a desktop, most pages then load these, for the frame or as an idle preload of other pages.
+  await Promise.all([
+    read(cookie, 'quota', '/v1/management/quota'),
+    read(cookie, 'warmup', '/v1/management/quota/warmup/settings?include_catalog=false'),
+    read(cookie, 'identities', '/v1/management/identity-directory'),
+    read(cookie, 'updates', '/v1/management/system/updates'),
+    read(cookie, 'clients', '/v1/management/insights/clients?preset=7d'),
+  ]);
   const refresh = () => (isDashboard
     ? read(cookie, 'live dashboard', `/v1/management/dashboard/tail?preset=${preset}`)
     : read(cookie, 'live request list', `/v1/usage/events?preset=${preset}&limit=50`));

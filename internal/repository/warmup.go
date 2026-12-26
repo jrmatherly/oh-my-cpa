@@ -19,7 +19,7 @@ func warmupTaskTarget(taskID string) string {
 }
 
 func (repository *Repository) ListWarmupTasks(ctx context.Context, instance string) ([]warmup.Task, error) {
-	rows, err := repository.SQL().QueryContext(ctx,
+	rows, err := repository.ReadSQL().QueryContext(ctx,
 		`SELECT document_json, updated_at_ms FROM credential_warmup_policies WHERE instance_id=? AND scope='credential' AND target LIKE 'task/%' ORDER BY updated_at_ms ASC, target ASC`,
 		instance,
 	)
@@ -319,7 +319,7 @@ func (repository *Repository) ReadWarmupMarks(ctx context.Context, instance, tas
 }
 
 func (repository *Repository) ListWarmupMarks(ctx context.Context, instance string) (map[string]warmup.TaskMarks, error) {
-	rows, err := repository.SQL().QueryContext(ctx,
+	rows, err := repository.ReadSQL().QueryContext(ctx,
 		`SELECT auth_index, document_json FROM credential_warmup_state WHERE instance_id=? AND auth_index LIKE 'task/%'`,
 		instance,
 	)
@@ -358,7 +358,7 @@ func (repository *Repository) WriteWarmupMarks(ctx context.Context, instance, ta
 }
 
 func (repository *Repository) ListWarmupRuns(ctx context.Context, instance string) ([]warmup.Run, error) {
-	rows, err := repository.SQL().QueryContext(ctx,
+	rows, err := repository.ReadSQL().QueryContext(ctx,
 		`SELECT document_json FROM credential_warmup_runs WHERE instance_id=? AND auth_index LIKE 'task/%' ORDER BY updated_at_ms DESC, rowid DESC LIMIT 200`,
 		instance,
 	)
@@ -382,7 +382,7 @@ func (repository *Repository) ListWarmupRuns(ctx context.Context, instance strin
 
 // ListLatestWarmupRuns returns the newest run for each task independently of the global run-list cap.
 func (repository *Repository) ListLatestWarmupRuns(ctx context.Context, instance string) (map[string]warmup.Run, error) {
-	rows, err := repository.SQL().QueryContext(ctx, `
+	rows, err := repository.ReadSQL().QueryContext(ctx, `
 		SELECT document_json
 		FROM (
 			SELECT document_json,

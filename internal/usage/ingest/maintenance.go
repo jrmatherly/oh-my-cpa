@@ -53,8 +53,9 @@ type Maintenance struct {
 type MaintenanceStatus struct {
 	Running bool `json:"running"`
 	// Folded counts request records absorbed into the usage facts.
-	Folded      int64      `json:"folded"`
-	Purged      int64      `json:"purged"`
+	Folded int64 `json:"folded"`
+	Purged int64 `json:"purged"`
+	// LastError is history and stays after recovery, as the collector's does. LastErrorAt dates it.
 	LastError   string     `json:"last_error,omitempty"`
 	LastErrorAt *time.Time `json:"last_error_at,omitempty"`
 	LastRunAt   *time.Time `json:"last_run_at,omitempty"`

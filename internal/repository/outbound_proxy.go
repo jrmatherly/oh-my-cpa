@@ -31,7 +31,7 @@ func (s OutboundProxyStore) Load(ctx context.Context) (OutboundProxySettings, in
 	}
 	var ciphertext, nonce []byte
 	var revision int64
-	err := s.Repo.SQL().QueryRowContext(ctx, `SELECT revision,ciphertext,nonce FROM outbound_proxy_settings WHERE id=1`).Scan(&revision, &ciphertext, &nonce)
+	err := s.Repo.ReadSQL().QueryRowContext(ctx, `SELECT revision,ciphertext,nonce FROM outbound_proxy_settings WHERE id=1`).Scan(&revision, &ciphertext, &nonce)
 	if errors.Is(err, sql.ErrNoRows) {
 		return OutboundProxySettings{Mode: "environment"}, 0, nil
 	}

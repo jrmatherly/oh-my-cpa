@@ -298,7 +298,7 @@ func (r *Repository) GetUsageEventCostBreakdown(ctx context.Context, id int64) (
 	var input, output, cacheRead, cacheWrite int64
 	var requestedTier, responseTier string
 	var billedTier, billedTierSource, accounting sql.NullString
-	err := r.SQL().QueryRowContext(ctx, `SELECT pricing_status, cost_nanos, price_version_id, channel_version_id, price_tier,
+	err := r.ReadSQL().QueryRowContext(ctx, `SELECT pricing_status, cost_nanos, price_version_id, channel_version_id, price_tier,
  timestamp_ms, input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens, service_tier, response_service_tier, billed_service_tier, billed_service_tier_source, token_accounting
  FROM usage_events WHERE id = ?`, id).Scan(
 		&result.Status, &storedNanos, &versionID, &channelID, &storedTier, &timestampMS, &input, &output, &cacheRead, &cacheWrite,
@@ -338,7 +338,7 @@ func (r *Repository) GetUsageEventCostBreakdown(ctx context.Context, id int64) (
 	if err != nil {
 		return result, err
 	}
-	version, err := scanPriceVersion(r.SQL().QueryRowContext(ctx, versionQuery+` WHERE id = ?`, versionID.Int64), withEndpoint)
+	version, err := scanPriceVersion(r.ReadSQL().QueryRowContext(ctx, versionQuery+` WHERE id = ?`, versionID.Int64), withEndpoint)
 	if errors.Is(err, errCorruptTiers) {
 		result.Version = &version
 		result.InvalidReason = err.Error()
@@ -350,7 +350,7 @@ func (r *Repository) GetUsageEventCostBreakdown(ctx context.Context, id int64) (
 	result.Version = &version
 	multiplier := 1.0
 	if channelID.Valid {
-		channel, err := scanChannelVersion(r.SQL().QueryRowContext(ctx, channelVersionSelect+` WHERE id = ?`, channelID.Int64))
+		channel, err := scanChannelVersion(r.ReadSQL().QueryRowContext(ctx, channelVersionSelect+` WHERE id = ?`, channelID.Int64))
 		if err != nil {
 			return result, fmt.Errorf("read request channel version: %w", err)
 		}
@@ -384,7 +384,7 @@ func (r *Repository) ListModelPriceVersions(ctx context.Context, model string, l
 	if err != nil {
 		return nil, err
 	}
-	rows, err := r.SQL().QueryContext(ctx, versionQuery+` WHERE channel = ? AND model = ? ORDER BY effective_from_ms DESC, id DESC LIMIT ?`, channel, model, limit)
+	rows, err := r.ReadSQL().QueryContext(ctx, versionQuery+` WHERE channel = ? AND model = ? ORDER BY effective_from_ms DESC, id DESC LIMIT ?`, channel, model, limit)
 	if err != nil {
 		return nil, fmt.Errorf("list price versions: %w", err)
 	}

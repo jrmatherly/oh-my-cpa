@@ -84,7 +84,7 @@ func (r *Repository) ListIngestGaps(ctx context.Context, instanceID string, limi
 	query += ` ORDER BY started_at_ms DESC, id DESC LIMIT ?`
 	args = append(args, limit)
 
-	rows, err := r.SQL().QueryContext(ctx, query, args...)
+	rows, err := r.ReadSQL().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list ingest gaps: %w", err)
 	}

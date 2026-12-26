@@ -8,6 +8,8 @@ import { cn } from '@/shared/lib/utils';
 import { TablePlaceholder } from '../../shared/components/common/ContentPlaceholder';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import dayjs from '../../shared/utils/time';
+import { formatTimeAgo } from '../../shared/utils/format';
+import { toBrowserTime } from '../../shared/types/serverClock';
 import { api } from '../../shared/api/client';
 import { QUERY_KEYS } from '../../shared/api/queryKeys';
 import { useI18n } from '../../shared/i18n';
@@ -884,7 +886,14 @@ export const UsageEventsPage: React.FC = () => {
                       ]}
                     />
                     <p>{t('events.delivery_semantics_hint')}</p>
-                    {status?.collector?.last_error && <p>{status.collector.last_error}</p>}
+                    {status?.collector?.last_error && status.collector.last_error_at && (
+                      <p>
+                        {t('events.last_error', {
+                          time: formatTimeAgo(toBrowserTime(Date.parse(status.collector.last_error_at)), Date.now(), t),
+                          error: status.collector.last_error,
+                        })}
+                      </p>
+                    )}
                   </div>
                 </PopoverContent>
               </Popover>

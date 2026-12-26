@@ -17,7 +17,7 @@ func (r *Repository) ListPricingModels(ctx context.Context) (map[string]string, 
 	if err := r.requirePricingSchema(ctx); err != nil {
 		return nil, err
 	}
-	rows, err := r.SQL().QueryContext(ctx, `SELECT model,price_model FROM pricing_model_catalog ORDER BY model`)
+	rows, err := r.ReadSQL().QueryContext(ctx, `SELECT model,price_model FROM pricing_model_catalog ORDER BY model`)
 	if err != nil {
 		return nil, err
 	}
@@ -125,7 +125,7 @@ func (r *Repository) ListPricingProviders(ctx context.Context) ([]pricing.Catalo
 		return nil, err
 	}
 	var encoded string
-	if err := r.SQL().QueryRowContext(ctx, `SELECT providers_json FROM pricing_catalog_state WHERE id=1`).Scan(&encoded); err != nil {
+	if err := r.ReadSQL().QueryRowContext(ctx, `SELECT providers_json FROM pricing_catalog_state WHERE id=1`).Scan(&encoded); err != nil {
 		return nil, err
 	}
 	providers := []pricing.CatalogProvider{}

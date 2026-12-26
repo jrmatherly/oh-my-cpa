@@ -99,7 +99,7 @@ func (r *Repository) queryPricingUsage(ctx context.Context, column string, fromM
 		FROM (` + strings.Join(parts, ` UNION ALL `) + `)
 		GROUP BY k`
 
-	rows, err := r.SQL().QueryContext(ctx, query, args...)
+	rows, err := r.ReadSQL().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("query pricing usage: %w", err)
 	}
@@ -137,7 +137,7 @@ const tokenProfileSampleLimit = 1000
 // QueryModelTokenProfile returns the per-bucket median of the model's newest
 // successful requests since fromMS.
 func (r *Repository) QueryModelTokenProfile(ctx context.Context, model string, fromMS int64) (TokenProfile, error) {
-	rows, err := r.SQL().QueryContext(ctx, `SELECT input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens
+	rows, err := r.ReadSQL().QueryContext(ctx, `SELECT input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens
  FROM usage_events WHERE model = ? AND timestamp_ms >= ? AND failed = 0
  ORDER BY timestamp_ms DESC LIMIT ?`, model, fromMS, tokenProfileSampleLimit)
 	if err != nil {
@@ -248,7 +248,7 @@ func (r *Repository) ListObservedPricingModels(ctx context.Context, fromMS int64
 	if r == nil || r.SQL() == nil {
 		return nil, errors.New("repository is not initialized")
 	}
-	fromMS, fineFrom, dailyFrom, err := observedActivityWindow(ctx, r.SQL(), fromMS)
+	fromMS, fineFrom, dailyFrom, err := observedActivityWindow(ctx, r.ReadSQL(), fromMS)
 	if err != nil {
 		return nil, err
 	}
@@ -294,7 +294,7 @@ func (r *Repository) ListObservedPricingModels(ctx context.Context, fromMS int64
 		FROM (` + strings.Join(parts, ` UNION ALL `) + `)
 		GROUP BY model, provider`
 
-	rows, err := r.SQL().QueryContext(ctx, query, args...)
+	rows, err := r.ReadSQL().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list observed pricing models: %w", err)
 	}
@@ -335,7 +335,7 @@ func (r *Repository) ListObservedPricingModels(ctx context.Context, fromMS int64
 	// accounting, so unresolved-accounting or legacy rows never surface as unpriced.
 	for model := range unpricedCandidates {
 		var hasUnpriced int
-		if err := r.SQL().QueryRowContext(ctx, `
+		if err := r.ReadSQL().QueryRowContext(ctx, `
 			SELECT EXISTS(
 				SELECT 1 FROM usage_events
 				WHERE model = ?1 AND timestamp_ms >= ?2

@@ -87,7 +87,7 @@ func (r *Repository) ListAuditEvents(ctx context.Context, limit int) ([]AuditEve
 	if limit <= 0 || limit > 500 {
 		limit = 50
 	}
-	rows, err := r.SQL().QueryContext(ctx, `
+	rows, err := r.ReadSQL().QueryContext(ctx, `
 		SELECT id, occurred_at_ms, action, target_type, target_id, result,
 		       request_id, source_summary, details_json
 		FROM audit_events
@@ -125,7 +125,7 @@ func (r *Repository) LatestAuditEventBySource(ctx context.Context, sourceSummary
 	if r == nil || r.SQL() == nil {
 		return "", 0, false, errors.New("repository is not initialized")
 	}
-	row := r.SQL().QueryRowContext(ctx, `
+	row := r.ReadSQL().QueryRowContext(ctx, `
 		SELECT action, occurred_at_ms
 		FROM audit_events
 		WHERE source_summary = ?

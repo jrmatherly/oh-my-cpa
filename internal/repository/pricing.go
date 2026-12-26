@@ -73,7 +73,7 @@ func (r *Repository) ListModelPrices(ctx context.Context) ([]ModelPrice, error) 
  cache_write_price_per_1m, price_multiplier, tiers_json, source, upstream_id, endpoint_provider, endpoint_tag, match_kind, synced_at_ms, updated_at_ms
  FROM model_prices ORDER BY model`
 	}
-	rows, err := r.SQL().QueryContext(ctx, query)
+	rows, err := r.ReadSQL().QueryContext(ctx, query)
 	if err != nil {
 		return nil, fmt.Errorf("list model prices: %w", err)
 	}
@@ -241,7 +241,7 @@ func (r *Repository) ListModelLinks(ctx context.Context) (map[string]string, err
 	if err := r.requirePricingSchema(ctx); err != nil {
 		return nil, err
 	}
-	rows, err := r.SQL().QueryContext(ctx, `SELECT model, upstream_id FROM pricing_model_links`)
+	rows, err := r.ReadSQL().QueryContext(ctx, `SELECT model, upstream_id FROM pricing_model_links`)
 	if err != nil {
 		return nil, fmt.Errorf("list model links: %w", err)
 	}
@@ -373,7 +373,7 @@ func (r *Repository) GetPricingSyncState(ctx context.Context, source string) (Pr
 		return PricingSyncState{}, err
 	}
 	var state PricingSyncState
-	err := scanPricingSyncState(r.SQL().QueryRowContext(ctx, pricingSyncStateSelect+` WHERE source = ?`, source), &state)
+	err := scanPricingSyncState(r.ReadSQL().QueryRowContext(ctx, pricingSyncStateSelect+` WHERE source = ?`, source), &state)
 	return state, err
 }
 
@@ -466,7 +466,7 @@ func (r *Repository) hasEndpointProvenance(ctx context.Context) (bool, error) {
 		return true, nil
 	}
 	var applied int
-	if err := r.SQL().QueryRowContext(ctx, `SELECT COUNT(1) FROM schema_migrations WHERE version = ?`, endpointProvenanceMigration).Scan(&applied); err != nil {
+	if err := r.ReadSQL().QueryRowContext(ctx, `SELECT COUNT(1) FROM schema_migrations WHERE version = ?`, endpointProvenanceMigration).Scan(&applied); err != nil {
 		return false, fmt.Errorf("endpoint provenance schema check: %w", err)
 	}
 	if applied == 0 {
@@ -499,7 +499,7 @@ func (r *Repository) requirePricingReviewSchema(ctx context.Context) error {
 		return nil
 	}
 	var applied int
-	if err := r.SQL().QueryRowContext(ctx, `SELECT COUNT(1) FROM schema_migrations WHERE version = ?`, pricingReviewMigration).Scan(&applied); err != nil {
+	if err := r.ReadSQL().QueryRowContext(ctx, `SELECT COUNT(1) FROM schema_migrations WHERE version = ?`, pricingReviewMigration).Scan(&applied); err != nil {
 		return fmt.Errorf("pricing review schema check: %w", err)
 	}
 	if applied == 0 {
@@ -517,7 +517,7 @@ func (r *Repository) ListMatchReviews(ctx context.Context) (map[string]string, e
 	if err := r.requirePricingReviewSchema(ctx); err != nil {
 		return nil, err
 	}
-	rows, err := r.SQL().QueryContext(ctx, `SELECT model, upstream_id FROM pricing_match_reviews`)
+	rows, err := r.ReadSQL().QueryContext(ctx, `SELECT model, upstream_id FROM pricing_match_reviews`)
 	if err != nil {
 		return nil, fmt.Errorf("list match reviews: %w", err)
 	}
@@ -569,7 +569,7 @@ func (r *Repository) requireUpstreamMetadataSchema(ctx context.Context) error {
 		return nil
 	}
 	var applied int
-	if err := r.SQL().QueryRowContext(ctx, `SELECT COUNT(1) FROM schema_migrations WHERE version = ?`, upstreamMetadataMigration).Scan(&applied); err != nil {
+	if err := r.ReadSQL().QueryRowContext(ctx, `SELECT COUNT(1) FROM schema_migrations WHERE version = ?`, upstreamMetadataMigration).Scan(&applied); err != nil {
 		return fmt.Errorf("upstream metadata schema check: %w", err)
 	}
 	if applied == 0 {
@@ -592,7 +592,7 @@ func (r *Repository) requirePricingSchema(ctx context.Context) error {
 		return nil
 	}
 	var applied int
-	if err := r.SQL().QueryRowContext(ctx, `SELECT COUNT(1) FROM schema_migrations WHERE version = 29`).Scan(&applied); err != nil {
+	if err := r.ReadSQL().QueryRowContext(ctx, `SELECT COUNT(1) FROM schema_migrations WHERE version = 29`).Scan(&applied); err != nil {
 		return fmt.Errorf("pricing schema check: %w", err)
 	}
 	if applied == 0 {

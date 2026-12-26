@@ -157,7 +157,7 @@ func (r *Repository) ListUpstreamCatalog(ctx context.Context) ([]pricing.Upstrea
  endpoint_provider, endpoint_tag
  FROM pricing_upstream_catalog ORDER BY id`
 	}
-	rows, err := r.SQL().QueryContext(ctx, query)
+	rows, err := r.ReadSQL().QueryContext(ctx, query)
 	if err != nil {
 		return nil, fmt.Errorf("list upstream catalog: %w", err)
 	}

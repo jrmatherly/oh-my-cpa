@@ -88,7 +88,7 @@ func (r *Repository) GetQuotaAutoPause(ctx context.Context, authIndex string) (*
 	if authIndex == "" {
 		return nil, nil
 	}
-	row := r.SQL().QueryRowContext(ctx, `
+	row := r.ReadSQL().QueryRowContext(ctx, `
 		SELECT `+quotaAutoPauseSelectColumns+`
 		FROM quota_auto_pauses
 		WHERE auth_index = ?`, authIndex)
@@ -133,7 +133,7 @@ func (r *Repository) BatchActiveQuotaAutoPauses(ctx context.Context, authIndexes
 		for i, idx := range chunk {
 			args[i] = idx
 		}
-		rows, err := r.SQL().QueryContext(ctx, `
+		rows, err := r.ReadSQL().QueryContext(ctx, `
 			SELECT `+quotaAutoPauseSelectColumns+`
 			FROM quota_auto_pauses
 			WHERE paused_at_ms IS NOT NULL

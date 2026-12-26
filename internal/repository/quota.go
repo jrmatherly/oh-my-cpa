@@ -261,7 +261,7 @@ func (r *Repository) GetQuotaSnapshotHistory(ctx context.Context, authIndex stri
 		ORDER BY observed_at_ms DESC, created_at_ms DESC, rowid DESC
 		LIMIT ?
 	`
-	rows, err := r.SQL().QueryContext(ctx, query, strings.TrimSpace(authIndex), limit)
+	rows, err := r.ReadSQL().QueryContext(ctx, query, strings.TrimSpace(authIndex), limit)
 	if err != nil {
 		return records, fmt.Errorf("query snapshot history: %w", err)
 	}
@@ -325,7 +325,7 @@ func (r *Repository) GetQuotaSnapshotHistoryBatch(ctx context.Context, authIndex
 			WHERE rn <= ?
 			ORDER BY auth_index, rn
 		`, placeholders)
-		rows, err := r.SQL().QueryContext(ctx, query, args...)
+		rows, err := r.ReadSQL().QueryContext(ctx, query, args...)
 		if err != nil {
 			return result, fmt.Errorf("query batch snapshot history: %w", err)
 		}
@@ -643,7 +643,7 @@ func (r *Repository) BatchCorrelatedCooldowns(ctx context.Context, authIndexes [
 		ORDER BY timestamp_ms DESC, rowid DESC
 	`, placeholders)
 
-	rows, err := r.SQL().QueryContext(ctx, query, args...)
+	rows, err := r.ReadSQL().QueryContext(ctx, query, args...)
 	if err != nil {
 		return result, fmt.Errorf("query batch cooldowns: %w", err)
 	}
@@ -765,7 +765,7 @@ func (r *Repository) batchModelCooldowns(ctx context.Context, authIndexes []stri
 		FROM error_events WHERE model_quota_exceeded = 1 AND cooldown_model <> '' %s
 		AND auth_index IN (%s) AND (model_next_retry_after_ms > ? OR model_next_recover_at_ms > ? OR timestamp_ms >= ?)
 		ORDER BY timestamp_ms DESC, rowid DESC`, inheritedFilter, strings.TrimSuffix(strings.Repeat("?,", len(authIndexes)), ","))
-	rows, err := r.SQL().QueryContext(ctx, query, args...)
+	rows, err := r.ReadSQL().QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("query model cooldowns: %w", err)
 	}
@@ -921,7 +921,7 @@ func (r *Repository) batchExpiredCooldowns(ctx context.Context, authIndexes []st
 // ListQuotaSnapshotAuthIndexes returns the credentials that can be displayed
 // when the live gateway credential list is unavailable.
 func (r *Repository) ListQuotaSnapshotAuthIndexes(ctx context.Context) ([]string, error) {
-	rows, err := r.SQL().QueryContext(ctx, `SELECT DISTINCT auth_index FROM quota_snapshots ORDER BY auth_index`)
+	rows, err := r.ReadSQL().QueryContext(ctx, `SELECT DISTINCT auth_index FROM quota_snapshots ORDER BY auth_index`)
 	if err != nil {
 		return nil, fmt.Errorf("list quota snapshot credentials: %w", err)
 	}

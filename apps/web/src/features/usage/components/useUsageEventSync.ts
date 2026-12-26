@@ -30,6 +30,7 @@ interface IngestStatus {
     captured?: number;
     coverage_gaps?: number;
     last_error?: string;
+    last_error_at?: string;
   };
   stats?: { pending?: number };
 }
