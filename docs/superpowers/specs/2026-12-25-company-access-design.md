@@ -152,7 +152,7 @@ Plugin pages are Admin only for a reason. They read the CPA management key from 
 
 The agent starts as Admin only. `capability.Principal` can already limit a caller to named actions, so a later version can open read actions to more roles. The agent has one conversation and the Playground has one history, so Admins share both.
 
-**How the server enforces it.** `internal/api/demo_policy.go` already classifies every route, and its test fails when a route is missing. Roles use the same method: one table gives the lowest role for each method and route, and a test walks the real router. A route that is missing from the table is Admin only. The browser hides what a role cannot use, but the server decides.
+**How the server enforces it.** `internal/api/demo_policy.go` already classifies every route, and its test fails when a route is missing. Roles use the same method: one table gives the set of roles for each method and route, and a test walks the real router. A lowest role would not do, because an Auditor may export the audit log and an Operator may not. A route that is missing from the table is Admin only. The browser hides what a role cannot use, but the server decides.
 
 The table is a new file. A role field in `demo_policy.go` would avoid a second list, but that file belongs to upstream and has more than 260 rules, so every sync would conflict.
 
