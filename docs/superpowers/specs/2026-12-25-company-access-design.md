@@ -89,7 +89,7 @@ L1 without L2 made the test slower, because every console repeated the scan in p
 
 `scripts/verify/load-test.mjs` repeats the test. The work is done when 100 consoles that open at once all get an answer, and the 95th percentile of every first read is under 5 seconds on the same data and machine.
 
-**Result, 2026-12-25.** Both halves are met when the machine has free CPU. In four runs of the finished code on a quiet machine (56% idle or more), all 100 consoles got an answer, and the 95th percentile of every first read was under 2 seconds. The filter lists took 0.4 to 0.8 seconds for 7 days and 1.6 to 1.8 seconds for 90 days. The code before phase 1 failed 90 to 98 of 100 first dashboard reads in each of three runs.
+**Result, 2026-12-25.** Both halves are met when the machine has free CPU. In four runs of the finished code on a mostly idle machine, all 100 consoles got an answer, and the 95th percentile of every first read was under 3 seconds. Over these and four earlier runs, the filter lists took 0.4 to 2.7 seconds for 7 days and 1.6 to 2.7 seconds for 90 days. The code before phase 1 failed 90 to 98 of 100 first dashboard reads in each of three runs.
 
 **On a machine without free CPU, everything is slower.** With other work using nearly all of it, the filter lists took up to 30 seconds and dashboards up to 14. In one run with consoles opening over 40 seconds, three live dashboard reads failed after waiting 15 seconds for a read connection. Five more such runs had no failure.
 
