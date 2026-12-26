@@ -1,6 +1,6 @@
 # Company access: people, roles and load
 
-**Status:** proposed on 2026-12-25 and reviewed against the code the same day. The owner's decisions below are settled. Phase 1 is built, by the plan `docs/superpowers/plans/2026-12-25-console-load.md`. Phases 2 to 7 are not.
+**Status:** proposed on 2026-12-25 and reviewed against the code the same day. The owner's decisions below are settled. Phase 1 is built, by the plan `docs/superpowers/plans/completed/2026-12-25-console-load.md`. Phases 2 to 7 are not.
 
 ## Goal
 
