@@ -10,7 +10,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-25-company-access-design.md`, phase 1 (L1 and L2)
 
-**Status:** built on 2026-12-25. The spec has the measured result, which misses the limit of 5 seconds for the filter lists in some runs. The code differs from the steps below in two places. The index has no `appendSeq`, because `dirtySeq` and `watermarkID` already identify what it holds. It drops its oldest days after a read has used them, so a window older than a full index is not scanned twice.
+**Status:** built on 2026-12-25. The spec has the measured result, which misses the limit of 5 seconds for the filter lists in some runs. The code differs from the steps below in four places. A review found more hot reads on the write connection: the pending count, the first usage record, the count of new requests, key masks, plugin usage, old list links and the quota windows. They moved too. It also found that the quota windows are read with `WITH ... SELECT`, which the write gate counted as a change to request records. A `WITH` that only selects no longer does. The index has no `appendSeq`, because `dirtySeq` and `watermarkID` already identify what it holds. It drops its oldest days after a read has used them, so a window older than a full index is not scanned twice.
 
 ## Global Constraints
 
@@ -398,7 +398,7 @@ Report both measurements with the number of runs. Ask the owner before you push 
 ## Left out
 
 - **A shared dashboard cache, more read connections, and more than 64 live readers.** The spec gives the measurements.
-- **The other reads on the write connection.** They are rare or belong to a write.
+- **The other reads on the write connection**, such as ranking, pricing, warmup and system information. They are rare or belong to a write.
 - **`PRAGMA optimize` and retention.** They also discard the caches, once an hour. Retention really deletes records, and one scan an hour is cheap.
 - **A catch-up of more than 5,000 new requests.** `catchUpFacetDayIndex` then drops the index and scans again. That happens only after nobody opened the request page for a long time.
 - **Phases 2 to 7 of the spec.** Each gets its own plan when it is next.

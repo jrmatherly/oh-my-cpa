@@ -56,7 +56,7 @@ The test ran the real binary against a fake CPA with 900,000 stored records, whi
 
 "All at once" is what happens after a restart, when every open tab reconnects. A dashboard reads two things when it opens, so 50 dashboards make 100 first reads. Each row is one run. Repeated runs of close variants differed by up to a factor of two, so read small differences as noise.
 
-**There are three causes.**
+**There were three causes.** This describes the code before phase 1.
 
 1. **Reads wait for the write connection.** A stack dump during the failure showed 173 tasks waiting for a database connection. All of them waited for the single write connection. The four read connections were idle. Dashboards, sign-ins and the usage collector waited behind one scan for the filter lists.
 2. **That scan throws its result away.** The filter lists have an index per day that makes them cheap. A full scan fills it, but only if no request was recorded while the scan ran (the end of `getUsageFacetsCached`). Under steady traffic a scan of a second or more is almost never kept, so the next console scans everything again.
@@ -75,7 +75,7 @@ The test ran the real binary against a fake CPA with 900,000 stored records, whi
 
 | # | Change | Evidence |
 | --- | --- | --- |
-| L1 | Send the console's hot reads to the read connections | With the write connection held, 6 of 7 hot reads time out today. All pass in the prototype |
+| L1 | Send the console's hot reads to the read connections | With the write connection held, 6 of 7 hot reads timed out before phase 1. All pass in the prototype |
 | L2 | Run the filter scan inside one read transaction, and let one scan at a time fill the index | A transaction keeps showing the data from its start, so later writes cannot make the result wrong. The existing catch-up step adds the later rows. The totals job stops counting as a change |
 | L3 | Let more than 64 consoles follow live updates | The 65th gets a 503 and reads every 10 to 15 seconds instead. That works, so this waits until it is needed |
 
@@ -89,7 +89,9 @@ L1 without L2 made the test slower, because every console repeated the scan in p
 
 `scripts/verify/load-test.mjs` repeats the test. The work is done when 100 consoles that open at once all get an answer, and the 95th percentile of every first read is under 5 seconds on the same data and machine.
 
-**Result, 2026-12-25.** The first half is met: no page read failed in ten runs of the finished build, while 90 to 98 of 100 first dashboard reads failed in each of three runs of `main`. The second half is met only while the machine is quiet. In four runs that started on a mostly idle machine, the 95th percentile of the filter lists was 3.7 to 5.9 seconds, and one of the four was over the limit. In the six other runs it was 1.9 to 30 seconds. What remains is the one full scan that the first reader after a start waits for.
+**Result, 2026-12-25.** The first half is met: no page read failed in 14 runs with 100 consoles at once, while 90 to 98 of 100 first dashboard reads failed in each of three runs of the code before phase 1. The second half is met in most runs on a quiet machine. In the last four runs, which measured the finished code and started on a mostly idle machine, the 95th percentile of the filter lists was 2.6 to 5.8 seconds, and one of the four was over the limit. On a machine that other work kept busy it reached 30 seconds.
+
+**What remains.** The first reader after a start waits for one full scan. So does the first reader after the hourly retention and `PRAGMA optimize`, which discard the index. While one write stays open for seconds, readers cannot use the index and scan by themselves, as they did before.
 
 ## Design: identity
 
