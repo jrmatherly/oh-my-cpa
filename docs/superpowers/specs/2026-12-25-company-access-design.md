@@ -1,0 +1,231 @@
+# Company access: people, roles and load
+
+**Status:** proposed on 2026-12-25 and reviewed against the code the same day. The owner's decisions below are settled. Nothing in it is built. Phase 1 has a plan, `docs/superpowers/plans/2026-12-25-console-load.md`.
+
+## Goal
+
+A company with dozens to hundreds of internal users can run Oh My CPA. Each request is traceable to a person. Each person sees only what their role allows. The console stays usable while many people have it open.
+
+A small install must notice nothing. Without the new settings, sign-in and behavior stay as they are today.
+
+## The owner's decisions
+
+Settled 2026-12-25.
+
+| # | Decision |
+| --- | --- |
+| O1 | The users are internal to one company. The number of requests a day is unknown. |
+| O2 | Claude Code and Claude Desktop come first, through [Lockkeep](https://github.com/jrmatherly/Lockkeep) and the Claude apps gateway. OpenCode, VS Code and other clients also matter. |
+| O3 | The console gets role-based access with tiers such as Admin, Operator, User and Audit. |
+| O4 | Company sign-in is optional. The CPA management key sign-in stays, for installs without a sign-in provider. |
+| O5 | Requests are traceable to a person in this console too, not only in Lockkeep. |
+| O6 | A User sees their own usage, and creates and revokes their own keys. |
+| O7 | Spend limits for clients outside Lockkeep come later. The design leaves room for them. |
+| O8 | Provider terms are documented. No code checks, warns about or blocks a type of provider account. |
+| O9 | History length is set by an environment variable or in the console. Both exist already (`OMCPA_USAGE_RETENTION_DAYS`, and **OMC Settings > Data retention**). |
+
+## Not in this design
+
+- A second replica, or a database other than SQLite.
+- Local usernames and passwords.
+- Spend limits (O7).
+- Several companies in one install.
+- Changes to Lockkeep's code. Its own project owns them.
+
+## How the pieces fit
+
+| Person | Path of a request | How the person is known |
+| --- | --- | --- |
+| Uses Claude Code or Claude Desktop | Claude apps gateway, then CPA | The gateway sends the person's email to CPA |
+| Uses OpenCode, VS Code or another client | CPA directly | The person's own CPA key |
+
+Lockkeep manages the gateway: its configuration, its sign-in and its spend caps for Claude apps. Oh My CPA manages CPA and shows usage from both paths. Neither replaces the other, because requests from other clients never reach Lockkeep.
+
+## What the load test found
+
+The test ran the real binary against a fake CPA with 900,000 stored records, which is 10,000 a day for 90 days. Each simulated console had its own session. Half showed the dashboard and half showed the request list. The machine was an Apple M3 Pro that other work also used, so compare rows with each other and do not read them as targets.
+
+100 consoles, 50,000 requests a day, times in milliseconds (median / 95th percentile):
+
+| Build | Consoles open | Dashboard, 24 hours | Filter lists, 90 days | Failed first dashboard reads |
+| --- | --- | --- | --- | --- |
+| v1.11.2 plus PR 82 | over 12 s | 4,036 / 7,002 | 1,182 / 3,062 | 0 of 100 |
+| v1.11.2 plus PR 82 | all at once | 25,864 / 28,261 | 15,730 / 25,769 | 67 of 100 |
+| Prototype of L1 and L2 | over 8 s | 18 / 152 | 5 / 821 | 0 of 100 |
+| Prototype of L1 and L2 | all at once | 1,074 / 1,438 | 3,451 / 3,532 | 0 of 100 |
+
+"All at once" is what happens after a restart, when every open tab reconnects. A dashboard reads two things when it opens, so 50 dashboards make 100 first reads. Each row is one run. Repeated runs of close variants differed by up to a factor of two, so read small differences as noise.
+
+**There are two causes.**
+
+1. **Reads wait for the write connection.** A stack dump during the failure showed 173 tasks waiting for a database connection. All of them waited for the single write connection. The four read connections were idle. Dashboards, sign-ins and the usage collector waited behind one scan for the filter lists.
+2. **That scan throws its result away.** The filter lists have an index per day that makes them cheap. A full scan fills it, but only if no request was recorded while the scan ran (the end of `getUsageFacetsCached`). Under steady traffic a scan of a second or more is almost never kept, so the next console scans everything again.
+
+**These things are not limits at this size:**
+
+- **Collection.** At about 100 requests a second, the collector kept up and used 6% of one CPU core.
+- **Memory.** The highest value with the current build was 345 MB.
+
+**Storage.** A request record takes about 0.8 KB with its indexes. At 250,000 requests a day, 90 days would take about 18 GB. That figure is extrapolated, because the test machine had no room to measure it. The permanent totals took 68 MB for the 90 days.
+
+**A restart can lose usage.** CPA keeps unread usage for 60 seconds by default (`redis-usage-queue-retention-seconds`). A company install should raise it, so that an update of the console loses nothing.
+
+## Design: load
+
+| # | Change | Evidence |
+| --- | --- | --- |
+| L1 | Send the console's hot reads to the read connections | With the write connection held, 6 of 7 hot reads time out today. All pass in the prototype |
+| L2 | Run the filter scan inside one read transaction, and let one scan at a time fill the index | A transaction keeps showing the data from its start, so later writes cannot make the result wrong. The existing catch-up step adds the later rows |
+| L3 | Let more than 64 consoles follow live updates | The 65th gets a 503 and reads every 10 to 15 seconds instead. That works, so this waits until it is needed |
+
+L1 without L2 made the test slower, because every console repeated the scan in parallel. They land together.
+
+**Considered and dropped:**
+
+- **A shared dashboard cache.** Today each session has its own. Sharing it made no difference beyond noise when all consoles opened at once.
+- **More read connections.** Raising them from 4 to 12 did not stop the failures.
+- **Reading the filter lists from the stored totals.** L2 makes it unnecessary, and the totals lack some filter fields.
+
+`scripts/verify/load-test.mjs` repeats the test. The work is done when 100 consoles that open at once all get an answer, and the 95th percentile of every first read is under 5 seconds on the same data and machine.
+
+## Design: identity
+
+### People
+
+Each person is one row in the existing `ui_preferences` table, with the key `access.person.<id>` and a JSON value. It holds the sign-in issuer and subject, the email, the display name, the role, a disabled mark, the last sign-in, and the callers that belong to the person.
+
+A caller is the fingerprint that every usage record and total already stores as `api_group_key`. A person can have several: one for each CPA key, and one for the gateway. Usage tables do not change. A person's usage is the usage of their fingerprints.
+
+**Why not new tables.** This fork has added no migration. The rules in `.claude/rules/migrations.md` explain why the first one is costly: a number can collide with upstream's next file, and a reserved range breaks the restore of a backup. The same rules name this table as the cheapest way out. It is part of every backup, and the preferences API serves only an allowlist of keys, so these rows never reach a browser through it. The server keeps all people in memory, which is small for hundreds of them.
+
+### Who did what
+
+Audit events have no field for the person today. The actor goes into the event's details, where `recordAudit` already adds the client's request ID. No migration is needed. An actor is one of three kinds:
+
+- **A person**, with their ID, role and name.
+- **`management-key`**, because a shared key cannot name a person.
+- **`system`**, for background jobs.
+
+`recordAudit` is not the only writer. The actor must also travel in `PendingAuditRecord`, because configuration writes record their outcome after the request has ended, and in `capability.Principal`, because the agent and external tools record their own events. Backups, warmup and quota jobs record `system`.
+
+This part comes first, because every later part needs it.
+
+### Sign-in
+
+- The console uses OpenID Connect with the authorization code flow, PKCE, `state` and `nonce`. `github.com/coreos/go-oidc/v3` checks the tokens. `golang.org/x/oauth2` is already a direct dependency.
+- Settings are environment variables: issuer, client ID, client secret, groups claim, and the groups for each role. The redirect address comes from `OMCPA_PUBLIC_URL`. Without an issuer, the sign-in page looks as it does today.
+- The management key always works and always gives Admin. A wrong OpenID Connect setting therefore cannot lock the owner out.
+- The session cookie names nobody today, and `auth.Valid` answers only yes or no. A new cookie version carries the kind of session and the person's ID. One function returns the actor and replaces `Valid` everywhere it is called: the API, the HTML page, the agent and the dashboard cache. The old version keeps meaning management key.
+- The cookie's signing secret comes from the management key. A new key therefore ends company sessions too, and company sign-in needs a configured management key. Both are true of today's sessions.
+- A person whose groups match no role is refused, and the page says which groups the provider sent. With several matches, the highest role counts, in the order Admin, Operator, Auditor, User.
+- A company session lasts 12 hours at most, because group changes are read only at sign-in. The server reads the person's row on each request, so disabling a person works at once.
+- The session cookie is `SameSite=Strict`. A browser does not send such a cookie on the redirect back from the provider. The sign-in attempt needs its own short-lived `Lax` cookie, and the callback must end on a page of the console that then loads the app.
+
+### Roles
+
+| Area | Admin | Operator | Auditor | User |
+| --- | --- | --- | --- | --- |
+| Own usage and own keys | Yes | Yes | Yes | Yes |
+| Everyone's usage and cost | Yes | Yes | Read | No |
+| Credentials, quota, providers, pricing, routing | Yes | Yes | Read | No |
+| Everyone's keys | Yes | Yes | Read masks | No |
+| Audit log and its export | Yes | Read | Yes | No |
+| Reveal a raw client key or provider key | Yes | No | No | No |
+| Request logs that hold prompts | Yes | No | No | No |
+| Playground | Yes | No | No | No |
+| Plugins and plugin pages | Yes | No | No | No |
+| Raw configuration, backups, restore, updates | Yes | No | No | No |
+| Downloads of credentials, and the CPA management key | Yes | No | No | No |
+| People and roles | Yes | No | Read | No |
+| Agent and external tools (MCP) | Yes | No | No | No |
+
+Plugin pages are Admin only for a reason. They read the CPA management key from the browser, and that key controls everything in CPA.
+
+The agent starts as Admin only. `capability.Principal` can already limit a caller to named actions, so a later version can open read actions to more roles. The agent has one conversation and the Playground has one history, so Admins share both.
+
+**How the server enforces it.** `internal/api/demo_policy.go` already classifies every route, and its test fails when a route is missing. Roles use the same method: one table gives the lowest role for each method and route, and a test walks the real router. A route that is missing from the table is Admin only. The browser hides what a role cannot use, but the server decides.
+
+The table is a new file. A role field in `demo_policy.go` would avoid a second list, but that file belongs to upstream and has more than 260 rules, so every sync would conflict.
+
+**Three places a route table does not cover:**
+
+- **The HTML page.** `GET /*` puts a snapshot of plugins, credential identities and quota into the page (`spa_bootstrap.go`). The snapshot must follow the role. A User gets none of these.
+- **`?include_keys=true`.** The same route returns masks or raw keys (`revealKeysAllowed`). A reveal needs Admin. A raw client key would let its reader send requests as that person.
+- **Preferences.** They belong to the whole install, and one route writes the theme as well as quota auto-pause and the plugin source. Operators and Admins write them as today. Auditors and Users read only the keys that affect display, and write none. Their own theme choice stays in their browser.
+
+**A shared browser.** The console mirrors the CPA management key into browser storage for plugin pages. A sign-in without the Admin role clears that copy and the stored query cache.
+
+### Own usage
+
+A User gets separate routes under `/api/v1/me`, for usage, requests and keys. Their handlers take the person from the session and accept no caller parameter. A User is refused on every other data route.
+
+The other option was to add a forced filter to each existing usage route. Several of them, such as the token heatmap and the model breakdown, have no caller filter today. One forgotten filter would show a colleague's data. Separate routes remove that risk.
+
+The page of a User reads once a minute and does not follow live updates. Hundreds of Users therefore do not use up the live connections.
+
+### Own keys
+
+- The server generates the key, adds it to CPA, and shows it once. It stores the fingerprint and the owner, never the key. Today the browser supplies the key, so the generation is new code in `internal/operations`.
+- Creating a key waits until CPA has accepted it, and only then records the owner. The usual configuration write answers before CPA has the change (`X-OMC-Sync` selects the other path), which could show a person a key that never works.
+- Revoking uses the fingerprint. The existing route deletes by position in the list, which could remove a colleague's key after a reorder. The server finds the position inside the write lock and refuses a key that the person does not own.
+- A person can have at most 10 keys. The limit is a constant until somebody needs another number.
+- Disabling a person revokes their keys, after a confirmation that lists them.
+- Existing keys have no owner. An Operator can assign one, and past usage of that key then belongs to that person. Replacing the value of a key ends its link to the person.
+
+### People who come through the gateway
+
+Three parts are needed:
+
+1. **The gateway sends the identity.** `forward_user_identity: true` on its CPA upstream adds `x-claude-gateway-user-id` and `x-claude-gateway-user-email` to each request ([documentation](https://code.claude.com/docs/en/claude-apps-gateway-config)). Lockkeep's configuration check accepts the setting today. Its guides do not mention it.
+2. **A small CPA plugin reads it.** CPA ignores these headers today. A plugin with the `FrontendAuthProvider` capability can return the caller's name, and CPA writes that name into the usage record as the caller. It runs beside CPA's own keys, so other clients keep working.
+3. **The console links it.** The caller's name is the email in lower case, and the console computes the same fingerprint from the email of a person. The console stores only the fingerprint, so it cannot name a caller it has never met. Such a caller appears as unlinked, until the person signs in or an Admin adds their email.
+
+**The plugin must check who is speaking.** It trusts the headers only on a request that carries the gateway's own secret. That secret is set in the plugin and is not one of CPA's client keys. Otherwise anybody with a CPA key could send a colleague's email.
+
+**The console must not store the email as a mask.** A mask keeps the first 8 and last 4 characters of a long caller name, which is most of an email. A caller from the plugin gets the plain filler instead.
+
+**The join uses the email, not the subject.** The console accepts an email only if the provider does not mark it as unverified, as the gateway does. A setting names the claim, because both sides must read the same one. Some providers, such as Microsoft Entra ID, give each application a different subject for the same person. A provider that sends no email gives only a subject, and an Admin then links that caller by hand.
+
+This path was traced in the code of CPA at `41c5a70`. It has not been run.
+
+## Design: provider terms
+
+A new guide names the rules that the owner of an install must check, with links and the date they were read. It covers these points:
+
+- Anthropic says that the usage limits of its Pro, Max and Ultra plans assume ordinary, individual use, and it points developers to API keys or a cloud provider ([legal and compliance](https://code.claude.com/docs/en/legal-and-compliance)).
+- OpenAI's agreement for businesses does not allow several users to share one login ([services agreement](https://openai.com/policies/services-agreement/)).
+
+The guide says that it is not legal advice. The console adds no check and no warning (O8).
+
+## Order of work
+
+Each phase is one pull request or a few, and each can be released alone.
+
+| Phase | Content | Done when |
+| --- | --- | --- |
+| 0 | Release PR 82, which is merged | The next version is published |
+| 1 | Load: L1 and L2 | The load test meets the target above |
+| 2 | The actor in the audit log, and the role table with the management key as Admin | Every route is classified, and nothing changes for a small install |
+| 3 | A trial of the gateway path, which is thrown away afterwards | One real request through a plugin stores the fingerprint that the console computes from the email |
+| 4 | Company sign-in, with Admin, Operator and Auditor | A test provider signs in each role. A refused route answers 403. The page source holds nothing the role may not see |
+| 5 | Users: own usage and own keys | A User cannot read another person's record by any route |
+| 6 | The gateway plugin and its guide | One real request through the gateway shows the right person |
+| 7 | The guide on provider terms, and L3 if it is needed by then | The guide is published |
+
+Phase 1 comes first because it helps every install today, and because later phases add more people to the same connection. Phase 0 can ship with it.
+
+Phase 3 comes early because the way people are linked rests on it, and nobody has run it.
+
+Phases 4 to 6 make this fork differ more from upstream. The role table and the `/me` routes live in new files, which keeps the changes to shared files small.
+
+Phases 2 to 7 get their own plans when they are next.
+
+## Risks
+
+| Risk | Answer |
+| --- | --- |
+| A User sees a colleague's data | Separate routes with no caller parameter, and a test that asks for another person's record |
+| The stored data becomes personal data, because it holds emails | Emails stay in the person's row, and out of masks, logs and metrics. Deleting a person removes that row and the links, and the totals stay without a name. Three traces remain: names in the audit log, which is never deleted, the encrypted raw payloads until their retention ends (7 days by default), and older backups |
+| Two Admins edit a person at once | Each person is a separate row, and a write names the version it read |
+| An email moves to a new employee | Disabling a person ends the link. An Admin confirms before the same email links to a new subject |
+| One replica means a short outage on each update | It affects only the console. CPA keeps serving, and a longer queue retention keeps the usage |
