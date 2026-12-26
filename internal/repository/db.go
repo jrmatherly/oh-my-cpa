@@ -206,8 +206,12 @@ func Open(ctx context.Context, databasePath string, options ...OpenOption) (*DB,
 		database.Close()
 		return nil, err
 	}
-	if readPool, readErr := openConcurrentReadPool(databasePath, tuning); readErr == nil && readPool != nil {
-		wrapped.readSQL = readPool
+	// Without the pool every page read would wait for the write connection until a restart,
+	// so a failure stops the start instead of passing unnoticed.
+	wrapped.readSQL, err = openConcurrentReadPool(databasePath, tuning)
+	if err != nil {
+		database.Close()
+		return nil, fmt.Errorf("open read pool: %w", err)
 	}
 	return wrapped, nil
 }

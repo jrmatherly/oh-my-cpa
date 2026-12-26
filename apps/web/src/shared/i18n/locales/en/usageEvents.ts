@@ -216,6 +216,7 @@ export default {
   'events.captured': 'Captured requests',
   'events.coverage_gaps': 'Coverage gaps',
   'events.pending': 'Pending',
+  'events.last_error': 'Last error ({time}): {error}',
   'events.copy_id': 'Copy request ID',
   'events.download_failed': 'Download failed. The log may have expired or CPA may be unavailable.',
   'events.download_missing': 'CPA kept no log file for this request. With request logging off, CPA retains only its newest few error logs; the failure reason is under "Upstream response".',

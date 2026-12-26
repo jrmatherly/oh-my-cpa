@@ -762,7 +762,41 @@ func TestConsoleReadsDoNotWaitForTheWriteConnection(t *testing.T) {
 			return err
 		},
 		"collection status": func(ctx context.Context) error {
-			_, err := repo.StatsUsagePipeline(ctx)
+			if _, err := repo.StatsUsagePipeline(ctx); err != nil {
+				return err
+			}
+			_, err := repo.ListIngestGaps(ctx, "default", 10)
+			return err
+		},
+		"ranking status": func(ctx context.Context) error {
+			if _, err := repo.GetRankingConfig(ctx); err != nil {
+				return err
+			}
+			if _, err := repo.GetRankingBinding(ctx); err != nil {
+				return err
+			}
+			_, err := repo.ListRankingDayStates(ctx, []string{"2026-01-01"})
+			return err
+		},
+		"stored credentials while CPA is unavailable": func(ctx context.Context) error {
+			if _, err := repo.ListQuotaSnapshotAuthIndexes(ctx); err != nil {
+				return err
+			}
+			if _, err := repo.ListStoredOAuthIdentities(ctx, "default"); err != nil {
+				return err
+			}
+			_, err := repo.ResolveArchivedAuthIndexesByFingerprints(ctx, "default", []string{"fingerprint"})
+			return err
+		},
+		"agent page": func(ctx context.Context) error {
+			store := AgentStore{Repo: repo}
+			if _, err := store.Load(ctx, "session", "latest", nil); !errors.Is(err, ErrNotFound) {
+				return fmt.Errorf("load the session: %w", err)
+			}
+			if _, err := store.ListRecentIDs(ctx, "operation", 32); err != nil {
+				return err
+			}
+			_, _, _, err := repo.LatestAuditEventBySource(ctx, "mcp")
 			return err
 		},
 		"price book": func(ctx context.Context) error {
@@ -784,6 +818,21 @@ func TestConsoleReadsDoNotWaitForTheWriteConnection(t *testing.T) {
 			if _, err := repo.QueryPricingUsageByModel(ctx, from); err != nil {
 				return err
 			}
+			if _, err := repo.ListMatchReviews(ctx); err != nil {
+				return err
+			}
+			if _, err := repo.ListPricingProviders(ctx); err != nil {
+				return err
+			}
+			if _, err := repo.ListChannelMultipliers(ctx); err != nil {
+				return err
+			}
+			if _, err := repo.ListUpstreamCatalog(ctx); err != nil {
+				return err
+			}
+			if _, err := repo.ListModelPriceVersions(ctx, "model", 10); err != nil {
+				return err
+			}
 			_, err := repo.ListObservedPricingModels(ctx, from)
 			return err
 		},
@@ -800,6 +849,12 @@ func TestConsoleReadsDoNotWaitForTheWriteConnection(t *testing.T) {
 		"custom icons and fonts": func(ctx context.Context) error {
 			if _, err := repo.ListCustomIcons(ctx); err != nil {
 				return err
+			}
+			if _, err := repo.GetCustomIcon(ctx, "missing"); !errors.Is(err, ErrCustomIconMissing) {
+				return fmt.Errorf("read a custom icon: %w", err)
+			}
+			if _, err := repo.GetFontFace(ctx, "missing", "missing"); !errors.Is(err, ErrFontMissing) {
+				return fmt.Errorf("read a font face: %w", err)
 			}
 			_, err := repo.ListFonts(ctx)
 			return err

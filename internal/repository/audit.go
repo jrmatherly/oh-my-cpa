@@ -125,7 +125,7 @@ func (r *Repository) LatestAuditEventBySource(ctx context.Context, sourceSummary
 	if r == nil || r.SQL() == nil {
 		return "", 0, false, errors.New("repository is not initialized")
 	}
-	row := r.SQL().QueryRowContext(ctx, `
+	row := r.ReadSQL().QueryRowContext(ctx, `
 		SELECT action, occurred_at_ms
 		FROM audit_events
 		WHERE source_summary = ?

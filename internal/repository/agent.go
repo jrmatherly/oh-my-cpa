@@ -30,7 +30,7 @@ type agentEnvelope struct {
 func (s AgentStore) Load(ctx context.Context, kind, id string, value any) (int64, error) {
 	var ciphertext, nonce []byte
 	var revision int64
-	err := s.Repo.SQL().QueryRowContext(ctx, "SELECT ciphertext, nonce, revision FROM agent_documents WHERE kind=? AND id=? AND expires_at_ms>?", kind, id, time.Now().UnixMilli()).Scan(&ciphertext, &nonce, &revision)
+	err := s.Repo.ReadSQL().QueryRowContext(ctx, "SELECT ciphertext, nonce, revision FROM agent_documents WHERE kind=? AND id=? AND expires_at_ms>?", kind, id, time.Now().UnixMilli()).Scan(&ciphertext, &nonce, &revision)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, ErrNotFound
 	}
@@ -95,7 +95,7 @@ func (s AgentStore) ListRecentIDs(ctx context.Context, kind string, limit int) (
 	if limit <= 0 || limit > 100 {
 		limit = 32
 	}
-	rows, err := s.Repo.SQL().QueryContext(ctx, "SELECT id FROM agent_documents WHERE kind=? AND expires_at_ms>? ORDER BY rowid DESC LIMIT ?", kind, time.Now().UnixMilli(), limit)
+	rows, err := s.Repo.ReadSQL().QueryContext(ctx, "SELECT id FROM agent_documents WHERE kind=? AND expires_at_ms>? ORDER BY rowid DESC LIMIT ?", kind, time.Now().UnixMilli(), limit)
 	if err != nil {
 		return nil, err
 	}

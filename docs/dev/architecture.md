@@ -265,10 +265,11 @@ a bounded concurrent read-only SQLite WAL pool (`ReadSQL`, `mode=ro`, `query_onl
 the reads that answer a console page in parallel, without competing with ingestion writes.
 During a rebuild, maintenance holds the write gate and ingestion waits on the writer
 connection instead of failing, so a page read that used that connection would wait too. Reads
-that belong to a write or a background job, and those of the settings pages, stay on it. Separate bounded read-only query and
-maintenance connections do not authorize a second application replica. Migrations run forward
-and back up the WAL-backed database consistently; audit events and price versions are
-append-only. See the [SQLite runbook](../ops/sqlite-operations.md).
+used only by a write or a background job, and those of System Information and the settings
+pages, stay on it. If the read pool cannot open, OMC does not start. Separate bounded
+read-only query and maintenance connections do not authorize a second application replica.
+Migrations run forward and back up the WAL-backed database consistently; audit events and
+price versions are append-only. See the [SQLite runbook](../ops/sqlite-operations.md).
 
 Discovery binds resources by stable, family-scoped evidence, not list positions or
 key masks. Missing or rotated credentials must not rewrite historical attribution.

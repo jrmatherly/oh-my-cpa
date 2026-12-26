@@ -203,7 +203,7 @@ func (r *Repository) GetRankingBinding(ctx context.Context) (RankingBinding, err
 		hasCredInt int
 		hasPendInt int
 	)
-	err := r.SQL().QueryRowContext(ctx, `
+	err := r.ReadSQL().QueryRowContext(ctx, `
 		SELECT service_url, client_id,
 		       CASE WHEN credential_ciphertext IS NOT NULL AND length(credential_ciphertext) > 0
 		                 AND credential_nonce IS NOT NULL AND length(credential_nonce) > 0
@@ -249,7 +249,7 @@ func (r *Repository) GetRankingConfig(ctx context.Context) (RankingConfig, error
 		ciphertext     []byte
 		nonce          []byte
 	)
-	err := r.SQL().QueryRowContext(ctx, `
+	err := r.ReadSQL().QueryRowContext(ctx, `
 		SELECT service_url, reporting_enabled, participation_state,
 		       credential_ciphertext, credential_nonce, bound_server_id,
 		       client_id, display_name, avatar_id, avatar_url,
@@ -542,7 +542,7 @@ func (r *Repository) ListRankingDayStates(ctx context.Context, utcDays []string)
 	for _, day := range utcDays {
 		args = append(args, day)
 	}
-	rows, err := r.SQL().QueryContext(ctx, `
+	rows, err := r.ReadSQL().QueryContext(ctx, `
 		SELECT utc_day, service_url, server_id,
 		       pending_revision, pending_digest, pending_payload_json,
 		       pending_requests, pending_tokens, pending_models,

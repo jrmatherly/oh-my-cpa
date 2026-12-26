@@ -921,7 +921,7 @@ func (r *Repository) batchExpiredCooldowns(ctx context.Context, authIndexes []st
 // ListQuotaSnapshotAuthIndexes returns the credentials that can be displayed
 // when the live gateway credential list is unavailable.
 func (r *Repository) ListQuotaSnapshotAuthIndexes(ctx context.Context) ([]string, error) {
-	rows, err := r.SQL().QueryContext(ctx, `SELECT DISTINCT auth_index FROM quota_snapshots ORDER BY auth_index`)
+	rows, err := r.ReadSQL().QueryContext(ctx, `SELECT DISTINCT auth_index FROM quota_snapshots ORDER BY auth_index`)
 	if err != nil {
 		return nil, fmt.Errorf("list quota snapshot credentials: %w", err)
 	}

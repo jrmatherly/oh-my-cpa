@@ -416,7 +416,7 @@ func (r *Repository) ResolveArchivedAuthIndexesByFingerprints(
 			args = append(args, fp)
 		}
 		placeholders := strings.TrimSuffix(strings.Repeat("?,", len(chunk)), ",")
-		rows, err := r.SQL().QueryContext(ctx, `
+		rows, err := r.ReadSQL().QueryContext(ctx, `
 			SELECT key_fingerprint, auth_index, provider_family, provider_key, is_ambiguous
 			FROM archived_credentials
 			WHERE instance_id = ? AND kind = 'apikey' AND key_fingerprint IN (`+placeholders+`)
@@ -741,7 +741,7 @@ func (r *Repository) ListStoredOAuthIdentities(ctx context.Context, instanceID s
 	}
 	out := make([]StoredOAuthIdentity, 0)
 
-	discRows, err := r.SQL().QueryContext(ctx, `
+	discRows, err := r.ReadSQL().QueryContext(ctx, `
 		SELECT COALESCE(TRIM(cpa_auth_index), ''),
 		       COALESCE(TRIM(cpa_resource_name), ''),
 		       COALESCE(TRIM(cpa_driver), ''),
@@ -778,7 +778,7 @@ func (r *Repository) ListStoredOAuthIdentities(ctx context.Context, instanceID s
 	}
 	discRows.Close()
 
-	archRows, err := r.SQL().QueryContext(ctx, `
+	archRows, err := r.ReadSQL().QueryContext(ctx, `
 		SELECT auth_index, file_name, provider_key, oauth_provider, provider_family,
 		       live_generation_seq, updated_at_ms
 		FROM archived_credentials

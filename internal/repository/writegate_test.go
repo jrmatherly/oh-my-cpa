@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"math"
+	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -11,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/oh-my-cpa/oh-my-cpa/internal/crypto"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/usage"
 )
 
@@ -589,6 +592,51 @@ func TestGatedDriverIsWiredIntoOpen(t *testing.T) {
 	driverName := database.driverName()
 	if !strings.Contains(driverName, gatedDriverName) {
 		t.Fatalf("driver name = %q, want a gated driver (%q)", driverName, gatedDriverName)
+	}
+}
+
+// The free-space check runs while Open migrates, after the write connection has the file
+// open. Moving the file away there leaves the migration working and the read pool without
+// a file to open.
+func TestOpenFailsWhenTheReadPoolCannotOpen(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows does not move an open file")
+	}
+	t.Parallel()
+	ctx := context.Background()
+	directory := t.TempDir()
+	path := filepath.Join(directory, "app.db")
+	specs, err := loadMigrations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, err := Open(ctx, path, withMigrationsUntil(specs[len(specs)-2].version))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := old.Close(); err != nil {
+		t.Fatal(err)
+	}
+	cipher, err := crypto.New("01234567890123456789012345678901")
+	if err != nil {
+		t.Fatal(err)
+	}
+	hasMoved := false
+	database, err := Open(ctx, path, WithBackupConfig(BackupConfig{
+		Cipher: cipher, Directory: filepath.Join(directory, "backups"), Retention: 1,
+		FreeSpace: func(string) (uint64, error) {
+			hasMoved = true
+			return math.MaxInt64, os.Rename(path, path+".moved")
+		},
+	}))
+	if err == nil {
+		_ = database.Close()
+	}
+	if !hasMoved {
+		t.Fatal("the fixture never moved the database file")
+	}
+	if err == nil || !strings.Contains(err.Error(), "read pool") {
+		t.Fatalf("Open error = %v, want the read pool failure", err)
 	}
 }
 
