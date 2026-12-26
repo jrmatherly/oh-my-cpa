@@ -10,6 +10,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/oh-my-cpa/oh-my-cpa/internal/usage"
 )
 
 func TestClassifyStatement(t *testing.T) {
@@ -816,6 +818,23 @@ func TestReadingDatabaseFactsKeepsTheReadCaches(t *testing.T) {
 	}
 	if after := database.writeGate.snapshot(); after != before {
 		t.Errorf("reading the facts moved the cache versions from %+v to %+v", before, after)
+	}
+}
+
+func TestFoldingUsageTotalsKeepsTheReadCaches(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	repo := performanceRepository(t, 5)
+	if _, err := repo.InsertUsageEvents(ctx, []usage.Event{{InstanceID: "default", EventKey: "new", Model: "m", TimestampMS: 1700000000000}}); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := repo.mutationSnap()
+	folded, err := repo.AggregateUsageFacts(ctx, 1000)
+	if err != nil || folded == 0 {
+		t.Fatalf("folded %d: %v", folded, err)
+	}
+	if after, _ := repo.mutationSnap(); after != before {
+		t.Errorf("folding totals moved the cache versions from %+v to %+v", before, after)
 	}
 }
 

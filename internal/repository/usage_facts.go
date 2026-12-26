@@ -1209,6 +1209,7 @@ func (r *Repository) AggregateUsageFacts(ctx context.Context, batchSize int) (in
 	if batchSize <= 0 {
 		batchSize = 5000
 	}
+	ctx = withUsageEventsKeptContext(ctx)
 	tx, err := r.SQL().BeginTx(ctx, nil)
 	if err != nil {
 		return 0, fmt.Errorf("begin usage fold: %w", err)

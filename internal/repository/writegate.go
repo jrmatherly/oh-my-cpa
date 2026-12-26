@@ -294,6 +294,20 @@ func isUsageEventAppendContext(ctx context.Context) bool {
 	return marked
 }
 
+// usageEventsKeptContextKey marks a transaction that reads usage_events and writes
+// only temporary tables and usage totals. The classifier cannot tell that from the
+// text of a WITH ... INSERT or a CREATE TEMP TABLE, and would discard every read cache.
+type usageEventsKeptContextKey struct{}
+
+func withUsageEventsKeptContext(ctx context.Context) context.Context {
+	return context.WithValue(ctx, usageEventsKeptContextKey{}, true)
+}
+
+func isUsageEventsKeptContext(ctx context.Context) bool {
+	marked, _ := ctx.Value(usageEventsKeptContextKey{}).(bool)
+	return marked
+}
+
 // containsFoldASCII reports whether haystack contains lowerNeedle (which must be
 // lowercase ASCII) using ASCII case-insensitive matching without allocating.
 func containsFoldASCII(haystack, lowerNeedle string) bool {
@@ -397,6 +411,9 @@ func classifyStatementAndMutations(ctx context.Context, query string) (bool, mut
 	}
 	if ctrl := classifyTxControl(keyword, rest); ctrl != txControlNone {
 		return true, 0, ctrl
+	}
+	if isUsageEventsKeptContext(ctx) {
+		return true, 0, txControlNone
 	}
 	switch keyword {
 	case "INSERT", "UPDATE", "DELETE", "REPLACE", "WITH":
