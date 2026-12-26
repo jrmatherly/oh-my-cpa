@@ -4,12 +4,14 @@ import React from 'react';
 import { Button } from '@/shared/components/ui/button';
 import dayjs from '../../../shared/utils/time';
 import { FilterOutlined } from '../../../shared/components/icons';
-import { useT } from '../../../shared/i18n';
+import { useT, type TFunc } from '../../../shared/i18n';
 import {
+  auditActor,
   categoryOf,
   formatDetailValue,
   parseAuditSource,
   resultTone,
+  type AuditActor,
   type AuditEvent,
 } from '../../../shared/types/audit';
 import { FactList, type Fact } from '../../../shared/components/common/FactList';
@@ -31,6 +33,12 @@ export interface AuditEventDrawerProps {
   onSearch: (needle: string) => void;
 }
 
+function actorLabel(actor: AuditActor, t: TFunc): string {
+  if (actor.kind === 'management-key') return t('audit.actor_management_key');
+  if (actor.kind === 'system') return t('audit.actor_system');
+  return actor.name || actor.id || '—';
+}
+
 /**
  * One audit entry in full, in the Drawer every other console record opens in.
  *
@@ -49,8 +57,10 @@ export const AuditEventDrawer: React.FC<AuditEventDrawerProps> = ({ event, pager
   if (event) {
     const category = categoryOf(event.action);
     const source = parseAuditSource(event.source_summary);
+    const actor = auditActor(event.details);
     facts.push(
       { key: 'time', label: t('audit.field_time'), value: <span className={styles['audit-mono']}>{dayjs(event.occurred_at_ms).format('YYYY-MM-DD HH:mm:ss.SSS')}</span> },
+      ...(actor ? [{ key: 'actor', label: t('audit.field_actor'), value: actorLabel(actor, t) }] : []),
       { key: 'action', label: t('audit.field_action'), value: <span className={styles['audit-mono']}>{event.action}</span> },
     );
     if (category) facts.push({ key: 'category', label: t('audit.col_category'), value: translateOr(t, `audit.cat.${category}`, category) });
@@ -74,6 +84,7 @@ export const AuditEventDrawer: React.FC<AuditEventDrawerProps> = ({ event, pager
     if (source.ip) facts.push({ key: 'ip', label: t('audit.field_ip'), value: <span className={styles['audit-mono']}>{source.ip}</span> });
     if (source.userAgent) facts.push({ key: 'agent', label: t('audit.field_agent'), value: source.userAgent });
     for (const [key, value] of Object.entries(event.details ?? {})) {
+      if (key === 'actor' && actor) continue;
       details.push({ key, label: <span className={styles['audit-mono']}>{key}</span>, value: <span className={styles['audit-mono']}>{formatDetailValue(value)}</span> });
     }
   }

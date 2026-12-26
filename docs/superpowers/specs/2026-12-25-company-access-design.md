@@ -115,7 +115,7 @@ Audit events have no field for the person today. The actor goes into the event's
 - **`management-key`**, because a shared key cannot name a person.
 - **`system`**, for background jobs.
 
-`recordAudit` is not the only writer. The actor must also travel in `PendingAuditRecord`, because configuration writes record their outcome after the request has ended, and in `capability.Principal`, because the agent and external tools record their own events. Backups, warmup and quota jobs record `system`.
+`recordAudit` is not the only writer. The actor must also travel in `PendingAuditRecord`, because configuration writes record their outcome after the request has ended. The agent and external tools record their own events, and the request's context already carries the actor to them. Scheduled backups, warmup and quota jobs record `system`. The same work started by a person names that person.
 
 This part comes first, because every later part needs it.
 

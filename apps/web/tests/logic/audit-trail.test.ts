@@ -7,6 +7,7 @@ import { test } from 'vitest';
 import { auditActionLabel } from '../../src/features/audit/components/auditText.ts';
 
 import {
+  auditActor,
   auditFacets,
   auditSearchParams,
   categoryOf,
@@ -148,4 +149,15 @@ test('detail values read as text, and structures as JSON', () => {
   assert.equal(formatDetailValue({ a: 1 }), '{"a":1}');
   assert.equal(formatDetailValue(null), '—');
   assert.equal(formatDetailValue(false), 'false');
+});
+
+test('an entry names its actor only when the server recorded one it knows', () => {
+  assert.deepEqual(auditActor({ actor: { kind: 'management-key', role: 'admin' } }), { kind: 'management-key', role: 'admin' });
+  assert.deepEqual(auditActor({ actor: { kind: 'system' } }), { kind: 'system' });
+  const person = { kind: 'person', id: 'p-1', role: 'auditor', name: 'Ana' };
+  assert.deepEqual(auditActor({ actor: person }), person);
+  // An older event and a failed sign-in carry none; an unknown shape stays in the details.
+  assert.equal(auditActor(undefined), undefined);
+  assert.equal(auditActor({ actor: 'x' }), undefined);
+  assert.equal(auditActor({ actor: { kind: 'other' } }), undefined);
 });

@@ -10,7 +10,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-25-company-access-design.md`, phase 2 (sections "Who did what" and "Roles")
 
-**Status:** proposed on 2026-12-26, and reviewed against the code the same day. Not started.
+**Status:** proposed on 2026-12-26, and reviewed against the code the same day. Tasks 1 to 3 were built the same day. Task 4 is not started.
 
 ## Pull requests
 
