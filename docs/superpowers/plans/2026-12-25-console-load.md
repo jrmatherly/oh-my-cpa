@@ -4,7 +4,7 @@
 
 **Goal:** 100 consoles that open at the same moment all get an answer, while requests are being recorded.
 
-**Architecture:** The filter lists on the request page keep their index per day, but a scan now runs inside one read transaction, so a request recorded meanwhile no longer discards it. One scan at a time fills the index. The console's hot reads then move from the single write connection to the existing pool of read connections.
+**Architecture:** The filter lists on the request page keep their index per day. Two things discard it today, and both stop: the job that updates the usage totals every 15 seconds, and any request recorded while the index is being filled. One scan at a time fills it, inside one read transaction. The console's hot reads then move from the single write connection to the existing pool of read connections.
 
 **Tech Stack:** Go 1.27, SQLite in WAL mode through `modernc.org/sqlite`, the repository's own write gate. No new dependency, migration, setting or API change.
 
@@ -13,35 +13,96 @@
 ## Global Constraints
 
 - One branch, `perf/console-load`, and one pull request with the title `perf(sqlite): keep the console fast with many people` and the label `perf`. Commit, push or open it only when the owner says so.
-- The order of the tasks matters. Task 2 without Task 1 was measured, and it is slower than today.
+- The order of the tasks matters. Task 3 without Task 2 was measured, and it is slower than today. Task 2 without Task 1 loses its index every 15 seconds.
 - A result is cached only if nothing was being written at the moment its read transaction started. `mutationSnapshot` in `internal/repository/writegate.go` is the source for that. Its counters move only after a commit.
-- Reads that belong to a write stay on the write connection or on its transaction. Move only the functions that Task 2 names.
+- A read inside an open write transaction stays on that transaction. Move only the functions that Task 3 names. Retention and pricing also call `LifecycleHorizonMS`, but before they open a transaction, and they need only committed data.
 - Extend the existing test files. Do not add a test file.
 - Code comments and docs are in English and give the reason, not the history.
 
 ## Review Focus
 
-1. A request is recorded during a long scan. The index must stay, and the next read must include that request. Task 1 tests this.
-2. A record is changed or deleted, by retention or repricing, during a scan. The old result must not be served afterwards. Task 1 tests this.
-3. The browser that started the scan goes away. The next waiting browser must take over and get an answer. Task 1 tests this.
-4. A database in memory has no read pool, so both kinds of read share one connection. Filter lists must still answer. Task 1 tests this.
+1. A request is recorded during a long scan. The index must stay, and the next read must include that request. Task 2 tests this.
+2. A record is changed or deleted, by retention or repricing, during a scan. The old result must not be served afterwards. Task 2 tests this.
+3. The browser that started the scan goes away. The next waiting browser must take over and get an answer. Task 2 tests this.
+4. A database in memory has no read pool, so both kinds of read share one connection. Filter lists must still answer. Task 2 tests this.
 5. A raw transaction is open on the write connection. A read must return the last committed data and must not cache anything uncommitted. Task 2 changes the one assertion that expects uncommitted data.
+
+One limit stays. The first reader after a start waits for one full scan. That took 3 to 9 seconds for 900,000 records, depending on what else the machine did, and it grows with the number of records.
 
 ## Files
 
 | File | Change |
 | --- | --- |
+| `internal/repository/writegate.go` | A marker for transactions that leave request records alone |
 | `internal/repository/usage_events_cache.go` | The filter index, and the reads of this file |
 | `internal/repository/usage_analytics.go` | Three small reads move to the read pool |
-| `internal/repository/usage_facts.go` | `LifecycleHorizonMS` moves to the read pool |
+| `internal/repository/usage_facts.go` | `AggregateUsageFacts` uses the marker. `LifecycleHorizonMS` moves to the read pool |
+| `internal/repository/writegate_test.go` | A new test for the marker |
 | `internal/repository/usage_facets_test.go` | New tests for the index |
 | `internal/repository/usage_performance_test.go` | A new test for a busy write connection, and one changed assertion |
 
-A prototype of both tasks passed the short tests of `internal/repository` and `internal/api`, and the filter and cache tests passed with the race detector.
+A prototype of Tasks 1 to 3 passed the short tests of `internal/repository`, `internal/api` and `internal/usage/ingest`, and the filter and cache tests passed with the race detector.
 
 ---
 
-### Task 1: Keep the filter index while requests are recorded
+### Task 1: Stop the totals job from discarding the caches
+
+The write gate treats a statement as a change to request records when it cannot rule that out. The job that adds new requests to the usage totals creates temporary tables and reads `usage_events` inside `WITH ... INSERT`. Both count as a change, so every pass with new requests discards the filter index, the request pages and the other caches that depend on `usageDirtySeq`. The job runs every 15 seconds by default, and it never changes a request record.
+
+**Files:**
+- Modify: `internal/repository/writegate.go` (beside `withUsageEventAppendContext`, and `classifyStatementAndMutations`), `internal/repository/usage_facts.go` (`AggregateUsageFacts`)
+- Test: `internal/repository/writegate_test.go`, beside `TestReadingDatabaseFactsKeepsTheReadCaches`
+
+**Interfaces:**
+- Produces: `withUsageEventsKeptContext(ctx context.Context) context.Context`
+
+- [ ] **Step 1: Write the failing test**
+
+```go
+func TestFoldingUsageTotalsKeepsTheReadCaches(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	repo := performanceRepository(t, 5)
+	if _, err := repo.InsertUsageEvents(ctx, []usage.Event{{InstanceID: "default", EventKey: "new", Model: "m", TimestampMS: 1700000000000}}); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := repo.mutationSnap()
+	folded, err := repo.AggregateUsageFacts(ctx, 1000)
+	if err != nil || folded == 0 {
+		t.Fatalf("folded %d: %v", folded, err)
+	}
+	if after, _ := repo.mutationSnap(); after != before {
+		t.Errorf("folding totals moved the cache versions from %+v to %+v", before, after)
+	}
+}
+```
+
+- [ ] **Step 2: Run it and see it fail**
+
+Run: `go test -short -run TestFoldingUsageTotalsKeepsTheReadCaches ./internal/repository`
+Expected: FAIL, because `usageDirtySeq` moved by one.
+
+- [ ] **Step 3: Implement the marker**
+
+1. Add `withUsageEventsKeptContext` with its own key type, the way `withUsageEventAppendContext` does it. Its comment says that the transaction reads `usage_events` and writes only temporary tables and totals.
+2. In `classifyStatementAndMutations`, after the check for transaction control and before `switch keyword`, return `true, 0, txControlNone` for a marked context. The statement still passes the gate. It only stops counting as a change to cached data.
+3. In `AggregateUsageFacts`, mark `ctx` just before `BeginTx`. Mark nothing else.
+
+- [ ] **Step 4: Run the tests**
+
+Run: `go test -short ./internal/repository ./internal/usage/ingest`
+Expected: `ok` for both.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add internal/repository/writegate.go internal/repository/writegate_test.go internal/repository/usage_facts.go
+git commit -m "perf(sqlite): keep the read caches when totals are updated"
+```
+
+---
+
+### Task 2: Keep the filter index while requests are recorded
 
 **Files:**
 - Modify: `internal/repository/usage_events_cache.go` (`usageReadCache`, `newUsageReadCache`, `scanFacetsRange`, `catchUpFacetDayIndex`, `getUsageFacetsCached`)
@@ -156,7 +217,7 @@ The order of its reads is the reason that the result is safe, so follow it:
 
 - [ ] **Step 5: Rebuild `getUsageFacetsCached` on these two**
 
-1. Keep the exact cache hit and the block that reuses a window that slid forward. That block is why a quiet console answers in about 2 ms. `HasUsageEventsInRanges` and `cachedUsageEventSpan` move in Task 2.
+1. Keep the exact cache hit and the block that reuses a window that slid forward. That block is why a quiet console answers in about 2 ms. `HasUsageEventsInRanges` and `cachedUsageEventSpan` move in Task 3.
 2. If the window holds at least one and at most `facetMaxCachedDaysPerInstance` whole days, take the one place in `facetBuild`, or return `ctx.Err()`.
 3. Call `beginFacetRead`. If it is settled, call `ensureFacetDays`, then give the place back before you read anything else.
 4. If the days are covered, scan only the part of a day at each end of the window, on `tx`. Store the exact result with `snap`.
@@ -184,14 +245,14 @@ git commit -m "perf(sqlite): keep the filter index while requests are recorded"
 
 ---
 
-### Task 2: Move the hot reads off the write connection
+### Task 3: Move the hot reads off the write connection
 
 **Files:**
 - Modify: `internal/repository/usage_events_cache.go`, `internal/repository/usage_analytics.go`, `internal/repository/usage_facts.go`
 - Test: `internal/repository/usage_performance_test.go`
 
 **Interfaces:**
-- Consumes: Task 1, and `(*Repository).ReadSQL()`, which returns the write connection for a database in memory.
+- Consumes: Task 2, and `(*Repository).ReadSQL()`, which returns the write connection for a database in memory.
 - Produces: no new name. Signatures stay as they are.
 
 - [ ] **Step 1: Write the failing test**
@@ -252,7 +313,7 @@ func TestConsoleReadsDoNotWaitForTheWriteConnection(t *testing.T) {
 - [ ] **Step 2: Run it and see it fail**
 
 Run: `go test -short -run TestConsoleReadsDoNotWaitForTheWriteConnection ./internal/repository`
-Expected: FAIL after one second each for `watermark`, `retention horizon`, `range probe`, `first event after an ID` and `key names`. `filter lists` may pass after Task 1. `request list` passes today.
+Expected: FAIL after one second each for `watermark`, `retention horizon`, `range probe`, `first event after an ID` and `key names`. `filter lists` passes after Task 2, and `request list` passes today.
 
 - [ ] **Step 3: Use `r.ReadSQL()` for the queries of these functions**
 
@@ -276,10 +337,9 @@ git commit -m "perf(sqlite): stop console reads waiting behind writes"
 
 ---
 
-### Task 3: Prove it on the real binary
+### Task 4: Prove it on the real binary
 
-**Files:**
-- Modify: `docs/dev/architecture.md` (the paragraph that names `ReadSQL`), only if its list of what the read pool serves is now wrong
+**Files:** none. `docs/dev/architecture.md` already says that the read pool serves the hot reads.
 
 **Interfaces:**
 - Consumes: `scripts/verify/load-test.mjs` and `seed-usage -rows`, which are on `main`.
@@ -289,6 +349,8 @@ git commit -m "perf(sqlite): stop console reads waiting behind writes"
 The test database takes about 850 MB. Stop if less than 3 GB is free.
 
 - [ ] **Step 2: Build both versions and seed the data**
+
+Run steps 2 to 4 in one shell, because they share `LOAD`. If your tool starts a new shell for each command, print the path once and write it out in every command.
 
 ```bash
 LOAD=$(mktemp -d)
@@ -310,6 +372,8 @@ Expected for `new`, in both runs:
 
 - The only failure is `live stream 503`. The console allows 64 live readers, so up to 36 of 100 are refused, and they read on a timer instead.
 - The `p95` of every first read (`dashboard`, `models`, `filters`, `request list`) is under 5000.
+
+Then run `new` once with `--open-over 40 --seconds 43`. The totals job runs at least twice in that time. Expected: the `p50` of both `filters` rows is under 500. A discarded index would make most consoles scan again, which takes seconds.
 
 Expected for `old`: reads that fail with 500. If `old` does not fail, the machine or the data differs from the first test. Find out why before you use the result.
 
@@ -333,4 +397,6 @@ Report both measurements with the number of runs. Ask the owner before you push 
 
 - **A shared dashboard cache, more read connections, and more than 64 live readers.** The spec gives the measurements.
 - **The other reads on the write connection.** They are rare or belong to a write.
+- **`PRAGMA optimize` and retention.** They also discard the caches, once an hour. Retention really deletes records, and one scan an hour is cheap.
+- **A catch-up of more than 5,000 new requests.** `catchUpFacetDayIndex` then drops the index and scans again. That happens only after nobody opened the request page for a long time.
 - **Phases 2 to 7 of the spec.** Each gets its own plan when it is next.

@@ -56,10 +56,11 @@ The test ran the real binary against a fake CPA with 900,000 stored records, whi
 
 "All at once" is what happens after a restart, when every open tab reconnects. A dashboard reads two things when it opens, so 50 dashboards make 100 first reads. Each row is one run. Repeated runs of close variants differed by up to a factor of two, so read small differences as noise.
 
-**There are two causes.**
+**There are three causes.**
 
 1. **Reads wait for the write connection.** A stack dump during the failure showed 173 tasks waiting for a database connection. All of them waited for the single write connection. The four read connections were idle. Dashboards, sign-ins and the usage collector waited behind one scan for the filter lists.
 2. **That scan throws its result away.** The filter lists have an index per day that makes them cheap. A full scan fills it, but only if no request was recorded while the scan ran (the end of `getUsageFacetsCached`). Under steady traffic a scan of a second or more is almost never kept, so the next console scans everything again.
+3. **The index is discarded every 15 seconds anyway.** The job that updates the usage totals only reads request records, but the write gate counts it as a change to them. Four consoles read the filter lists for 45 seconds with cause 2 fixed. The 95th percentile was 8.8 seconds, and 0.2 seconds once this cause was fixed too.
 
 **These things are not limits at this size:**
 
@@ -75,7 +76,7 @@ The test ran the real binary against a fake CPA with 900,000 stored records, whi
 | # | Change | Evidence |
 | --- | --- | --- |
 | L1 | Send the console's hot reads to the read connections | With the write connection held, 6 of 7 hot reads time out today. All pass in the prototype |
-| L2 | Run the filter scan inside one read transaction, and let one scan at a time fill the index | A transaction keeps showing the data from its start, so later writes cannot make the result wrong. The existing catch-up step adds the later rows |
+| L2 | Run the filter scan inside one read transaction, and let one scan at a time fill the index | A transaction keeps showing the data from its start, so later writes cannot make the result wrong. The existing catch-up step adds the later rows. The totals job stops counting as a change |
 | L3 | Let more than 64 consoles follow live updates | The 65th gets a 503 and reads every 10 to 15 seconds instead. That works, so this waits until it is needed |
 
 L1 without L2 made the test slower, because every console repeated the scan in parallel. They land together.
