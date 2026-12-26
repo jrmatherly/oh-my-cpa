@@ -89,9 +89,11 @@ L1 without L2 made the test slower, because every console repeated the scan in p
 
 `scripts/verify/load-test.mjs` repeats the test. The work is done when 100 consoles that open at once all get an answer, and the 95th percentile of every first read is under 5 seconds on the same data and machine.
 
-**Result, 2026-12-25.** The first half is met: no page read failed in 14 runs with 100 consoles at once, while 90 to 98 of 100 first dashboard reads failed in each of three runs of the code before phase 1. The second half is met in most runs on a quiet machine. In the last four runs, which measured the finished code and started on a mostly idle machine, the 95th percentile of the filter lists was 2.6 to 5.8 seconds, and one of the four was over the limit. On a machine that other work kept busy it reached 30 seconds.
+**Result, 2026-12-25.** Both halves are met when the machine has free CPU. In four runs of the finished code on a quiet machine (56% idle or more), all 100 consoles got an answer, and the 95th percentile of every first read was under 2 seconds. The filter lists took 0.4 to 0.8 seconds for 7 days and 1.6 to 1.8 seconds for 90 days. The code before phase 1 failed 90 to 98 of 100 first dashboard reads in each of three runs.
 
-**What remains.** The first reader after a start waits for one full scan. So does the first reader after the hourly retention and `PRAGMA optimize`, which discard the index. While one write stays open for seconds, readers cannot use the index and scan by themselves, as they did before.
+**On a machine without free CPU, everything is slower.** With other work using nearly all of it, the filter lists took up to 30 seconds and dashboards up to 14. In one run with consoles opening over 40 seconds, three live dashboard reads failed after waiting 15 seconds for a read connection. Five more such runs had no failure.
+
+**After a start.** Maintenance fills the index at once, so a person who opens the page a few seconds later does not wait for it. It scans each day once. Before, routine work at the start discarded the index up to four times, and the first readers scanned 95 to 178 days. An hourly pass no longer discards it either, unless the pass deletes records, and that happens about once a day. The same pass then fills it again. While one write stays open for seconds, readers still scan by themselves.
 
 ## Design: identity
 

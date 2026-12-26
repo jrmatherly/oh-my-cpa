@@ -10,7 +10,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-25-company-access-design.md`, phase 1 (L1 and L2)
 
-**Status:** built on 2026-12-25. The spec has the measured result, which misses the limit of 5 seconds for the filter lists in some runs. The code differs from the steps below in four places. A review found more hot reads on the write connection: the pending count, the first usage record, the count of new requests, key masks, plugin usage, old list links and the quota windows. They moved too. It also found that the quota windows are read with `WITH ... SELECT`, which the write gate counted as a change to request records. A `WITH` that only selects no longer does. The index has no `appendSeq`, because `dirtySeq` and `watermarkID` already identify what it holds. It drops its oldest days after a read has used them, so a window older than a full index is not scanned twice.
+**Status:** built on 2026-12-25. The spec has the measured result. The code differs from the steps below in five places. A review found more hot reads on the write connection: the pending count, the first usage record, the count of new requests, key masks, plugin usage, old list links and the quota windows. They moved too. It also found that the quota windows are read with `WITH ... SELECT`, which the write gate counted as a change to request records. A `WITH` that only selects no longer does. Last, the owner asked for the wait after a start to go too. Retention passes that delete nothing, the planner pragmas, `VACUUM INTO` and the price sync no longer discard the index, and maintenance fills it after each complete retention pass, a start included. The index can catch up on 50,000 new requests instead of 5,000. The index has no `appendSeq`, because `dirtySeq` and `watermarkID` already identify what it holds. It drops its oldest days after a read has used them, so a window older than a full index is not scanned twice.
 
 ## Global Constraints
 
@@ -29,7 +29,7 @@
 4. A database in memory has no read pool, so both kinds of read share one connection. Filter lists must still answer. Task 2 tests this.
 5. A raw transaction is open on the write connection. A read must return the last committed data and must not cache anything uncommitted. Task 2 changes the one assertion that expects uncommitted data.
 
-One limit stays. The first reader after a start waits for one full scan. That took 3 to 9 seconds for 900,000 records, depending on what else the machine did, and it grows with the number of records.
+One limit stays in these steps, and the Status line says how it was removed. The first reader after a start waits for one full scan. That took 3 to 9 seconds for 900,000 records, depending on what else the machine did, and it grows with the number of records.
 
 ## Files
 
@@ -399,6 +399,5 @@ Report both measurements with the number of runs. Ask the owner before you push 
 
 - **A shared dashboard cache, more read connections, and more than 64 live readers.** The spec gives the measurements.
 - **The other reads on the write connection**, such as ranking, pricing, warmup and system information. They are rare or belong to a write.
-- **`PRAGMA optimize` and retention.** They also discard the caches, once an hour. Retention really deletes records, and one scan an hour is cheap.
-- **A catch-up of more than 5,000 new requests.** `catchUpFacetDayIndex` then drops the index and scans again. That happens only after nobody opened the request page for a long time.
+- **A catch-up of more than 50,000 new requests.** `catchUpFacetDayIndex` then drops the index and scans again. Maintenance catches the index up every hour, so this needs more than a million requests a day.
 - **Phases 2 to 7 of the spec.** Each gets its own plan when it is next.
