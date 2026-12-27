@@ -1549,16 +1549,6 @@ func (h *Handler) computeQuotaOverview(ctx context.Context, client *management.C
 			Windows:      []quota.QuotaWindow{},
 		}
 
-		if file.Quota != nil {
-			if signals, ok := file.Quota["signals"].(map[string]any); ok {
-				rawSigs := make(map[string]string)
-				for k, v := range signals {
-					rawSigs[k] = fmt.Sprint(v)
-				}
-				normalized.RawSignals = rawSigs
-			}
-		}
-
 		if cooldown, ok := activeCooldowns[authIndex]; ok && cooldown.IsActive {
 			normalized.ActiveCooldown = &quota.ActiveCooldown{
 				IsActive:          true,
