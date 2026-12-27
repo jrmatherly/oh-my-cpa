@@ -8,9 +8,9 @@
 
 **Tech Stack:** Go, CPA v8.1.38, the Claude apps gateway (`claude gateway`), Dex, PostgreSQL and Docker. The plugin uses only Go's standard library and CPA's plugin interface, ABI 1. No new dependency, migration, setting or route in this repository.
 
-**Spec:** `docs/superpowers/specs/2026-12-25-company-access-design.md`, phase 3 (section "People who come through the gateway"). The two gaps are from "Left for phase 4" in `docs/superpowers/plans/completed/2026-12-26-audit-actor-and-roles.md`.
+**Spec:** `docs/superpowers/specs/2026-12-25-company-access-design.md`, phase 3 (section "People who come through the gateway"). The two gaps were in "Left for phase 4" in `docs/superpowers/plans/completed/2026-12-26-audit-actor-and-roles.md` until Tasks 1 and 2 closed them.
 
-**Status:** proposed on 2026-12-26. Nothing here is built.
+**Status:** Tasks 1 and 2 are built in pull request 89. The trial in Task 3 ran on 2026-12-27, and all nine cases passed. Task 4, which records its result in the spec, is open.
 
 ## Order
 
@@ -68,16 +68,16 @@ The copy adds nothing: the console merges the two and also works with `quota.sig
 - Modify: `internal/api/management_quota.go` (`computeQuotaOverview`)
 - Test: `internal/api/management_quota_test.go`
 
-- [ ] **Step 1: Write the failing test**, `TestQuotaListReturnsOnlyRedactedSignals`, with `startAuthFilesTestServer`. The fake CPA returns one Codex credential with `"quota":{"signals":{"x-codex-plan-type":"plus","session_token":"synthetic-private-token"}}`. The reply must contain `"signals":{"x-codex-plan-type":"plus"}` and must not contain `synthetic-private-token`.
-- [ ] **Step 2: Run it and see it fail**
+- [x] **Step 1: Write the failing test**, `TestQuotaListReturnsOnlyRedactedSignals`, with `startAuthFilesTestServer`. The fake CPA returns one Codex credential with `"quota":{"signals":{"x-codex-plan-type":"plus","session_token":"synthetic-private-token"}}`. The reply must contain `"signals":{"x-codex-plan-type":"plus"}` and must not contain `synthetic-private-token`.
+- [x] **Step 2: Run it and see it fail**
 
 ```bash
 go test -short ./internal/api -run TestQuotaListReturnsOnlyRedactedSignals
 ```
 
-- [ ] **Step 3: Delete the block that fills `normalized.RawSignals`** (`if file.Quota != nil { ... }`). Leave the field in `quota.NormalizedQuota` and the two reads in the console: they belong to upstream, and removing them would only add conflicts.
-- [ ] **Step 4: Run** `go test -short ./internal/api`. Expected: pass.
-- [ ] **Step 5: Commit** when approved: `fix(api): drop the unredacted quota signals`
+- [x] **Step 3: Delete the block that fills `normalized.RawSignals`** (`if file.Quota != nil { ... }`). Leave the field in `quota.NormalizedQuota` and the two reads in the console: they belong to upstream, and removing them would only add conflicts.
+- [x] **Step 4: Run** `go test -short ./internal/api`. Expected: pass.
+- [x] **Step 5: Commit** when approved: `fix(api): drop the unredacted quota signals`
 
 ---
 
@@ -85,7 +85,7 @@ go test -short ./internal/api -run TestQuotaListReturnsOnlyRedactedSignals
 
 `PATCH /api/v1/management/auth-files/fields` accepts any `proxy_url`. An Operator may edit credentials, but could then send a stored credential through a server of their own. With HTTPS that server sees which provider is called and can block it, but should not see the token. That follows from how HTTPS proxies work and was not tested. The global proxy is already for Admins only.
 
-The route stays open to Operators, and only this field is refused. An Operator can still name a proxy when they sign in an account or upload a credential, because then they already hold it. A new sign-in sends only the new tokens through that proxy, and an upload replaces the whole file. No other route changes the proxy of a stored credential.
+The route stays open to Operators, and only this field is refused. An Operator can still name a proxy when they sign in an account or upload a credential, because then they already hold it. A new sign-in sends only the new tokens through that proxy, and an upload replaces the whole file. One other route can change the proxy of a stored credential: a new sign-in that targets it. CPA rejects a different account, so the caller must be able to sign in to that one.
 
 **Files:**
 - Modify: `internal/api/management_auth_file_fields.go` (`patchManagementAuthFileFields`), `docs/openapi/swagger.json` (generated)
@@ -94,7 +94,7 @@ The route stays open to Operators, and only this field is refused. An Operator c
 **Interfaces:**
 - Consumes: `access.ActorFrom`, `access.RoleAdmin`, `writeErrorCode`, and the fields from `normalizeManagementAuthFileFields`, which turns `proxy-url` into `proxy_url`
 
-- [ ] **Step 1: Write the failing test**, `TestOnlyAnAdminChangesACredentialProxy`. It calls the handler directly with an actor in the context:
+- [x] **Step 1: Write the failing test**, `TestOnlyAnAdminChangesACredentialProxy`. It calls the handler directly with an actor in the context:
 
 | Role | Field | Refused with 403 `role_forbidden` |
 | --- | --- | --- |
@@ -105,16 +105,16 @@ The route stays open to Operators, and only this field is refused. An Operator c
 
 "No" means any other answer. The test handler has no CPA, so it is 503.
 
-- [ ] **Step 2: Run it and see it fail**
+- [x] **Step 2: Run it and see it fail**
 
 ```bash
 go test -short ./internal/api -run TestOnlyAnAdminChangesACredentialProxy
 ```
 
-- [ ] **Step 3: Refuse the field.** After the check for "no fields to update" and before the handler asks for the CPA client, answer 403 with the code `role_forbidden` and the message `only an Admin may change the proxy of a credential` when `fields` has `proxy_url` and the actor's role is not Admin.
-- [ ] **Step 4: Document the answer.** Add `@Failure 403 {object} ErrorResponseDTO` to the handler and run `pnpm openapi:generate`.
-- [ ] **Step 5: Update the records.** Remove both gaps from "Left for phase 4" in the finished plan, and add that the credential drawer must hide the proxy field from Operators. Add two deviation rows: one for the signals, one for the proxy.
-- [ ] **Step 6: Run the checks for pull request A**
+- [x] **Step 3: Refuse the field.** After the check for "no fields to update" and before the handler asks for the CPA client, answer 403 with the code `role_forbidden` and the message `only an Admin may change the proxy of a credential` when `fields` has `proxy_url` and the actor's role is not Admin.
+- [x] **Step 4: Document the answer.** Add `@Failure 403 {object} ErrorResponseDTO` to the handler and run `pnpm openapi:generate`.
+- [x] **Step 5: Update the records.** Remove both gaps from "Left for phase 4" in the finished plan, and add that the credential drawer must hide the proxy field from Operators. Add two deviation rows: one for the signals, one for the proxy.
+- [x] **Step 6: Run the checks for pull request A**
 
 ```bash
 go test -short ./...
@@ -134,7 +134,7 @@ pnpm check:demo
 
 `TestSPABootstrapDeadlineAndNormalCompletion` can fail on a busy machine, because it measures time: it failed once in four runs at a load of 33. Check `uptime` and run it alone before you look for a cause.
 
-- [ ] **Step 7: Commit** when approved: `fix(api): keep the proxy of a credential for Admins`
+- [x] **Step 7: Commit** when approved: `fix(api): keep the proxy of a credential for Admins`
 
 ---
 
@@ -165,7 +165,7 @@ If the folder is missing, these values matter:
 
 Compare the secret in constant time. An empty secret in the plugin's settings declines everything.
 
-- [ ] **Step 1: Write the plugin.** Start from CPA's own example, `examples/plugin/frontend-auth/go/main.go` at tag `v8.1.38`, without its `binary.go` and `only.go`. `binary.go` offers a second interface, which CPA would use instead. Use `encoding/json`, so the module has no dependency. These points are not in the example:
+- [x] **Step 1: Write the plugin.** Start from CPA's own example, `examples/plugin/frontend-auth/go/main.go` at tag `v8.1.38`, without its `binary.go` and `only.go`. `binary.go` offers a second interface, which CPA would use instead. Use `encoding/json`, so the module has no dependency. These points are not in the example:
 
   - The example ignores the request. Pass `C.GoBytes(unsafe.Pointer(request), C.int(requestLen))` to `handleMethod`.
   - `plugin.register` and `plugin.reconfigure` receive `config_yaml`, in base64. Reading the line that starts with `secret:` is enough here. The answer needs a `Name`, `Version`, `Author` and `GitHubRepository`, or CPA refuses the plugin. It declares `frontend_auth_provider` and `frontend_auth_provider_omit_body` with `schema_version` 7, so CPA does not copy each prompt to the plugin.
@@ -173,13 +173,13 @@ Compare the secret in constant time. An empty secret in the plugin's settings de
   - `frontend_auth.authenticate` receives `Headers` as a map of lists with names like `X-Gateway-Token`. Decode it into `http.Header` and read it with `Get`.
   - Every decision is a normal answer: `Authenticated` and `Principal` to accept, `Authenticated: false` to decline, and `Authenticated: false` with `DenyStatusCode: 401` to refuse. CPA reads an error as "declined".
 
-- [ ] **Step 2: Build it** from `private/gateway-trial/plugin`
+- [x] **Step 2: Build it** from `private/gateway-trial/plugin`
 
 ```bash
 CGO_ENABLED=1 GOOS=linux GOARCH=arm64 CC="zig cc -target aarch64-linux-gnu.2.36" go build -buildmode=c-shared -o ../plugins/gateway-identity.so .
 ```
 
-- [ ] **Step 3: Switch it on.** Add this under `plugins:` in `cpa/config.yaml`
+- [x] **Step 3: Switch it on.** Add this under `plugins:` in `cpa/config.yaml`
 
 ```yaml
   configs:
@@ -188,8 +188,8 @@ CGO_ENABLED=1 GOOS=linux GOARCH=arm64 CC="zig cc -target aarch64-linux-gnu.2.36"
       secret: trial-plugin-secret-0001
 ```
 
-- [ ] **Step 4: Start it and see the plugin load.** After `bash run.sh up`, `docker logs omctrial-cpa` must show `plugin registered`. If it does not, the trial's first answer is no. Write down CPA's message before you change anything.
-- [ ] **Step 5: Run the cases.** A request through the gateway looks like this, and `ask.sh cpa` sends one to CPA directly:
+- [x] **Step 4: Start it and see the plugin load.** After `bash run.sh up`, `docker logs omctrial-cpa` must show `plugin registered`. If it does not, the trial's first answer is no. Write down CPA's message before you change anything.
+- [x] **Step 5: Run the cases.** A request through the gateway looks like this, and `ask.sh cpa` sends one to CPA directly:
 
 ```bash
 bash ask.sh gateway false -H "Authorization: Bearer $(python3 -I token.py jane.doe@example.com)"
@@ -209,7 +209,7 @@ bash ask.sh gateway false -H "Authorization: Bearer $(python3 -I token.py jane.d
 | 8 | Gateway as Jane, while the fake provider is stopped | an error, and a failed record with Jane's fingerprint |
 | 9 | Plugin set to `enabled: false` and CPA restarted, then case 1 and case 5 again | 401 for case 1, 200 for case 5. Start the fake provider again first (`docker start omctrial-echo`) |
 
-- [ ] **Step 6: Write down what the design needs to know**, whatever it is:
+- [x] **Step 6: Write down what the design needs to know**, whatever it is:
 
   - The gateway's own credential for CPA is a real CPA key, and the secret and email are right. Does the request count for the person or for the key? The guide in phase 6 depends on it.
   - What does the mask of case 1 show? The spec expects most of the email, `jane.doe` and `.com`.
@@ -217,8 +217,8 @@ bash ask.sh gateway false -H "Authorization: Bearer $(python3 -I token.py jane.d
   - Does CPA's management API return the plugin's secret in its configuration?
   - Do CPA's logs contain the email, with request logging off too?
 
-- [ ] **Step 7: Write `RESULT.md`**: one line for each case and each question, with the value that was seen, and the versions of CPA and the gateway.
-- [ ] **Step 8: Stop it** with `bash run.sh down`. `docker ps -a --filter name=omctrial` must be empty, and nothing may listen on port 18080.
+- [x] **Step 7: Write `RESULT.md`**: one line for each case and each question, with the value that was seen, and the versions of CPA and the gateway.
+- [x] **Step 8: Stop it** with `bash run.sh down`. `docker ps -a --filter name=omctrial` must be empty, and nothing may listen on port 18080.
 
 **The trial answers yes** when cases 1 to 9 all behave as expected. If case 1 or 2 fails, stop and show the owner: phases 5 and 6 rest on it. A failure of another case changes the plugin's design in phase 6 and not the approach.
 

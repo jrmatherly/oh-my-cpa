@@ -330,4 +330,5 @@ The table alone does not make a second role safe. Before anybody but the managem
 - the copy of the management key in the browser
 - the agent's fixed `PRINCIPAL`
 - the credential drawer, which must hide the proxy field from an Operator, because the server refuses that change
+- `PATCH auth-files/fields`, which lets an Operator set a `Host` header on a stored credential. CPA sends it as the host of each request. The connection still goes to the provider, so this matters only where a relay or CDN there routes by host name
 - a test through the real router that a session gets the role of its person

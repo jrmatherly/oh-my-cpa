@@ -3212,7 +3212,7 @@
             "CookieAuth": []
           }
         ],
-        "description": "Update editable credential fields and verify readback. Send null to reset priority or weight. Custom headers merge by name, with empty values removing individual headers.",
+        "description": "Update editable credential fields and verify readback. Send null to reset priority or weight. Custom headers merge by name, with empty values removing individual headers. Only an Admin may send proxy_url.",
         "consumes": [
           "application/json"
         ],

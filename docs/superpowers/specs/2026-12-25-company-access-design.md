@@ -148,6 +148,8 @@ This part comes first, because every later part needs it.
 | People and roles | Yes | No | Read | No |
 | Agent and external tools (MCP) | Yes | No | No | No |
 
+An Operator edits a stored credential but not its proxy, because a proxy could send that credential through a server of their own.
+
 Plugin pages are Admin only for a reason. They read the CPA management key from the browser, and that key controls everything in CPA.
 
 The agent starts as Admin only. `capability.Principal` can already limit a caller to named actions, so a later version can open read actions to more roles. The agent has one conversation and the Playground has one history, so Admins share both.

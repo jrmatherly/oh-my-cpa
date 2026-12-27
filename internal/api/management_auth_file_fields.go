@@ -151,7 +151,7 @@ type AuthFileFieldsPatchResponseDTO struct {
 }
 
 // @Summary Patch auth file metadata fields
-// @Description Update editable credential fields and verify readback. Send null to reset priority or weight. Custom headers merge by name, with empty values removing individual headers.
+// @Description Update editable credential fields and verify readback. Send null to reset priority or weight. Custom headers merge by name, with empty values removing individual headers. Only an Admin may send proxy_url.
 // @Tags AuthFiles
 // @Accept json
 // @Produce json
