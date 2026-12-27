@@ -1,6 +1,6 @@
 # Company access: people, roles and load
 
-**Status:** proposed on 2026-12-25 and reviewed against the code the same day. The owner's decisions below are settled. Phases 1 to 3 are done, by the plans `docs/superpowers/plans/completed/2026-12-25-console-load.md`, `docs/superpowers/plans/completed/2026-12-26-audit-actor-and-roles.md` and `docs/superpowers/plans/completed/2026-12-26-gateway-identity-trial.md`. Phase 3 was a trial, and its plugin was not kept as code. Phases 4 to 7 are not built.
+**Status:** proposed on 2026-12-25 and reviewed against the code the same day. The owner's decisions below are settled. Phases 1 to 3 are done, by the plans `docs/superpowers/plans/completed/2026-12-25-console-load.md`, `docs/superpowers/plans/completed/2026-12-26-audit-actor-and-roles.md` and `docs/superpowers/plans/completed/2026-12-26-gateway-identity-trial.md`. Phase 3 was a trial, and its plugin was not kept as code. Phases 4 to 7 are not built. The plan for phase 4 is `docs/superpowers/plans/2026-12-27-company-sign-in.md`.
 
 ## Goal
 
@@ -23,6 +23,17 @@ Settled 2026-12-25.
 | O7 | Spend limits for clients outside Lockkeep come later. The design leaves room for them. |
 | O8 | Provider terms are documented. No code checks, warns about or blocks a type of provider account. |
 | O9 | History length is set by an environment variable or in the console. Both exist already (`OMCPA_USAGE_RETENTION_DAYS`, and **OMC Settings > Data retention**). |
+
+Settled 2026-12-27, for phase 4. The plan of that phase holds the evidence.
+
+| # | Decision |
+| --- | --- |
+| D1 | Only an Admin adds, edits, deletes or tests an API connection, or uploads a credential file. |
+| D2 | Only an Admin sets custom headers on a stored credential. |
+| D3 | Admins and Operators read the error text of a failed request and the status text of a credential. An Auditor sees the status and the code. |
+| D4 | An Auditor reads the preferences that an Operator reads. |
+| D5 | Disabling or deleting a person, or the loss of their role, ends their sessions for good. |
+| D6 | Only an Admin changes the text of a client key. |
 
 ## Not in this design
 
@@ -127,7 +138,7 @@ This part comes first, because every later part needs it.
 - The session cookie names nobody today, and `auth.Valid` answers only yes or no. A new cookie version carries the kind of session and the person's ID. One function returns the actor and replaces `Valid` everywhere it is called: the API, the HTML page, the agent and the dashboard cache. The old version keeps meaning management key.
 - The cookie's signing secret comes from the management key. A new key therefore ends company sessions too, and company sign-in needs a configured management key. Both are true of today's sessions.
 - A person whose groups match no role is refused, and the page says which groups the provider sent. With several matches, the highest role counts, in the order Admin, Operator, Auditor, User.
-- A company session lasts 12 hours at most, because group changes are read only at sign-in. The server reads the person's row on each request, so disabling a person works at once.
+- A company session lasts 12 hours at most, because group changes are read only at sign-in. The server reads the person's row on each request, so disabling a person works at once. The row also stores the time from which sessions count, so an older cookie stays refused after the person is enabled again or signs in anew (D5).
 - The session cookie is `SameSite=Strict`. A browser does not send such a cookie on the redirect back from the provider. The sign-in attempt needs its own short-lived `Lax` cookie, and the callback must end on a page of the console that then loads the app.
 
 ### Roles
@@ -136,8 +147,10 @@ This part comes first, because every later part needs it.
 | --- | --- | --- | --- | --- |
 | Own usage and own keys | Yes | Yes | Yes | Yes |
 | Everyone's usage and cost | Yes | Yes | Read | No |
-| Credentials, quota, providers, pricing, routing | Yes | Yes | Read | No |
-| Everyone's keys | Yes | Yes | Read masks | No |
+| Credentials, quota, pricing, routing | Yes | Yes, except uploads, proxies and custom headers | Read | No |
+| API connections | Yes | Name, switch on and off, refresh balances | Read | No |
+| Everyone's keys | Yes | Add, name, delete | Read masks | No |
+| Error text of requests and credentials | Yes | Yes | No | No |
 | Audit log and its export | Yes | Read | Yes | No |
 | Reveal a raw client key or provider key | Yes | No | No | No |
 | Request logs that hold prompts | Yes | No | No | No |
@@ -148,7 +161,7 @@ This part comes first, because every later part needs it.
 | People and roles | Yes | No | Read | No |
 | Agent and external tools (MCP) | Yes | No | No | No |
 
-An Operator edits a stored credential but not its proxy, because a proxy could send that credential through a server of their own.
+An Operator does not decide where requests go. Whoever sets the address of a connection can receive everybody's prompts, and CPA can copy a caller's raw key into a custom header. A proxy or a `Host` header could also lead a stored credential to another server. An Operator can still sign in an account of their own, and requests can then run through it. The guide must say that an Operator is trusted that far.
 
 Plugin pages are Admin only for a reason. They read the CPA management key from the browser, and that key controls everything in CPA.
 
@@ -162,7 +175,7 @@ The table is a new file. A role field in `demo_policy.go` would avoid a second l
 
 - **The HTML page.** `GET /*` puts a snapshot of plugins, credential identities and quota into the page (`spa_bootstrap.go`). The snapshot must follow the role. A User gets none of these.
 - **`?include_keys=true`.** The same route returns masks or raw keys (`revealKeysAllowed`). A reveal needs Admin. A raw client key would let its reader send requests as that person.
-- **Preferences.** They belong to the whole install, and one route writes the theme as well as quota auto-pause and the plugin source. Operators and Admins write them as today. Auditors and Users read only the keys that affect display, and write none. Their own theme choice stays in their browser.
+- **Preferences.** They belong to the whole install, and one route writes the theme as well as quota auto-pause and the plugin source. A few keys are for Admins only, such as the Playground's conversation and the plugin source. Operators and Admins write the others, and Auditors read them (D4). Users read only the keys that affect display. Auditors and Users write none, and their own theme choice stays in their browser.
 
 **A shared browser.** The console mirrors the CPA management key into browser storage for plugin pages. A sign-in without the Admin role clears that copy and the stored query cache.
 

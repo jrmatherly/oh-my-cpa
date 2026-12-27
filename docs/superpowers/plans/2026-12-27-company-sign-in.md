@@ -10,7 +10,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-25-company-access-design.md`, phase 4 (sections "People", "Sign-in" and "Roles"). The work list is "Left for phase 4" in `docs/superpowers/plans/completed/2026-12-26-audit-actor-and-roles.md`.
 
-**Status:** proposed on 2026-12-27 and reviewed against the code the same day. Nothing here is built.
+**Status:** proposed on 2026-12-27 and reviewed against the code the same day. D1 to D6 were researched again later that day, and the owner accepted the answers below. Nothing here is built.
 
 ## Order
 
@@ -22,18 +22,36 @@ Do the upstream sync of [issue 87](https://github.com/jrmatherly/oh-my-cpa/issue
 | B | 5 and 6 | `refactor(web): show each role what it can use`, `refactor`, `ignore-for-release` |
 | C | 7 to 10 | `feat(api): sign in with a company account`, `feat`, `full-ci` |
 
-## Decisions for the owner
+## The owner's decisions
 
-The plan is written with the answer in the last column. Change one before its task starts.
+Settled 2026-12-27.
 
-| # | Question | Answer in this plan |
+| # | Question | Decision |
 | --- | --- | --- |
-| D1 | May an Operator edit an API connection? The spec says yes. | **No, for now.** The edit can keep the stored key and send it to a new address. The reply without keys also leaves out custom headers, so an Operator's save would erase them. The console also has no view of a connection apart from the edit form. An Operator can still add, name, switch off and delete connections, and test one while adding it. |
-| D2 | May an Operator set a `Host` header on a stored credential? | **No.** It is one more condition beside the proxy check. No leak was shown. |
-| D3 | Who reads the error text of a failed request? It can quote a prompt. | **Admins and Operators.** An Auditor sees the status and the code. |
-| D4 | Which preferences does an Auditor read? The spec says only those for display. | **All that an Operator reads.** They include the quota pause and refresh rules, and an Auditor may read quota. Phase 5 needs a shorter list for Users. |
-| D5 | Does a cookie from before a person was disabled or deleted work again after they are enabled or sign in anew? | **Yes, until its 12 hours end.** It matters only if somebody copied the cookie. The guide says that a new management key ends every session. Closing it needs one more field in the row and the cookie. |
-| D6 | May an Operator change the text of a client key? | **No.** They see masks, and the form would save the mask as the key. They can add, name and delete keys. |
+| D1 | May an Operator add, edit or delete an API connection, or upload a credential file? The spec says yes. | **No.** An Operator names a connection, switches it on and off, and refreshes its balance. They sign in accounts as the spec says. Whoever sets the address of a connection can receive everybody's prompts and raw client keys, and the spec gives both to Admins only. |
+| D2 | May an Operator set a `Host` header on a stored credential? | **No, nor any other custom header.** One check refuses `headers` beside `proxy_url`. |
+| D3 | Who reads the error text of a failed request? It can quote a prompt. | **Admins and Operators.** An Auditor sees the status and the code. The rule also covers the status text of a credential. |
+| D4 | Which preferences does an Auditor read? The spec says only those for display. | **All that an Operator reads.** The filters of the Logs page join the Admin-only keys, because that page is for Admins. Phase 5 needs a shorter list for Users. |
+| D5 | Does a cookie from before a person was disabled or deleted work again after they are enabled or sign in anew? | **No.** The row stores the time from which sessions count. The cookie needs no new field. |
+| D6 | May an Operator change the text of a client key? | **No, and the server refuses it.** They can add, name and delete keys. |
+
+### What the answers rest on
+
+Run on 2026-12-27 with CPA v8.1.38, fake keys and fake upstreams:
+
+- **D1, prompts.** Two connections served the same model. The one with priority 1000 got all four requests, with their prompts, and the other got none.
+- **D1, client keys.** CPA replaces a header value such as `$Authorization` with that header of the caller's request. A connection with `X-Copy: $Authorization` received the caller's raw client key. An uploaded credential file with its own `base_url` and `headers` did the same. The console stores both without a check.
+- **D1, the first reasons.** One of them was wrong: the API keeps stored headers when a save leaves `headers` out. Only the form erases them, because it always sends them. The other holds: an edit can keep the stored key and change its address.
+- **D2.** CPA sent the stored key with `Host: operator.example` to the stored address. A proxy there that serves several sites would pass it to the other site. Without credentials, the servers of Anthropic, ChatGPT, xAI and Google did not serve another customer's page when asked this way, so the risk is a shared proxy in front of a private address.
+- **D3.** An upstream error that quoted a prompt came back word for word as the credential's `status_message`, which `GET auth-files` returns to an Auditor. Whether a real provider quotes prompts was not seen.
+- **D5.** [OWASP ASVS 5.0](https://github.com/OWASP/ASVS/blob/master/5.0/en/0x16-V7-Session-Management.md) asks at level 1 that disabling or deleting an account ends its sessions (7.4.2), and names a date per user as one way to do it (7.4.1).
+
+Read in the code:
+
+- **D6.** `PUT api-keys/{index}` is open to Operators, and hiding the control would not have closed it.
+- **The audit log.** An upload of a credential file and a changed preference leave no audit event. An upload with an existing name replaces that credential. Some failure events hold CPA's raw answer, which an Auditor reads.
+
+What stays open under D1: an Operator can sign in an account of their own, and requests then run through that account. The guide must say that an Operator is trusted that far.
 
 ## Where the code differs from the spec
 
@@ -113,6 +131,7 @@ type Person struct {
 	Role         Role   `json:"role,omitempty"` // empty: the last sign-in matched no role
 	IsDisabled   bool   `json:"is_disabled,omitempty"`
 	LastSignInMS int64  `json:"last_sign_in_ms"`
+	SessionsFrom int64  `json:"sessions_from"` // Unix seconds; an older session does not count
 }
 
 type PersonStore interface {
@@ -124,13 +143,13 @@ type PersonStore interface {
 func PersonID(issuer, subject string) string // first 32 hex digits of sha256(issuer + "\x00" + subject)
 func NewPeople(ctx context.Context, store PersonStore) (*People, error)
 func (p *People) SignIn(ctx context.Context, person Person) (Person, error) // ErrPersonDisabled, ErrNoRole
-func (p *People) Actor(id string) (Actor, bool)
+func (p *People) Actor(id string, startedAt int64) (Actor, bool)
 func (p *People) List() []Person // by name, then ID
 func (p *People) SetDisabled(ctx context.Context, id string, isDisabled bool) (Person, error) // ErrPersonNotFound
 func (p *People) Delete(ctx context.Context, id string) error // no error for an unknown ID
 ```
 
-- Produces, in `auth`: `type Session struct{ PersonID string }` (empty for the management key), `(*Manager).Session(request) (Session, bool)` and `(*Manager).IssuePerson(w, personID string) error`, which always uses `SessionLifetime`. `Valid` is removed.
+- Produces, in `auth`: `type Session struct{ PersonID string; StartedAt int64 }` (both empty for the management key), `(*Manager).Session(request) (Session, bool)` and `(*Manager).IssuePerson(w, personID string) error`, which always uses `SessionLifetime`. `Valid` is removed.
 - Produces, in `api`: `(*Handler).actorOf(request) (access.Actor, bool)`
 
 Removing `Valid` is on purpose. New upstream code that asks only "is there a session" then fails to compile, instead of treating an Auditor as the owner.
@@ -148,6 +167,7 @@ Removing `Valid` is on purpose. New upstream code that asks only "is there a ses
 | An unknown person without a role | `ErrNoRole`, nothing stored |
 | A known person without a role | `ErrNoRole`, stored with an empty role, and `Actor` gives false |
 | `SetDisabled` or `Delete` twice | the same result as once |
+| Disabled and enabled again, or deleted and signed in anew, or without a role and then with one | a session from before gives false, and one from after works |
 | The store fails on a write | the error, and memory still holds the old state |
 | `Name` is empty | the actor has an ID and no name. The email is not used, because the audit log is never deleted |
 | The store blocks during the sign-in of one person | `Actor` of another person still answers |
@@ -174,7 +194,7 @@ In `preferences_test.go`, `TestPeopleStayOutOfPreferences` stores a person, then
 go test -short ./internal/access ./internal/auth ./internal/repository ./internal/api -run 'People|Person|Session|Manager'
 ```
 
-- [ ] **Step 5: Implement.** Rows use the key `access_person_` plus the ID and the JSON of `Person`. The repository writes them with its own SQL, so a sign-in does not count as a changed preference. `People` writes to the store first and to memory second. One mutex orders the writers. Readers do not take it: they load an `atomic.Pointer` to a map that is replaced and never changed. SQLite has one write connection, and a write that waits for it must not hold up everybody's requests. A person cookie is `v3.<expiry>.<nonce>.<person ID>.<signature>`. `NewHandler` loads the people. If that fails, it logs the error, and only the management key works.
+- [ ] **Step 5: Implement.** Rows use the key `access_person_` plus the ID and the JSON of `Person`. The repository writes them with its own SQL, so a sign-in does not count as a changed preference. `People` writes to the store first and to memory second. One mutex orders the writers. Readers do not take it: they load an `atomic.Pointer` to a map that is replaced and never changed. SQLite has one write connection, and a write that waits for it must not hold up everybody's requests. A person cookie is `v3.<expiry>.<nonce>.<person ID>.<signature>`. Its start is its expiry minus `SessionLifetime`, which never varies for a person. `SessionsFrom` is set to now for a new person, and to the next second when a person is disabled or loses their role. `Actor` refuses a session that started earlier (D5). `NewHandler` loads the people. If that fails, it logs the error, and only the management key works.
 - [ ] **Step 6: Replace every `Valid` call with `actorOf`**: `session` and `requireAuthentication` in `handler.go`, two places in `spa_bootstrap.go`, `analyticsPrincipalScope`, and `capabilityPrincipal`. The last one returns `agent.PRINCIPAL` only for an Admin. `requireAuthentication` passes the actor to `serveAs`. In demo mode a request without a valid cookie is served as `access.ManagementKey`, as today.
 - [ ] **Step 7: Run** `go test -short ./...`. Expected: pass.
 - [ ] **Step 8: Commit** when approved: `refactor(api): let a session name a person`
@@ -191,9 +211,9 @@ go test -short ./internal/access ./internal/auth ./internal/repository ./interna
 **Interfaces:**
 - Produces: `var sharedPreferences map[string]bool` and `func preferenceAllowed(key string, role access.Role) bool` in `role_projection.go`, and a new first parameter `role access.Role` for `loadPreferencesSnapshotExcluding`
 
-These keys are for Admins only: `PreferencePlaygroundSession`, `PreferencePlaygroundPresets`, `PreferenceAgentTarget`, `PreferenceOMCPluginSource` and `PreferenceUpdateCheck`. The other known keys are shared. Admins and Operators write them, and Auditors read them.
+These seven keys are for Admins only: `PreferencePlaygroundSession`, `PreferencePlaygroundPresets`, `PreferenceAgentTarget`, `PreferenceOMCPluginSource`, `PreferenceUpdateCheck`, `PreferenceLogFilters` and `PreferenceServiceLogFilters`. The other known keys are shared. Admins and Operators write them, and Auditors read them.
 
-- [ ] **Step 1: Write the failing tests.** `TestPreferencesFollowTheRole`, through the real router: an Operator's and an Auditor's list leaves out the five keys. `GET /preferences/playground_session` answers 403 `role_forbidden` for both. An Operator writes the theme and gets 200. An Operator writes `omc_update_check` and an Auditor writes the theme, and both get 403. `TestEveryPreferenceHasAClass` checks that `sharedPreferences` and the five keys above together are exactly `knownPreferences`, so a new upstream key fails until somebody classifies it. An unlisted key is for Admins.
+- [ ] **Step 1: Write the failing tests.** `TestPreferencesFollowTheRole`, through the real router: an Operator's and an Auditor's list leaves out the seven keys. `GET /preferences/playground_session` answers 403 `role_forbidden` for both. An Operator writes the theme and gets 200. An Operator writes `omc_update_check` and an Auditor writes the theme, and both get 403. `TestEveryPreferenceHasAClass` checks that `sharedPreferences` and the seven keys above together are exactly `knownPreferences`, so a new upstream key fails until somebody classifies it. An unlisted key is for Admins. A write of a quota preference records `preference.update` with the key and without the value, and nothing is saved when that fails.
 - [ ] **Step 2: Run them and see them fail**
 
 ```bash
@@ -222,10 +242,11 @@ go test -short ./internal/api -run 'Preference'
 | `GET /api/events`, `GET /api/v1/events` | every event without `data`, which holds the configuration | `accessRead` |
 | `GET identity-directory` | plugins with only `id`, `configured`, `registered`, `enabled`, `effective_enabled`, `logo`, and the fields for sign-in and quota providers. `pages` and `config_fields` are empty lists | `accessRead` |
 | `GET ranking/status` | no `pending_oauth` | `accessRead` |
-| `GET usage/events/{id}` | for an Auditor, no `fail_body` and an empty `body` in each of `related_errors` (D3) | stays `accessRead` |
+| `GET usage/events/{id}` | for an Auditor, no `fail_body`, and an empty `body` and no `auth_status` in each of `related_errors` (D3) | stays `accessRead` |
+| `GET auth-files` | for an Auditor, no `status_message` (D3). `status` stays | stays `accessRead` |
 | The page snapshot in `GET /*` | preferences by role, the reduced identity directory, no `plugins` | public, by session |
 
-- [ ] **Step 1: Write the failing test**, `TestRepliesFollowTheRole`. Seed the fake CPA and the database with one marker text for each part that must be removed: a raw client key, a raw provider key, a plugin `config_fields` name, a pending ranking link, a request's error text, a related error's text, and a saved Playground conversation. Call every row of the table as Admin, Operator and Auditor through the real router. Admin replies contain the marker. The other replies contain it only where the table allows it.
+- [ ] **Step 1: Write the failing test**, `TestRepliesFollowTheRole`. Seed the fake CPA and the database with one marker text for each part that must be removed: a raw client key, a raw provider key, a plugin `config_fields` name, a pending ranking link, a request's error text, a related error's text and its `auth_status`, a credential's `status_message`, and a saved Playground conversation. Call every row of the table as Admin, Operator and Auditor through the real router. Then call every other `accessRead` route without a parameter as an Auditor and look for the error text. Admin replies contain the marker. The other replies contain it only where the table allows it.
 - [ ] **Step 2: Write `TestPageSourceFollowsTheRole`.** Warm the caches as an Admin, then load `/dashboard` as an Auditor. The page contains `"authenticated":true` and none of the markers. Load it as an Admin again: the plugins are complete, which proves that no shared copy was changed.
 - [ ] **Step 3: Write `TestLiveEventsHideTheConfiguration`.** Publish a `sync_error` event with `Data`. An Operator's stream has the event without `data`, and an Admin's has it with `data`.
 - [ ] **Step 4: Run them and see them fail**
@@ -240,10 +261,10 @@ go test -short ./internal/api -run 'RepliesFollowTheRole|PageSourceFollowsTheRol
 
 ---
 
-### Task 4: Stored keys go only where they belong
+### Task 4: Only an Admin decides where requests go
 
 **Files:**
-- Modify: `internal/api/management_provider_models.go`, `internal/api/management_auth_file_fields.go`, `internal/api/role_policy.go`, `docs/openapi/swagger.json` (generated)
+- Modify: `internal/api/management_provider_models.go`, `internal/api/management_auth_file_fields.go`, `internal/api/management_auth_file_upload.go`, `internal/api/management_plugins.go`, `internal/api/management_oauth.go`, `internal/api/role_policy.go`, `docs/openapi/swagger.json` (generated)
 - Test: `internal/api/management_provider_models_test.go`, `internal/api/role_policy_test.go`
 
 **Interfaces:**
@@ -258,15 +279,25 @@ go test -short ./internal/api -run 'RepliesFollowTheRole|PageSourceFollowsTheRol
 | another `base_url` and a typed key | 200, only the typed key arrives, without the stored headers |
 | a `proxy_url`, no key | 400, nothing arrives |
 
-Add to `TestOnlyAnAdminChangesACredentialProxy`: an Operator who sends `"headers":{"host":"operator.example"}` is refused with 403 (D2), and one who sends `"headers":{"X-Team":"a"}` is not.
+Add to `TestOnlyAnAdminChangesACredentialProxy`: an Operator who sends `headers` is refused with 403, whatever is in it (D2).
+
+Add rows to `TestRoleGuard` that refuse an Operator on each route of this table:
+
+| Route | From | To | Why |
+| --- | --- | --- | --- |
+| `POST providers`, `DELETE providers/{id}`, `POST providers/probe` | `accessOperate` | `accessAdmin` | D1. The probe serves only the edit form |
+| `POST auth-files`, `POST auth-files/vertex-import` | `accessOperate` | `accessAdmin` | D1. A file can name its own address, and an import its own cloud project |
+| `PUT api-keys/{index}` | `accessOperate` | `accessAdmin` | D6 |
+
+`TestUploadIsAudited`: an upload records `auth_file.upload` with the file name before it reaches CPA, and stops when that fails. `TestAuditHoldsNoRawAnswer`: CPA refuses a plugin's configuration with a marker in its answer, and the audit event does not contain the marker.
 
 - [ ] **Step 2: Run them and see them fail**
 
 ```bash
-go test -short ./internal/api -run 'ModelPull|CredentialProxy'
+go test -short ./internal/api -run 'ModelPull|CredentialProxy|RoleGuard|UploadIsAudited|AuditHoldsNoRawAnswer'
 ```
 
-- [ ] **Step 3: Implement.** The pull follows the same three rules as `probeProvider`, for every role, because they protect an Admin from a mistake too. The refusal reads `the stored key is only sent to its configured endpoint; retype the key to pull from a different URL`. The header check compares names with `strings.EqualFold`. The route becomes `accessOperate`, and its row in `TestRoleGuard` becomes 200. `TestPullProviderModelsByProviderID` must keep passing, because it pulls from the stored address. `PUT providers/{id}` stays `accessAdmin` (D1). Change its comment in the table to give both reasons.
+- [ ] **Step 3: Implement.** The pull follows the same three rules as `probeProvider`, for every role, because they protect an Admin from a mistake too. The refusal reads `the stored key is only sent to its configured endpoint; retype the key to pull from a different URL`. The pull stays `accessAdmin`, because only the edit form uses it. The failure events of plugin configuration, the sign-in callback and credential changes take `publicCPAErrorMessage`. `TestPullProviderModelsByProviderID` must keep passing, because it pulls from the stored address. `PUT providers/{id}` stays `accessAdmin` (D1). Its comment in the table names the prompts and client keys too.
 - [ ] **Step 4: Update the records**: the deviation rows for pull request A, and the paragraph on roles in `docs/dev/architecture.md`.
 - [ ] **Step 5: Run the checks for pull request A**
 
@@ -286,7 +317,7 @@ pnpm verify
 pnpm check:demo
 ```
 
-- [ ] **Step 6: Commit** when approved: `refactor(api): keep stored keys at their own address`
+- [ ] **Step 6: Commit** when approved: `refactor(api): let only an Admin decide where requests go`
 
 ---
 
@@ -369,8 +400,8 @@ A control that a role cannot use is left out and not disabled. A form that is on
 
 | Page | Only with `administer` | Only with `operate` |
 | --- | --- | --- |
-| API connections | the edit form, showing keys | add, name, switch, delete, probe, pull models, refresh balances, choose an icon |
-| OAuth management | download, the proxy field of a stored credential, a `Host` header, the plugin store query | sign in, upload, edit, switch, delete, refresh, redeem, reset, warmup |
+| API connections | add, edit, delete, probe, pull models, showing keys | name, switch, refresh balances, choose an icon |
+| OAuth management | upload, Vertex import, download, the proxy and header fields of a stored credential, the plugin store query | sign in, edit, switch, delete, refresh, redeem, reset, warmup |
 | API keys | showing, copying and changing a key | add, name, delete |
 | Routing, pricing, model square | | every change and refresh, choosing an icon |
 | Request records | the request log download, its `logs/status` query, "Enable request log" | collect now, set a price |
@@ -380,7 +411,7 @@ A control that a role cannot use is left out and not disabled. A form that is on
 | Dashboard | | editing the board, refresh quota, connect, set a price |
 | Trends | | refresh quota |
 | Audit trail | the export needs `export-audit` (Admin, Auditor) | |
-| Command palette and sidebar search | CPA settings, "Connect MCP" | "Sign in", "Add connection" |
+| Command palette and sidebar search | CPA settings, "Connect MCP", "Add connection" | "Sign in" |
 
 Some requests start by themselves on pages that a role may open, and would answer 403. Do not send them:
 
@@ -398,8 +429,8 @@ These points make the work smaller, or prevent a mistake:
 - `canEdit` already makes the credential drawer read-only. Pass `useCan('operate')`.
 - `onMove`, `onRefreshBalance` and `onRefreshQuota` are optional, and a control without its handler is hidden.
 - On OAuth management, a role other than Admin takes the plugins from the identity directory.
-- On API connections, a row does not open for a role other than Admin, and `?provider=` leads to the list. `?action=add` and `?action=connect` need `operate`.
-- On API keys, `buildKeyRecords` joins by the text of the key. Masks of short keys are all alike, so names and usage would land on the wrong rows. Join by `index`, which the reply has. Add a case with two equal masks to the test of `buildKeyRecords`.
+- On API connections, a row does not open for a role other than Admin, and `?provider=` leads to the list. `?action=add` needs `administer`, and `?action=connect` needs `operate`.
+- On API keys, `buildKeyRecords` joins by the text of the key. Masks of short keys are all alike, so names and usage would land on the wrong rows. Join by `index`, which the reply has. `ApiKeysPage.tsx` looks keys up by their text in five more places, for example when it saves a name, and they need the fingerprint instead. Add a case with two equal masks to the test of `buildKeyRecords`.
 
 - [ ] **Step 1: Write the failing acceptance step.** `sweepAs(role)` opens every page that `canVisit` allows, with the suite's `auditRoutes` and `attachPageListeners`, which already fail on an unexpected 403. `/insights` and `/ranking` are missing from the suite's route list and need entries. A short list in the sweep names one selector for each control above that shows without a click. Each must be **there as Admin** and absent for a role that lacks it, so a selector that no longer matches fails too. Also open the Claude sign-in panel, a request's diagnostics and the command palette. The sweep runs in the smoke suite, because pull requests run only that.
 
@@ -411,7 +442,7 @@ These points make the work smaller, or prevent a mistake:
 pnpm build && pnpm verify:browser:smoke
 ```
 
-- [ ] **Step 4: Extend the draft test**: as an Operator, the credential drawer has no proxy field, and saving a new priority sends no `proxy_url`.
+- [ ] **Step 4: Extend the draft test**: as an Operator, the credential drawer has no proxy or header fields, and saving a new priority sends neither.
 - [ ] **Step 5: Implement the tables.**
 - [ ] **Step 6: Run the checks for pull request B**: `pnpm verify`, `pnpm test:frontend`, `pnpm build && pnpm verify:browser`, `pnpm check:demo`. Look at each page as an Auditor at 1366px and 390px.
 - [ ] **Step 7: Add the deviation rows, and commit** when approved: `refactor(web): show each role the controls it can use`
@@ -573,12 +604,13 @@ go test -short ./internal/api -run 'People'
 - [ ] **Step 4: Write the guide**: the settings, the redirect address to register, a table of what each role may do, and these points:
   - Entra ID sends object IDs of groups. Above 200 groups it sends none, so limit the claim to the groups assigned to the application, or use app roles with `OMCPA_OIDC_GROUPS_CLAIM=roles`.
   - Group changes count from the next sign-in, 12 hours at the latest. Disabling a person counts at once for new requests. A live connection that is already open ends within 5 minutes.
-  - A new management key ends company sessions too. It is also the way to end a copied session at once (D5).
+  - A new management key ends company sessions too. Disabling a person and enabling them again ends their sessions alone (D5). Signing out only clears the cookie of that browser.
+  - An Operator is trusted with accounts: requests can run through an account that they signed in (D1).
   - The console reaches the provider through its outbound proxy. A provider in the internal network may need an exception there.
   - After a change of role, controls in an open tab are out of date until it is reloaded. The server uses the new role at once.
   - Which personal data is stored, and what deleting a person leaves behind.
   The native archive ships a fixed list of guides. Add this one to both lists in `scripts/release/`, or a link to it is dead there. Also add a row to the table in `docs/operations.md`.
-- [ ] **Step 5: Correct the older documents.** `architecture.md` says that the management key is the only sign-in and that nobody is refused. The spec needs the row key, D1 to D6, and its new status. Empty "Left for phase 4", and move what stays open, which is an Operator's edit of connections and of client keys, to the spec. Move this plan to `completed/`.
+- [ ] **Step 5: Correct the older documents.** `architecture.md` says that the management key is the only sign-in and that nobody is refused. The spec needs the row key and its new status. Empty "Left for phase 4", and move what stays open, which is an Operator's edit of connections and of client keys, to the spec. Move this plan to `completed/`.
 - [ ] **Step 6: Run the checks for pull request C**
 
 ```bash
