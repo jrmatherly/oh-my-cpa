@@ -329,6 +329,5 @@ The table alone does not make a second role safe. Before anybody but the managem
 - preferences, and the two Playground keys among them
 - the copy of the management key in the browser
 - the agent's fixed `PRINCIPAL`
-- `GET quota`, whose `raw_signals` skip the redaction that `quota.signals` gets
-- `PATCH auth-files/fields`, which sends a stored credential through any proxy that the caller names
+- the credential drawer, which must hide the proxy field from an Operator, because the server refuses that change
 - a test through the real router that a session gets the role of its person
