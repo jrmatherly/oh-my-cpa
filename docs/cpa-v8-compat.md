@@ -208,6 +208,12 @@ CPA owns normalization (trim, lowercase, drop blanks and duplicates in order) an
 request detection; OMC accepts the gateway's saved readback without maintaining a
 client catalog or detection policy.
 
+`upstream.claude.header-defaults.min-native-version` needs CPA v8.1.38; an older CPA refuses
+it with `field upstream not found`. Other settings in the same save are refused with it when
+`header-defaults` already exists, or when the YAML source is saved. Otherwise the visual
+editor sends the new section after the plain values, so those are stored and the save is
+reported as partly applied.
+
 User-keyed phrase maps (`string_map` fields such as provider `sensitive-words-replace`)
 are replaced or deleted as whole mapping values at their configuration path rather than
 placing free-form phrase keys into URL path segments; an empty replacement string stays
@@ -397,6 +403,12 @@ modality and cache-TTL counters must not be added to existing totals. Upstream-r
 amounts retain their published units and remain separate from OMC's locked price-book
 estimate; they neither introduce tariffs nor reprice stored requests. Image settings
 requested by a caller are not evidence of the settings observed upstream.
+
+CPA v8.1.38 and later also publish the address an attempt was last sent to
+(`upstream_origin`, `upstream_endpoint`, `upstream_transport`).
+[`upstream_target.go`](../internal/usage/upstream_target.go) drops the query and refuses a
+host or path that looks like a secret. The single-request reads show what is left. An absent
+address stays unknown and is never filled in from the connection's configured base URL.
 
 ## Adoption and coexistence
 
