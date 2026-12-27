@@ -1,6 +1,6 @@
 # Company access: people, roles and load
 
-**Status:** proposed on 2026-12-25 and reviewed against the code the same day. The owner's decisions below are settled. Phases 1 and 2 are built, by the plans `docs/superpowers/plans/completed/2026-12-25-console-load.md` and `docs/superpowers/plans/completed/2026-12-26-audit-actor-and-roles.md`. Phases 3 to 7 are not built.
+**Status:** proposed on 2026-12-25 and reviewed against the code the same day. The owner's decisions below are settled. Phases 1 to 3 are done, by the plans `docs/superpowers/plans/completed/2026-12-25-console-load.md`, `docs/superpowers/plans/completed/2026-12-26-audit-actor-and-roles.md` and `docs/superpowers/plans/completed/2026-12-26-gateway-identity-trial.md`. Phase 3 was a trial, and its plugin was not kept as code. Phases 4 to 7 are not built.
 
 ## Goal
 
@@ -191,13 +191,28 @@ Three parts are needed:
 2. **A small CPA plugin reads it.** CPA ignores these headers today. A plugin with the `FrontendAuthProvider` capability can return the caller's name, and CPA writes that name into the usage record as the caller. It runs beside CPA's own keys, so other clients keep working.
 3. **The console links it.** The caller's name is the email in lower case, and the console computes the same fingerprint from the email of a person. The console stores only the fingerprint, so it cannot name a caller it has never met. Such a caller appears as unlinked, until the person signs in or an Admin adds their email.
 
-**The plugin must check who is speaking.** It trusts the headers only on a request that carries the gateway's own secret. That secret is set in the plugin and is not one of CPA's client keys. Otherwise anybody with a CPA key could send a colleague's email.
+**The plugin must check who is speaking.** It trusts the headers only on a request that carries the gateway's own secret. That secret is set in the plugin and is not one of CPA's client keys. Otherwise anybody with a CPA key could send a colleague's email. The gateway sends it as a static header on its CPA upstream. The header's name contains `token`, so CPA shortens the value in its logs.
 
 **The console must not store the email as a mask.** A mask keeps the first 8 and last 4 characters of a long caller name, which is most of an email. A caller from the plugin gets the plain filler instead.
 
 **The join uses the email, not the subject.** The console accepts an email only if the provider does not mark it as unverified, as the gateway does. A setting names the claim, because both sides must read the same one. Some providers, such as Microsoft Entra ID, give each application a different subject for the same person. A provider that sends no email gives only a subject, and an Admin then links that caller by hand.
 
-This path was traced in the code of CPA at `41c5a70`. It has not been run.
+**The trial, 2026-12-27.** This path works. It ran with CPA v8.1.38, the gateway of Claude Code 2.1.355, a throwaway plugin, made-up people and a fake provider.
+
+- A request through the gateway stored the fingerprint that a separate program computed from the person's email. It did so with a streamed answer, with capitals in the email, and when the provider was down.
+- A person without an email was stored under their subject.
+- A forged email changed nothing, through the gateway or with a client key sent to CPA directly.
+- With a wrong secret, or with the right secret and no identity, CPA answered 401 and recorded nothing.
+- With the plugin off, gateway requests got 401 and client keys kept working.
+
+It also showed what phase 6 must handle:
+
+- **The gateway's own credential for CPA must not be a client key.** CPA checks its keys first, so such a request counts for the key and not for the person. The guide must say so.
+- **CPA's logs hold the email in plain text.** With request logging off, a failed request still writes an error log with the email.
+- **CPA's management API returns the plugin's secret in plain text**, in the v8 configuration and in `config.yaml`. Whoever may read the raw configuration can therefore send any email. In this console that is an Admin.
+- **A token count leaves no usage record.**
+
+The trial did not cover a real Claude Code or Claude Desktop, a real provider, a CPA with other plugins, or load. A billing plugin such as `cpa-key-billing` also acts on the caller's name, so phase 6 must test the two together.
 
 ## Design: provider terms
 
@@ -236,7 +251,7 @@ Phases 2 to 7 get their own plans when they are next.
 | Risk | Answer |
 | --- | --- |
 | A User sees a colleague's data | Separate routes with no caller parameter, and a test that asks for another person's record |
-| The stored data becomes personal data, because it holds emails | Emails stay in the person's row, and out of masks, logs and metrics. Deleting a person removes that row and the links, and the totals stay without a name. Three traces remain: names in the audit log, which is never deleted, the encrypted raw payloads until their retention ends (7 days by default), and older backups |
+| The stored data becomes personal data, because it holds emails | Emails stay in the person's row, and out of this console's masks, logs and metrics. CPA's request and error logs do hold the email of a person who comes through the gateway. The guide of phase 6 must say so, and how to limit it: keep request logging off, and set a low `error-logs-max-files`, where 0 means no limit. Deleting a person removes that row and the links, and the totals stay without a name. Three traces remain: names in the audit log, which is never deleted, the encrypted raw payloads until their retention ends (7 days by default), and older backups |
 | Two Admins edit a person at once | Each person is a separate row, and a write names the version it read |
 | An email moves to a new employee | Disabling a person ends the link. An Admin confirms before the same email links to a new subject |
 | One replica means a short outage on each update | It affects only the console. CPA keeps serving, and a longer queue retention keeps the usage |

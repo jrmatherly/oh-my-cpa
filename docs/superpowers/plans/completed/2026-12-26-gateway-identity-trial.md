@@ -1,6 +1,6 @@
 # Gateway Identity Trial and Two Access Gaps Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Know whether a request through the Claude apps gateway can be traced to a person, and close two gaps that would leak data once a second role can sign in.
 
@@ -10,7 +10,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-25-company-access-design.md`, phase 3 (section "People who come through the gateway"). The two gaps were in "Left for phase 4" in `docs/superpowers/plans/completed/2026-12-26-audit-actor-and-roles.md` until Tasks 1 and 2 closed them.
 
-**Status:** Tasks 1 and 2 are built in pull request 89. The trial in Task 3 ran on 2026-12-27, and all nine cases passed. Task 4, which records its result in the spec, is open.
+**Status:** Tasks 1 and 2 are built in pull request 89. The trial in Task 3 ran on 2026-12-27, and all nine cases passed. Task 4 recorded the result in the spec, in the section "People who come through the gateway".
 
 ## Order
 
@@ -231,8 +231,8 @@ bash ask.sh gateway false -H "Authorization: Bearer $(python3 -I token.py jane.d
 **Files:**
 - Modify: `docs/superpowers/specs/2026-12-25-company-access-design.md`
 
-- [ ] **Step 1: Replace** "This path was traced in the code of CPA at `41c5a70`. It has not been run." with the result, its date and the versions.
-- [ ] **Step 2: Correct every sentence of that section that the trial disproved.** Add what Step 6 found, and that the gateway's secret is a static header with `token` in its name.
-- [ ] **Step 3: Add to the risk about emails** that CPA's request and error logs contain them, and what phase 6 will do about it.
-- [ ] **Step 4: Set the spec's status** to phases 1 to 3 built, and move this plan to `completed/`.
-- [ ] **Step 5: Run** `pnpm check-docs` and `pnpm check:english`, and commit on `main` when approved: `docs(plans): record the gateway identity trial`
+- [x] **Step 1: Replace** "This path was traced in the code of CPA at `41c5a70`. It has not been run." with the result, its date and the versions.
+- [x] **Step 2: Correct every sentence of that section that the trial disproved.** Add what Step 6 found, and that the gateway's secret is a static header with `token` in its name.
+- [x] **Step 3: Add to the risk about emails** that CPA's request and error logs contain them, and what phase 6 will do about it.
+- [x] **Step 4: Set the spec's status** to phases 1 to 3 built, and move this plan to `completed/`.
+- [x] **Step 5: Run** `pnpm check-docs` and `pnpm check:english`, and commit on `main` when approved: `docs(plans): record the gateway identity trial`
