@@ -2359,3 +2359,19 @@ func TestCodexQuotaRefreshHonorsCredentialUserAgentAndPatchInvalidation(t *testi
 	}
 	refreshAndCheck("codex-custom", quota.CodexUserAgent)
 }
+
+func TestQuotaListReturnsOnlyRedactedSignals(t *testing.T) {
+	t.Parallel()
+	client, base, _ := startAuthFilesTestServer(t, "management-secret-value", func(writer http.ResponseWriter, _ *http.Request) {
+		writer.Header().Set("Content-Type", "application/json")
+		_, _ = writer.Write([]byte(`{"files":[{"id":"a.json","name":"a.json","auth_index":"idx-1","type":"codex","provider":"codex",
+			"quota":{"signals":{"x-codex-plan-type":"plus","x-codex-note":"Bearer synthetic-private-token","session_token":"synthetic-private-token"}}}]}`))
+	})
+	response, raw := doJSON(t, client, http.MethodGet, base+"/omc/api/v1/management/quota", "")
+	if response.StatusCode != http.StatusOK || !strings.Contains(string(raw), `"signals":{"x-codex-note":"Bearer [redacted]","x-codex-plan-type":"plus"}`) {
+		t.Fatalf("quota list = %d %s, want the plan and a redacted note", response.StatusCode, raw)
+	}
+	if strings.Contains(string(raw), "synthetic-private-token") {
+		t.Fatalf("the quota list returned a credential: %s", raw)
+	}
+}

@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -154,6 +155,32 @@ func TestRoleGuard(t *testing.T) {
 			if !isAllowed && !strings.Contains(recorder.Body.String(), `"code":"role_forbidden"`) {
 				t.Errorf("%s was refused without the code: %s", name, recorder.Body)
 			}
+		}
+	}
+}
+
+func TestOnlyAnAdminChangesACredentialProxy(t *testing.T) {
+	t.Parallel()
+	handler := demoHandler(t, "")
+	for _, probe := range []struct {
+		role   access.Role
+		field  string
+		status int
+	}{
+		{access.RoleOperator, `"proxy_url":"http://operator.example:8080"`, http.StatusForbidden},
+		{access.RoleOperator, `"proxy-url":""`, http.StatusForbidden},
+		// Past the role check: this handler has no CPA.
+		{access.RoleOperator, `"priority":1`, http.StatusServiceUnavailable},
+		{access.RoleAdmin, `"proxy_url":"http://proxy.example:8080"`, http.StatusServiceUnavailable},
+	} {
+		request := httptest.NewRequest(http.MethodPatch, "/api/v1/management/auth-files/fields", strings.NewReader(`{"name":"a.json",`+probe.field+`}`))
+		request = request.WithContext(access.WithActor(request.Context(), access.Actor{Kind: access.KindPerson, ID: "p-1", Role: probe.role}))
+		recorder := httptest.NewRecorder()
+		handler.patchManagementAuthFileFields(recorder, request)
+		isRefused := probe.status == http.StatusForbidden
+		// A handler that refuses and then carries on writes a second JSON object.
+		if recorder.Code != probe.status || !json.Valid(recorder.Body.Bytes()) || strings.Contains(recorder.Body.String(), `"code":"role_forbidden"`) != isRefused {
+			t.Errorf("%s %s = %d %s, want %d", probe.role, probe.field, recorder.Code, recorder.Body, probe.status)
 		}
 	}
 }
