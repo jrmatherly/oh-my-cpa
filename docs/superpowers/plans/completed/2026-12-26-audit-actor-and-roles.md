@@ -10,7 +10,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-25-company-access-design.md`, phase 2 (sections "Who did what" and "Roles")
 
-**Status:** proposed on 2026-12-26, and reviewed against the code the same day. Tasks 1 to 3 were built the same day. Task 4 is not started.
+**Status:** proposed on 2026-12-26, and reviewed against the code the same day. All four tasks were built the same day. Building and reviewing Task 4 moved five routes from read to admin: `GET state`, `GET identity-directory`, `GET ranking/status` and the two `events` streams. The reasons are below.
 
 ## Pull requests
 
@@ -229,10 +229,10 @@ func (h *Handler) serveAs(actor access.Actor, next http.Handler, writer http.Res
 | Class | Roles | Routes |
 | --- | --- | --- |
 | `accessPublic` | anyone, and the guard does not run | 19 |
-| `accessRead` | Admin, Operator, Auditor | 71 |
+| `accessRead` | Admin, Operator, Auditor | 66 |
 | `accessOperate` | Admin, Operator | 68 |
 | `accessAudit` | Admin, Auditor | 1 |
-| `accessAdmin` | Admin | 110 |
+| `accessAdmin` | Admin | 115 |
 
 No class holds `RoleUser`. Phase 5 adds the `/me` routes for Users, and they are refused everywhere else.
 
@@ -242,10 +242,10 @@ No class holds `RoleUser`. Phase 5 adds the `/me` routes for Users, and they are
 | --- | --- |
 | The console's own files, `/robots.txt`, `/api/healthz`, `/api/auth/*` | public |
 | `/api/mcp`, and in `/api/v1/`: `capabilities*`, `agent/*`, `playground/*`, `{workspace:agent\|playground}/*`, `plugin-host/*` | admin |
-| `plugins*`, `plugin-store*`, `cpa-credential`, `config*`, `outbound-proxy`, `github-token*` | admin |
+| `plugins*`, `plugin-store*`, `cpa-credential`, `config*`, `state`, `outbound-proxy`, `github-token*` | admin |
 | `logs*`, `service-logs`, `request-error-logs*`, `request-logs/*`, `/api/v1/usage/events/{id}/request-log` | admin |
 | `system/database-*`, `system/diagnostics`, `auth-files/download` | admin |
-| `GET providers`, `GET api-keys` and `POST providers/pull-models` | admin, until phase 4 (see below) |
+| `GET providers`, `GET api-keys`, `POST providers/pull-models`, `GET identity-directory`, `GET ranking/status`, `/api/events` and `/api/v1/events` | admin, until phase 4 (see below) |
 | `GET audit/export` | audit |
 | `system*` and `ranking/*`: `GET` and `HEAD` | read |
 | `system*` and `ranking/*`: other methods | admin |
@@ -258,6 +258,9 @@ No class holds `RoleUser`. Phase 5 adds the `/me` routes for Users, and they are
 
 - `GET providers` and `GET api-keys` return raw keys when asked with `?include_keys=true`. Only an Admin may see those.
 - `POST providers/pull-models` sends a stored key to any address that the caller names. An Operator could collect the key on their own server. The probe beside it already refuses that.
+- The `events` streams carry the settings of `GET state`, which are those of `GET config`, after a delayed configuration write fails.
+- `GET identity-directory` returns the full plugin inventory, with paths on the gateway's disk. Plugins are for Admins.
+- `GET ranking/status` returns the sign-in link of a pending registration, which only an Admin may start.
 - `GET preferences` also returns settings that do not affect display, so Auditors do not get it yet.
 
 **One class is still too wide for an Operator.** The preference keys `playground_session` and `playground_presets` hold the Playground's conversation, which is for Admins only. All preferences share one route, so phase 4 must refuse those two keys in the handler.
@@ -317,8 +320,11 @@ The table alone does not make a second role safe. Before anybody but the managem
 
 - the snapshot in the HTML page
 - the two key lists
+- the `events` streams, `identity-directory` and `ranking/status`, which need an answer without the Admin-only part before other roles can use the pages that read them
+- `GET /api/v1/usage/events/{id}`, which also returns the error text of other requests on the same credential
 - `providers/pull-models`, which should copy the destination check of the probe
-- editing a provider, which can keep a stored key while its address changes, so the same question applies
+- editing a provider, which can keep a stored key while its address or proxy changes, so the same question applies
 - preferences, and the two Playground keys among them
 - the copy of the management key in the browser
 - the agent's fixed `PRINCIPAL`
+- a test through the real router with a session that is not an Admin's, because today nothing proves that the two middlewares call `serveAs`

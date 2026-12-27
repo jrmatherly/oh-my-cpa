@@ -801,7 +801,7 @@ func (h *Handler) requireAuthentication(next http.Handler) http.Handler {
 			writeError(writer, http.StatusForbidden, "same-origin request required")
 			return
 		}
-		next.ServeHTTP(writer, request.WithContext(access.WithActor(request.Context(), access.ManagementKey)))
+		h.serveAs(access.ManagementKey, next, writer, request)
 	})
 }
 
