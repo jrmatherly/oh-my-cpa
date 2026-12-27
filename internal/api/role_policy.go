@@ -46,7 +46,7 @@ func (h *Handler) serveAs(actor access.Actor, next http.Handler, writer http.Res
 }
 
 // rolePolicy classifies every route the server registers, by method and chi pattern without
-// the base path. No class holds RoleUser: a User is refused on all of them.
+// the base path. No class holds RoleUser, so the guard refuses a User wherever it runs.
 var rolePolicy = map[string]routeAccess{
 	// Public: the guard does not run on these.
 	"GET /*":                                 accessPublic,
@@ -179,7 +179,6 @@ var rolePolicy = map[string]routeAccess{
 	"POST /api/v1/management/providers/probe":                       accessOperate,
 	"PATCH /api/v1/management/providers/status":                     accessOperate,
 	"DELETE /api/v1/management/providers/{id}":                      accessOperate,
-	"PUT /api/v1/management/providers/{id}":                         accessOperate,
 	"PUT /api/v1/management/providers/{id}/name":                    accessOperate,
 	"POST /api/v1/management/quota/clear-cooldown":                  accessOperate,
 	"POST /api/v1/management/quota/redeem-credit":                   accessOperate,
@@ -192,28 +191,23 @@ var rolePolicy = map[string]routeAccess{
 	"POST /api/v1/management/quota/warmup/tasks/{id}/run":           accessOperate,
 	"PATCH /api/v1/management/routing":                              accessOperate,
 	"DELETE /api/v1/management/routing/session-affinity":            accessOperate,
-	// Too narrow for an Auditor, who may read the display settings, and too wide for an Operator,
-	// who may not read the Playground's keys. The handler has to tell them apart.
-	"GET /api/v1/preferences":                               accessOperate,
-	"GET /api/v1/preferences/{key}":                         accessOperate,
-	"PUT /api/v1/preferences/{key}":                         accessOperate,
-	"DELETE /api/v1/pricing/channels/{channel}":             accessOperate,
-	"PUT /api/v1/pricing/channels/{channel}":                accessOperate,
-	"DELETE /api/v1/pricing/models/{model}":                 accessOperate,
-	"PUT /api/v1/pricing/models/{model}":                    accessOperate,
-	"POST /api/v1/pricing/models/{model}/dismiss-candidate": accessOperate,
-	"POST /api/v1/pricing/models/{model}/price-unpriced":    accessOperate,
-	"POST /api/v1/pricing/price-unpriced":                   accessOperate,
-	"POST /api/v1/pricing/sync":                             accessOperate,
-	"PUT /api/v1/pricing/sync-schedule":                     accessOperate,
-	"PATCH /api/v1/resources/{id}/override":                 accessOperate,
-	"POST /api/v1/usage/ingest/refresh":                     accessOperate,
+	"DELETE /api/v1/pricing/channels/{channel}":                     accessOperate,
+	"PUT /api/v1/pricing/channels/{channel}":                        accessOperate,
+	"DELETE /api/v1/pricing/models/{model}":                         accessOperate,
+	"PUT /api/v1/pricing/models/{model}":                            accessOperate,
+	"POST /api/v1/pricing/models/{model}/dismiss-candidate":         accessOperate,
+	"POST /api/v1/pricing/models/{model}/price-unpriced":            accessOperate,
+	"POST /api/v1/pricing/price-unpriced":                           accessOperate,
+	"POST /api/v1/pricing/sync":                                     accessOperate,
+	"PUT /api/v1/pricing/sync-schedule":                             accessOperate,
+	"PATCH /api/v1/resources/{id}/override":                         accessOperate,
+	"POST /api/v1/usage/ingest/refresh":                             accessOperate,
 
 	// Audit: Admin and Auditor.
 	"GET /api/v1/management/audit/export": accessAudit,
 
 	// Admin only.
-	// A failed configuration write sends the settings of GET /api/v1/management/state on this stream.
+	// When a delayed configuration write fails, this stream sends what GET /api/v1/management/state returns.
 	"GET /api/events": accessAdmin,
 	// The guard does not run on /api/mcp: serveMCP admits only the management key.
 	"DELETE /api/mcp":                             accessAdmin,
@@ -270,7 +264,9 @@ var rolePolicy = map[string]routeAccess{
 	// Returns raw keys with ?include_keys=true.
 	"GET /api/v1/management/providers": accessAdmin,
 	// Sends a stored key to any address the caller names.
-	"POST /api/v1/management/providers/pull-models":      accessAdmin,
+	"POST /api/v1/management/providers/pull-models": accessAdmin,
+	// Can keep a stored key while its address or proxy changes.
+	"PUT /api/v1/management/providers/{id}":              accessAdmin,
 	"POST /api/v1/management/ranking/register/complete":  accessAdmin,
 	"DELETE /api/v1/management/ranking/register/pending": accessAdmin,
 	"POST /api/v1/management/ranking/register/start":     accessAdmin,
@@ -284,7 +280,7 @@ var rolePolicy = map[string]routeAccess{
 	"GET /api/v1/management/request-error-logs/{name}": accessAdmin,
 	"GET /api/v1/management/request-logs/{id}":         accessAdmin,
 	"GET /api/v1/management/service-logs":              accessAdmin,
-	// Carries the same settings as GET /api/v1/management/config.
+	// Carries the scalar settings of GET /api/v1/management/config.
 	"GET /api/v1/management/state":                                               accessAdmin,
 	"POST /api/v1/management/system/check-updates":                               accessAdmin,
 	"PUT /api/v1/management/system/data-retention":                               accessAdmin,
@@ -333,8 +329,12 @@ var rolePolicy = map[string]routeAccess{
 	"PATCH /api/v1/plugin-host/v8/management/plugin-routes/{id}/*":               accessAdmin,
 	"POST /api/v1/plugin-host/v8/management/plugin-routes/{id}/*":                accessAdmin,
 	"PUT /api/v1/plugin-host/v8/management/plugin-routes/{id}/*":                 accessAdmin,
-	"GET /api/v1/usage/events/{id}/request-log":                                  accessAdmin,
-	"GET /api/v1/{workspace:agent|playground}/runs/active":                       accessAdmin,
-	"GET /api/v1/{workspace:agent|playground}/runs/{id}":                         accessAdmin,
-	"POST /api/v1/{workspace:agent|playground}/runs/{id}/cancel":                 accessAdmin,
+	// Include the Playground's conversation and saved prompts, which are stored as preferences.
+	"GET /api/v1/preferences":                                    accessAdmin,
+	"GET /api/v1/preferences/{key}":                              accessAdmin,
+	"PUT /api/v1/preferences/{key}":                              accessAdmin,
+	"GET /api/v1/usage/events/{id}/request-log":                  accessAdmin,
+	"GET /api/v1/{workspace:agent|playground}/runs/active":       accessAdmin,
+	"GET /api/v1/{workspace:agent|playground}/runs/{id}":         accessAdmin,
+	"POST /api/v1/{workspace:agent|playground}/runs/{id}/cancel": accessAdmin,
 }

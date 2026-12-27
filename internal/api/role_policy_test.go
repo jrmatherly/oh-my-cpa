@@ -4,12 +4,14 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/access"
+	"github.com/oh-my-cpa/oh-my-cpa/internal/auth"
 )
 
 // Fails when a route is added, by us or by upstream, and nobody classified it.
@@ -50,6 +52,56 @@ func TestEveryGuardedRouteAllowsAdmin(t *testing.T) {
 	}
 }
 
+// A row for a route that skips the guard would claim a protection that is not there.
+func TestEveryGuardedRouteNeedsASignIn(t *testing.T) {
+	t.Parallel()
+	handler := demoHandler(t, "")
+	handler.cfg.IsDemoMode = false // the demo signs every visitor in
+	router := handler.routes()
+	parameter := regexp.MustCompile(`\{[^}]*\}|\*`)
+	for route, roles := range rolePolicy {
+		if len(roles) == 0 {
+			continue
+		}
+		method, pattern, _ := strings.Cut(route, " ")
+		path := parameter.ReplaceAllString(strings.ReplaceAll(pattern, "{workspace:agent|playground}", "agent"), "x")
+		recorder := httptest.NewRecorder()
+		router.ServeHTTP(recorder, httptest.NewRequest(method, path, nil))
+		if recorder.Code != http.StatusUnauthorized {
+			t.Errorf("%s answers %d without a sign-in", route, recorder.Code)
+		}
+	}
+}
+
+// The management key may call every guarded route, so only a public pattern, where the guard
+// lets nobody through, shows that both ways to sign in ask the table.
+func TestSignInAsksTheRolePolicy(t *testing.T) {
+	t.Parallel()
+	handler := demoHandler(t, "")
+	handler.cfg.IsDemoMode = false // the demo refuses a bearer
+	issued := httptest.NewRecorder()
+	if err := handler.auth.Issue(issued, auth.SessionLifetime); err != nil {
+		t.Fatal(err)
+	}
+	router := chi.NewRouter()
+	router.Get("/*", func(http.ResponseWriter, *http.Request) {})
+	routeContext := chi.NewRouteContext()
+	routeContext.Routes = router
+	for name, header := range map[string][2]string{
+		"session": {"Cookie", issued.Result().Cookies()[0].String()},
+		"bearer":  {"Authorization", "Bearer demo-fixture-management-key"},
+	} {
+		request := httptest.NewRequest(http.MethodGet, "/api/v1/capabilities", nil)
+		request = request.WithContext(context.WithValue(request.Context(), chi.RouteCtxKey, routeContext))
+		request.Header.Set(header[0], header[1])
+		recorder := httptest.NewRecorder()
+		handler.requireConsoleOrCapability(http.NotFoundHandler()).ServeHTTP(recorder, request)
+		if recorder.Code != http.StatusForbidden || !strings.Contains(recorder.Body.String(), `"code":"role_forbidden"`) {
+			t.Errorf("%s: %d %s", name, recorder.Code, recorder.Body)
+		}
+	}
+}
+
 func TestRoleGuard(t *testing.T) {
 	t.Parallel()
 	probes := []struct {
@@ -62,6 +114,11 @@ func TestRoleGuard(t *testing.T) {
 		{access.RoleOperator, http.MethodPut, "/api/v1/management/config/source", http.StatusForbidden},
 		{access.RoleAuditor, http.MethodGet, "/api/v1/management/state", http.StatusForbidden},
 		{access.RoleAuditor, http.MethodGet, "/api/v1/events", http.StatusForbidden},
+		{access.RoleAuditor, http.MethodGet, "/api/events", http.StatusForbidden},
+		{access.RoleAuditor, http.MethodGet, "/api/v1/management/providers?include_keys=true", http.StatusForbidden},
+		{access.RoleAuditor, http.MethodGet, "/api/v1/management/auth-files/download", http.StatusForbidden},
+		{access.RoleOperator, http.MethodPut, "/api/v1/management/providers/openai-0", http.StatusForbidden},
+		{access.RoleOperator, http.MethodGet, "/api/v1/preferences/playground_session", http.StatusForbidden},
 		{access.RoleOperator, http.MethodGet, "/api/v1/management/audit/export", http.StatusForbidden},
 		{access.RoleAuditor, http.MethodGet, "/api/v1/management/audit/export", http.StatusOK},
 		{access.RoleAuditor, http.MethodGet, "/api/v1/management/api-keys?include_keys=true", http.StatusForbidden},

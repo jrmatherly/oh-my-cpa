@@ -10,7 +10,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-25-company-access-design.md`, phase 2 (sections "Who did what" and "Roles")
 
-**Status:** proposed on 2026-12-26, and reviewed against the code the same day. All four tasks were built the same day. Building and reviewing Task 4 moved five routes from read to admin: `GET state`, `GET identity-directory`, `GET ranking/status` and the two `events` streams. The reasons are below.
+**Status:** proposed on 2026-12-26, and reviewed against the code the same day. All four tasks were built the same day. Building and reviewing Task 4 moved nine routes to admin, because they return or do more than the other roles may. From read: `GET state`, `GET identity-directory`, `GET ranking/status` and the two `events` streams. From operate: `PUT providers/{id}` and the three `preferences` routes. The reasons are below.
 
 ## Pull requests
 
@@ -230,11 +230,11 @@ func (h *Handler) serveAs(actor access.Actor, next http.Handler, writer http.Res
 | --- | --- | --- |
 | `accessPublic` | anyone, and the guard does not run | 19 |
 | `accessRead` | Admin, Operator, Auditor | 66 |
-| `accessOperate` | Admin, Operator | 68 |
+| `accessOperate` | Admin, Operator | 64 |
 | `accessAudit` | Admin, Auditor | 1 |
-| `accessAdmin` | Admin | 115 |
+| `accessAdmin` | Admin | 119 |
 
-No class holds `RoleUser`. Phase 5 adds the `/me` routes for Users, and they are refused everywhere else.
+No class holds `RoleUser`. Phase 5 adds the `/me` routes for Users, and the guard refuses them on every other route.
 
 **The classification.** The first matching row decides. Paths without `/api` in front are under `/api/v1/management/`.
 
@@ -245,11 +245,10 @@ No class holds `RoleUser`. Phase 5 adds the `/me` routes for Users, and they are
 | `plugins*`, `plugin-store*`, `cpa-credential`, `config*`, `state`, `outbound-proxy`, `github-token*` | admin |
 | `logs*`, `service-logs`, `request-error-logs*`, `request-logs/*`, `/api/v1/usage/events/{id}/request-log` | admin |
 | `system/database-*`, `system/diagnostics`, `auth-files/download` | admin |
-| `GET providers`, `GET api-keys`, `POST providers/pull-models`, `GET identity-directory`, `GET ranking/status`, `/api/events` and `/api/v1/events` | admin, until phase 4 (see below) |
+| `GET providers`, `GET api-keys`, `PUT providers/{id}`, `POST providers/pull-models`, `GET identity-directory`, `GET ranking/status`, `/api/events`, `/api/v1/events` and `/api/v1/preferences*` | admin, until phase 4 (see below) |
 | `GET audit/export` | audit |
 | `system*` and `ranking/*`: `GET` and `HEAD` | read |
 | `system*` and `ranking/*`: other methods | admin |
-| `/api/v1/preferences*`, all methods | operate, until phase 4 (see below) |
 | `oauth/*` except `GET oauth/providers`, and `GET providers/pending-remaps` | operate |
 | Everything else: `GET` and `HEAD` | read |
 | Everything else: other methods | operate |
@@ -258,14 +257,15 @@ No class holds `RoleUser`. Phase 5 adds the `/me` routes for Users, and they are
 
 - `GET providers` and `GET api-keys` return raw keys when asked with `?include_keys=true`. Only an Admin may see those.
 - `POST providers/pull-models` sends a stored key to any address that the caller names. An Operator could collect the key on their own server. The probe beside it already refuses that.
-- The `events` streams carry the settings of `GET state`, which are those of `GET config`, after a delayed configuration write fails.
+- `PUT providers/{id}` can keep a stored key while its address or proxy changes, which gives an Operator the same way to collect it.
+- The `events` streams send what `GET state` returns after a delayed configuration write fails.
 - `GET identity-directory` returns the full plugin inventory, with paths on the gateway's disk. Plugins are for Admins.
 - `GET ranking/status` returns the sign-in link of a pending registration, which only an Admin may start.
-- `GET preferences` also returns settings that do not affect display, so Auditors do not get it yet.
+- `preferences` share one route. The keys `playground_session` and `playground_presets` hold the Playground's conversation and saved prompts, which are for Admins only, and other keys do not affect display, so Auditors may not read them. The handler must tell the keys apart.
 
-**One class is still too wide for an Operator.** The preference keys `playground_session` and `playground_presets` hold the Playground's conversation, which is for Admins only. All preferences share one route, so phase 4 must refuse those two keys in the handler.
+`GET state` is not in this list. It carries scalar settings of the raw configuration, which the spec keeps for Admins, so it stays Admin only.
 
-**The spec's matrix does not name some areas.** This plan keeps gateway logs, service logs, database maintenance, data retention, the outbound proxy, the GitHub token and changes to the public ranking for Admins. Fonts, custom icons and exchange rates follow the last two rows. Request details stay readable for Auditors, and they include the error text of a failed request, up to 4,096 characters. A provider could quote part of a prompt there. The owner can move any of these before phase 4, and nobody but an Admin exists until then.
+**The spec's matrix does not name some areas.** This plan keeps gateway logs, service logs, the outbound proxy and the GitHub token for Admins, and also running database maintenance, changing data retention and changing the public ranking. Operators and Auditors may read the maintenance and retention status. Fonts, custom icons and exchange rates follow the last two rows. Request details stay readable for Auditors, and they include the error text of a failed request, up to 4,096 characters. A provider could quote part of a prompt there. The owner can move any of these before phase 4, and nobody but an Admin exists until then.
 
 - [ ] **Step 1: Write the failing tests** in `role_policy_test.go`
 
@@ -281,6 +281,8 @@ No class holds `RoleUser`. Phase 5 adds the `/me` routes for Users, and they are
 | Operator | `GET /api/v1/management/audit/export` | 403 |
 | Auditor | `GET /api/v1/management/audit/export` | 200 |
 | Auditor | `GET /api/v1/management/api-keys?include_keys=true` | 403 |
+| Auditor | `GET state`, both `events`, `GET providers?include_keys=true`, `GET auth-files/download` | 403 |
+| Operator | `PUT providers/{id}`, `GET /api/v1/preferences/playground_session` | 403 |
 | Operator | `POST /api/v1/management/providers/pull-models` | 403 |
 | User | `GET /api/v1/management/dashboard` | 403 |
 | Operator | `GET /api/v1/no/such` | 403 |
@@ -327,4 +329,6 @@ The table alone does not make a second role safe. Before anybody but the managem
 - preferences, and the two Playground keys among them
 - the copy of the management key in the browser
 - the agent's fixed `PRINCIPAL`
-- a test through the real router with a session that is not an Admin's, because today nothing proves that the two middlewares call `serveAs`
+- `GET quota`, whose `raw_signals` skip the redaction that `quota.signals` gets
+- `PATCH auth-files/fields`, which sends a stored credential through any proxy that the caller names
+- a test through the real router that a session gets the role of its person

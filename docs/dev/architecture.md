@@ -87,8 +87,8 @@ configuration write keeps the actor of its request. For a backup export, a resto
 database maintenance or a product update, the event that admits the job names who asked,
 and the event written when the job finishes names `system`.
 
-Every route has a set of roles that may call it, in one table that a test compares with the
-router. The authentication middleware checks the actor's role there before the handler runs
+One table, which a test compares with the router, classifies every route: it is public, or it
+names the roles that may call it. The authentication middleware checks the actor's role there before the handler runs
 and answers 403 otherwise. The MCP endpoint does not pass that check, because it admits only
 the management key. A route missing from the table is for Admins only. The management
 key is an Admin, and it is the only sign-in today, so nobody is refused yet. The table sees
