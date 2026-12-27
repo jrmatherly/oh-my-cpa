@@ -10,7 +10,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-25-company-access-design.md`, phase 4 (sections "People", "Sign-in" and "Roles"). The work list is "Left for phase 4" in `docs/superpowers/plans/completed/2026-12-26-audit-actor-and-roles.md`.
 
-**Status:** proposed on 2026-12-27 and reviewed against the code the same day. D1 to D6 were researched again later that day, and the owner accepted the answers below. Nothing here is built.
+**Status:** proposed on 2026-12-27 and reviewed against the code the same day. D1 to D6 were researched again later that day, and the owner accepted the answers below. Two fresh reviews then checked the tasks against the code, and their confirmed findings are in the text. Nothing here is built.
 
 ## Order
 
@@ -18,7 +18,7 @@ Do the upstream sync of [issue 87](https://github.com/jrmatherly/oh-my-cpa/issue
 
 | Pull request | Tasks | Title and labels |
 | --- | --- | --- |
-| A | 1 to 4 | `refactor(api): make every reply follow the caller's role`, `refactor`, `ignore-for-release` |
+| A | 1 to 4 | `refactor(api): make every reply follow the caller's role`, `refactor`. It adds audit events, so the release notes name it |
 | B | 5 and 6 | `refactor(web): show each role what it can use`, `refactor`, `ignore-for-release` |
 | C | 7 to 10 | `feat(api): sign in with a company account`, `feat`, `full-ci` |
 
@@ -62,7 +62,7 @@ What stays open under D1: an Operator can sign in an account of their own, and r
 ## Global Constraints
 
 - Commit, push or open a pull request only when the owner says so.
-- An install without the new settings behaves as before: same sign-in page, same navigation, same replies.
+- An install without the new settings behaves as before: same sign-in page, same navigation, same replies. The only new thing it can notice is the audit events of Tasks 2 and 4.
 - The management key always works and always gives Admin. No setting of company sign-in may stop the start of the console.
 - A person's email, name, subject and groups never enter logs, metrics, URLs or preferences replies. The audit log names a person by ID, role and name. A person without a name is named by the ID alone.
 - A company session lasts 12 hours at most (`auth.SessionLifetime`) and has no "keep me signed in".
@@ -131,7 +131,7 @@ type Person struct {
 	Role         Role   `json:"role,omitempty"` // empty: the last sign-in matched no role
 	IsDisabled   bool   `json:"is_disabled,omitempty"`
 	LastSignInMS int64  `json:"last_sign_in_ms"`
-	SessionsFrom int64  `json:"sessions_from"` // Unix seconds; an older session does not count
+	SessionsFrom int64  `json:"sessions_from"` // Unix milliseconds; an older session does not count
 }
 
 type PersonStore interface {
@@ -186,7 +186,7 @@ In `preferences_test.go`, `TestPeopleStayOutOfPreferences` stores a person, then
 | Auditor, disabled after the cookie was issued | `GET /api/v1/pricing` | 401 |
 | Auditor, deleted after the cookie was issued | `GET /api/v1/pricing` | 401 |
 | Operator | `POST /api/v1/agent/run` | 403 `role_forbidden` |
-| Nobody, in demo mode | `GET /api/v1/pricing` | 200, as today |
+| Nobody, with a second handler in demo mode | `GET /api/v1/pricing` | 200, as today |
 
 - [ ] **Step 4: Run them and see them fail**
 
@@ -194,8 +194,8 @@ In `preferences_test.go`, `TestPeopleStayOutOfPreferences` stores a person, then
 go test -short ./internal/access ./internal/auth ./internal/repository ./internal/api -run 'People|Person|Session|Manager'
 ```
 
-- [ ] **Step 5: Implement.** Rows use the key `access_person_` plus the ID and the JSON of `Person`. The repository writes them with its own SQL, so a sign-in does not count as a changed preference. `People` writes to the store first and to memory second. One mutex orders the writers. Readers do not take it: they load an `atomic.Pointer` to a map that is replaced and never changed. SQLite has one write connection, and a write that waits for it must not hold up everybody's requests. A person cookie is `v3.<expiry>.<nonce>.<person ID>.<signature>`. Its start is its expiry minus `SessionLifetime`, which never varies for a person. `SessionsFrom` is set to now for a new person, and to the next second when a person is disabled or loses their role. `Actor` refuses a session that started earlier (D5). `NewHandler` loads the people. If that fails, it logs the error, and only the management key works.
-- [ ] **Step 6: Replace every `Valid` call with `actorOf`**: `session` and `requireAuthentication` in `handler.go`, two places in `spa_bootstrap.go`, `analyticsPrincipalScope`, and `capabilityPrincipal`. The last one returns `agent.PRINCIPAL` only for an Admin. `requireAuthentication` passes the actor to `serveAs`. In demo mode a request without a valid cookie is served as `access.ManagementKey`, as today.
+- [ ] **Step 5: Implement.** Rows use the key `access_person_` plus the ID and the JSON of `Person`. The repository writes them with its own SQL, so a sign-in does not count as a changed preference. `People` writes to the store first and to memory second. One mutex orders the writers. Readers do not take it: they load an `atomic.Pointer` to a map that is replaced and never changed. SQLite has one write connection, and a write that waits for it must not hold up everybody's requests. A person cookie is `v3.<expiry>.<nonce>.<person ID>.<signature>`. Its start is its expiry minus `SessionLifetime`, which never varies for a person. The expiry in a `v3` cookie, `StartedAt` and `SessionsFrom` are Unix milliseconds, because whole seconds would refuse a person who signs in again within the same second. `v2` stays in seconds. `People` has a `now` function, as `Manager` has. `SessionsFrom` is now for a new person, and now plus one millisecond when a person is disabled or loses their role. `Actor` refuses a session that started earlier (D5). `NewHandler` loads the people. If that fails, it logs the error, and only the management key works.
+- [ ] **Step 6: Replace every `Valid` call with `actorOf`**: `session` and `requireAuthentication` in `handler.go`, two places in `spa_bootstrap.go`, `analyticsPrincipalScope`, and `capabilityPrincipal`. The last one returns `agent.PRINCIPAL` only for an Admin. `requireAuthentication` passes the actor to `serveAs`. In demo mode a request without a valid cookie is served as `access.ManagementKey`, as today. `agent_analytics_wiring.go` builds requests without headers, and some tests use an empty `Handler{}`. So a request without headers and a handler without people both mean "no session", and neither may panic.
 - [ ] **Step 7: Run** `go test -short ./...`. Expected: pass.
 - [ ] **Step 8: Commit** when approved: `refactor(api): let a session name a person`
 
@@ -204,7 +204,7 @@ go test -short ./internal/access ./internal/auth ./internal/repository ./interna
 ### Task 2: Preferences by role
 
 **Files:**
-- Modify: `internal/api/management_preferences.go`, `internal/api/role_policy.go`
+- Modify: `internal/api/management_preferences.go`, `internal/api/role_policy.go`, `apps/web/src/shared/types/audit.ts` (`preference` in the category `config`), `apps/web/src/shared/i18n/locales/en/logs.ts` (a label for `preference.update`)
 - Create: `internal/api/role_projection.go`
 - Test: `internal/api/role_policy_test.go`
 
@@ -213,14 +213,14 @@ go test -short ./internal/access ./internal/auth ./internal/repository ./interna
 
 These seven keys are for Admins only: `PreferencePlaygroundSession`, `PreferencePlaygroundPresets`, `PreferenceAgentTarget`, `PreferenceOMCPluginSource`, `PreferenceUpdateCheck`, `PreferenceLogFilters` and `PreferenceServiceLogFilters`. The other known keys are shared. Admins and Operators write them, and Auditors read them.
 
-- [ ] **Step 1: Write the failing tests.** `TestPreferencesFollowTheRole`, through the real router: an Operator's and an Auditor's list leaves out the seven keys. `GET /preferences/playground_session` answers 403 `role_forbidden` for both. An Operator writes the theme and gets 200. An Operator writes `omc_update_check` and an Auditor writes the theme, and both get 403. `TestEveryPreferenceHasAClass` checks that `sharedPreferences` and the seven keys above together are exactly `knownPreferences`, so a new upstream key fails until somebody classifies it. An unlisted key is for Admins. A write of a quota preference records `preference.update` with the key and without the value, and nothing is saved when that fails.
+- [ ] **Step 1: Write the failing tests.** `TestPreferencesFollowTheRole`, through the real router: an Operator's and an Auditor's list leaves out the seven keys. `GET /preferences/playground_session` answers 403 `role_forbidden` for both. An Operator writes the theme and gets 200. An Operator writes `omc_update_check` and an Auditor writes the theme, and both get 403. `TestEveryPreferenceHasAClass` checks that `sharedPreferences` and the seven keys above together are exactly `knownPreferences`, so a new upstream key fails until somebody classifies it. An unlisted key is for Admins. A write of `PreferenceQuotaAutoPause` or `PreferenceQuotaAutoRefresh` records `preference.update` with the key and without the value: an `attempt` before the write, then `success` or `failure`. Nothing is saved when the first cannot be recorded.
 - [ ] **Step 2: Run them and see them fail**
 
 ```bash
 go test -short ./internal/api -run 'Preference'
 ```
 
-- [ ] **Step 3: Implement**, and change the table: both `GET` routes become `accessRead` and the `PUT` becomes `accessOperate`. `TestRoleGuard` uses a stub in place of the handlers, so it cannot see their refusals. Remove its row for `preferences/playground_session`. `TestPreferencesFollowTheRole` covers it.
+- [ ] **Step 3: Implement**, with the audit events, and change the table. `preferenceAllowed` answers true for a shared key whatever the role, because the table decides who writes. Both `GET` routes become `accessRead` and the `PUT` becomes `accessOperate`. `TestRoleGuard` uses a stub in place of the handlers, so it cannot see their refusals. Remove its row for `preferences/playground_session`. `TestPreferencesFollowTheRole` covers it.
 - [ ] **Step 4: Run** `go test -short ./internal/api`. Expected: pass.
 - [ ] **Step 5: Commit** when approved: `refactor(api): give each preference a role`
 
@@ -229,7 +229,7 @@ go test -short ./internal/api -run 'Preference'
 ### Task 3: Replies that hold more than a role may see
 
 **Files:**
-- Modify: `internal/api/role_projection.go`, `internal/api/role_policy.go`, `internal/api/demo_policy.go` (`revealKeysAllowed`), `internal/api/events_live.go`, `internal/api/management_identity_directory.go`, `internal/api/management_ranking.go`, `internal/api/usage_events.go`, `internal/api/spa_bootstrap.go`
+- Modify: `internal/api/role_projection.go`, `internal/api/role_policy.go`, `internal/api/demo_policy.go` (`revealKeysAllowed`), `internal/api/events_live.go`, `internal/api/management_identity_directory.go`, `internal/api/management_ranking.go`, `internal/api/usage_events.go`, `internal/api/management_auth_files.go`, `internal/api/management_audit.go`, `internal/api/spa_bootstrap.go`
 - Test: `internal/api/role_projection_test.go` (new)
 
 **Interfaces:**
@@ -243,19 +243,20 @@ go test -short ./internal/api -run 'Preference'
 | `GET identity-directory` | plugins with only `id`, `configured`, `registered`, `enabled`, `effective_enabled`, `logo`, and the fields for sign-in and quota providers. `pages` and `config_fields` are empty lists | `accessRead` |
 | `GET ranking/status` | no `pending_oauth` | `accessRead` |
 | `GET usage/events/{id}` | for an Auditor, no `fail_body`, and an empty `body` and no `auth_status` in each of `related_errors` (D3) | stays `accessRead` |
+| `GET audit/events`, `GET audit/export` | an `error` in the details ends after `CPA returned HTTP <status>`. The rest is CPA's raw answer, which can quote plugin or raw configuration | stay as they are |
 | `GET auth-files` | for an Auditor, no `status_message` (D3). `status` stays | stays `accessRead` |
 | The page snapshot in `GET /*` | preferences by role, the reduced identity directory, no `plugins` | public, by session |
 
-- [ ] **Step 1: Write the failing test**, `TestRepliesFollowTheRole`. Seed the fake CPA and the database with one marker text for each part that must be removed: a raw client key, a raw provider key, a plugin `config_fields` name, a pending ranking link, a request's error text, a related error's text and its `auth_status`, a credential's `status_message`, and a saved Playground conversation. Call every row of the table as Admin, Operator and Auditor through the real router. Then call every other `accessRead` route without a parameter as an Auditor and look for the error text. Admin replies contain the marker. The other replies contain it only where the table allows it.
+- [ ] **Step 1: Write the failing test**, `TestRepliesFollowTheRole`. Seed the fake CPA and the database with one marker text for each part that must be removed: a raw client key, a raw provider key, a plugin `config_fields` name, a pending ranking link, a request's error text, a related error's text and its `auth_status`, a credential's `status_message`, CPA's answer in an audit event, and a saved Playground conversation. Call every row of the table as Admin, Operator and Auditor through the real router. Then call every other `accessRead` route without a parameter as an Auditor and look for the error text. Leave out the four live streams (`/api/events`, `/api/v1/events`, `usage/live`, `system/live`), which stay open for minutes. Step 3 covers the first two. Admin replies contain the marker. The other replies contain it only where the table allows it.
 - [ ] **Step 2: Write `TestPageSourceFollowsTheRole`.** Warm the caches as an Admin, then load `/dashboard` as an Auditor. The page contains `"authenticated":true` and none of the markers. Load it as an Admin again: the plugins are complete, which proves that no shared copy was changed.
-- [ ] **Step 3: Write `TestLiveEventsHideTheConfiguration`.** Publish a `sync_error` event with `Data`. An Operator's stream has the event without `data`, and an Admin's has it with `data`.
+- [ ] **Step 3: Write `TestLiveEventsHideTheConfiguration`.** It needs a state coordinator, because the route answers 204 without one, and a request that the test cancels. Publish a `sync_error` event with `Data`. An Operator's stream has the event without `data`, and an Admin's has it with `data`.
 - [ ] **Step 4: Run them and see them fail**
 
 ```bash
 go test -short ./internal/api -run 'RepliesFollowTheRole|PageSourceFollowsTheRole|LiveEventsHide'
 ```
 
-- [ ] **Step 5: Implement**, change the classes in the table, and remove the rows of `TestRoleGuard` for both `events` routes, `providers?include_keys=true` and `api-keys?include_keys=true`. The tests above cover them. `revealKeysAllowed` also asks for the Admin role. Tests that call a handler directly with `include_keys=true` need an actor in their context.
+- [ ] **Step 5: Implement**, change the classes in the table, and remove the rows of `TestRoleGuard` for both `events` routes, `providers?include_keys=true` and `api-keys?include_keys=true`. The tests above cover them. `revealKeysAllowed` also asks for the Admin role. The audit rule goes into `auditEventDTOs`, which the list and the export share, so it covers old events too. Admins keep the full text. Do not shorten `HTTPError.Error()` instead: the guard against a rejected management key reads it, and its tests fail.
 - [ ] **Step 6: Run** `go test -short ./...`. Expected: pass.
 - [ ] **Step 7: Commit** when approved: `refactor(api): remove what a role may not see from replies`
 
@@ -264,22 +265,12 @@ go test -short ./internal/api -run 'RepliesFollowTheRole|PageSourceFollowsTheRol
 ### Task 4: Only an Admin decides where requests go
 
 **Files:**
-- Modify: `internal/api/management_provider_models.go`, `internal/api/management_auth_file_fields.go`, `internal/api/management_auth_file_upload.go`, `internal/api/management_plugins.go`, `internal/api/management_oauth.go`, `internal/api/role_policy.go`, `docs/openapi/swagger.json` (generated)
-- Test: `internal/api/management_provider_models_test.go`, `internal/api/role_policy_test.go`
+- Modify: `internal/api/management_auth_file_fields.go`, `internal/api/management_auth_file_upload.go`, `internal/api/role_policy.go`, `apps/web/src/shared/i18n/locales/en/logs.ts` (a label for `auth_file.upload`), `docs/openapi/swagger.json` (generated)
+- Test: `internal/api/management_cpa_facade_test.go` (it holds the upload tests), `internal/api/role_policy_test.go`
 
-**Interfaces:**
-- Consumes: `probeDestinationMatches(storedBaseURL, typedBaseURL string) bool`
+`POST providers/pull-models` stays Admin only, because only the edit form uses it. That settles its item in "Left for phase 4" without a change.
 
-- [ ] **Step 1: Write the failing tests.** `TestModelPullKeepsAStoredKeyAtItsAddress`, with a stored connection and a listener for each address:
-
-| Request with `provider_id` | Expected |
-| --- | --- |
-| no address and no key | 200, the stored key arrives at the stored address |
-| another `base_url`, no key | 400, nothing arrives |
-| another `base_url` and a typed key | 200, only the typed key arrives, without the stored headers |
-| a `proxy_url`, no key | 400, nothing arrives |
-
-Add to `TestOnlyAnAdminChangesACredentialProxy`: an Operator who sends `headers` is refused with 403, whatever is in it (D2).
+- [ ] **Step 1: Write the failing tests.** Add to `TestOnlyAnAdminChangesACredentialProxy`: an Operator who sends `headers` is refused with 403, whatever is in it (D2).
 
 Add rows to `TestRoleGuard` that refuse an Operator on each route of this table:
 
@@ -289,15 +280,15 @@ Add rows to `TestRoleGuard` that refuse an Operator on each route of this table:
 | `POST auth-files`, `POST auth-files/vertex-import` | `accessOperate` | `accessAdmin` | D1. A file can name its own address, and an import its own cloud project |
 | `PUT api-keys/{index}` | `accessOperate` | `accessAdmin` | D6 |
 
-`TestUploadIsAudited`: an upload records `auth_file.upload` with the file name before it reaches CPA, and stops when that fails. `TestAuditHoldsNoRawAnswer`: CPA refuses a plugin's configuration with a marker in its answer, and the audit event does not contain the marker.
+`TestUploadIsAudited`, with a raw upload and a batch of two files: each records one `attempt` of `auth_file.upload` with the names joined by commas, as `auth_file.delete` does, and then `success`, `partial` or `failure`. Nothing reaches CPA when the attempt cannot be recorded.
 
 - [ ] **Step 2: Run them and see them fail**
 
 ```bash
-go test -short ./internal/api -run 'ModelPull|CredentialProxy|RoleGuard|UploadIsAudited|AuditHoldsNoRawAnswer'
+go test -short ./internal/api -run 'CredentialProxy|RoleGuard|UploadIsAudited'
 ```
 
-- [ ] **Step 3: Implement.** The pull follows the same three rules as `probeProvider`, for every role, because they protect an Admin from a mistake too. The refusal reads `the stored key is only sent to its configured endpoint; retype the key to pull from a different URL`. The pull stays `accessAdmin`, because only the edit form uses it. The failure events of plugin configuration, the sign-in callback and credential changes take `publicCPAErrorMessage`. `TestPullProviderModelsByProviderID` must keep passing, because it pulls from the stored address. `PUT providers/{id}` stays `accessAdmin` (D1). Its comment in the table names the prompts and client keys too.
+- [ ] **Step 3: Implement**, and change the classes in the table. The check on `proxy_url` in `patchManagementAuthFileFields` covers `headers` too. `handleUploadResults` takes the request, because it cannot record an event with a context alone. The upload route gets `@Failure 500` in its Swagger comments. `PUT providers/{id}` stays `accessAdmin` (D1). Its comment in the table names the prompts and client keys too.
 - [ ] **Step 4: Update the records**: the deviation rows for pull request A, and the paragraph on roles in `docs/dev/architecture.md`.
 - [ ] **Step 5: Run the checks for pull request A**
 
@@ -313,10 +304,6 @@ golangci-lint run ./internal/...
 pnpm verify
 ```
 
-```bash
-pnpm check:demo
-```
-
 - [ ] **Step 6: Commit** when approved: `refactor(api): let only an Admin decide where requests go`
 
 ---
@@ -327,7 +314,7 @@ pnpm check:demo
 
 **Files:**
 - Create: `apps/web/src/shared/access/role.ts`
-- Modify: `internal/api/handler.go` (`session`, `login`), `internal/api/spa_bootstrap.go`, `apps/web/src/shared/api/client.ts`, `apps/web/src/shared/api/bootstrap.ts`, `apps/web/src/shared/api/queryPersistence.ts`, `apps/web/src/App.tsx`, `apps/web/src/shared/components/common/AuthGate.tsx`, `apps/web/src/shared/components/common/HeaderNav.tsx`, `apps/web/src/shared/components/common/ShellLoading.tsx`, `apps/web/src/shared/components/common/navigation.tsx`, `apps/web/src/shared/types/sidebarNav.ts`, `apps/web/src/shared/components/common/AppLayout.tsx`, `apps/web/src/routePreload.ts`, `apps/web/src/shared/hooks/usePreference.ts`, `apps/web/src/shared/theme/ThemeContext.tsx`, `docs/openapi/swagger.json` (generated)
+- Modify: `internal/api/handler.go` (`session`, `login`), `internal/api/spa_bootstrap.go`, `apps/web/src/shared/api/client.ts`, `apps/web/src/shared/utils/reloadRecovery.ts`, `apps/web/src/shared/api/bootstrap.ts`, `apps/web/src/shared/api/queryPersistence.ts`, `apps/web/src/App.tsx`, `apps/web/src/shared/components/common/AuthGate.tsx`, `apps/web/src/shared/components/common/HeaderNav.tsx`, `apps/web/src/shared/components/common/ShellLoading.tsx`, `apps/web/src/shared/components/common/navigation.tsx`, `apps/web/src/shared/types/sidebarNav.ts`, `apps/web/src/shared/components/common/AppLayout.tsx`, `apps/web/src/routePreload.ts`, `apps/web/src/shared/hooks/usePreference.ts`, `apps/web/src/shared/theme/ThemeContext.tsx`, `docs/openapi/swagger.json` (generated)
 - Test: `apps/web/tests/logic/sidebar-nav.test.ts`, `apps/web/tests/client-contracts.contract.test.ts`, `apps/web/tests/logic/query-persistence.test.ts`, `apps/web/tests/preferences.component.test.tsx`, `apps/web/tests/shared-primitives.component.test.tsx` (it holds the tests of `AuthGate`), and `internal/api/handler_test.go`
 
 **Interfaces:**
@@ -353,14 +340,14 @@ The role is one value in this module, read in React with `useSyncExternalStore`.
 
 | Pages | Roles |
 | --- | --- |
-| `/agent`, `/authorize`, `/playground`, `/logs`, `/plugins` and below, `/plugin-pages`, `/config` | Admin |
+| `/agent`, `/authorize`, `/playground`, `/logs`, `/plugins` and below, `/plugin-store`, `/plugin-pages`, `/config` | Admin |
 | `/omc-settings` | Admin, Operator |
-| `/people` | Admin, Auditor |
+| `/`, `/ai-providers`, `/auth-files`, `/oauth`, `/quota` | all three. They only lead to another page |
 | `/dashboard`, `/model-square`, `/api-connections`, `/oauth-management`, `/api-keys`, `/routing`, `/usage/events`, `/audit`, `/insights`, `/trends`, `/ranking`, `/pricing`, `/system` | all three |
 
 - [ ] **Step 1: Write the failing tests**
 
-  - In `sidebar-nav.test.ts`: the navigation of each role holds exactly the pages above. A group without pages is left out. Every key of `STATIC_NAV_GROUP_SPECS` and `PLUGIN_STATIC_NAV_ITEMS` is named in the test, so a new page must be classified.
+  - In `sidebar-nav.test.ts`: the navigation of each role holds exactly the pages above. A group without pages is left out. Every key of `STATIC_NAV_GROUP_SPECS` and `PLUGIN_STATIC_NAV_ITEMS` is named in the test, so a new page must be classified. An Auditor who opens `/` or `/quota` may, and `/config` may not.
   - In `client-contracts.contract.test.ts`: `getSession` returns the new fields.
   - In `query-persistence.test.ts`: the browser holds a stored query cache in both places (`localStorage` and IndexedDB) and the last identity `management-key`. `claimBrowser('p-1', 'auditor')`, then `hydrateShellQueryCache`, then `armAuthenticatedQueryPersistence`: no stored entry reaches the cache. With the same identity, the entries do. **Without a stored identity, they do not**, because every browser in use today has none.
   - In the same file: `claimBrowser` with a role other than Admin removes the mirrored key `cli-proxy-auth`.
@@ -373,9 +360,13 @@ The role is one value in this module, read in React with `useSyncExternalStore`.
 pnpm exec vitest run --config apps/web/vitest.config.ts apps/web/tests/logic/sidebar-nav.test.ts apps/web/tests/logic/query-persistence.test.ts apps/web/tests/preferences.component.test.tsx apps/web/tests/client-contracts.contract.test.ts
 ```
 
+```bash
+go test -short ./internal/api -run 'SessionNamesTheRole'
+```
+
 - [ ] **Step 3: Implement.**
-  - **Another identity.** `claimBrowser` keeps the last identity as `omc:identity`. When it is missing or differs, it clears the stored query cache. Then, or when the role is not Admin, it removes the mirrored key. Call it at two places, each before the stored cache is read: in `App.tsx` right after `hydrateBootstrapCache` returns true, and at the top of `warmAuthenticatedBootstrap` in `AuthGate`, for a page without a snapshot. `AuthGate` alone would be too late, because `App.tsx` reads the stored cache when its module loads. Call `setRole` at the same two places. Nothing has to wait: clearing removes the stored epoch at once, and IndexedDB entries of an old epoch are refused.
-  - **A page the role may not open** shows an `EmptyState` with the title "Your role can't open this page" and a button to the dashboard, and requests no data. Put this check around the outlet in `AppLayout` and around `/authorize/:id`, which is outside of it. The code of a page may still be loaded, because it is public.
+  - **Another identity.** `claimBrowser` keeps the last identity as `omc:identity`. When it is missing or differs, it clears the stored query cache and calls `clearReloadRecoveryState`, because an installed app would otherwise open the last page of the other person. Then, or when the role is not Admin, it removes the mirrored key. Call it at two places, each before the stored cache is read: in `App.tsx` right after `hydrateBootstrapCache` returns true, and at the top of `warmAuthenticatedBootstrap` in `AuthGate`, for a page without a snapshot. `AuthGate` alone would be too late, because `App.tsx` reads the stored cache when its module loads. Call `setRole` at the same two places. `warmAuthenticatedBootstrap` has three callers: a page with a snapshot takes the role from the snapshot, a session check from its reply, and a sign-in from the login reply. Nothing has to wait: clearing removes the stored epoch at once, and IndexedDB entries of an old epoch are refused.
+  - **A page the role may not open** shows an `EmptyState` with the title "Your role can't open this page" and a button to the dashboard, and requests no data. Put this check around the outlet in `AppLayout` and around `/authorize/:id`, which is outside of it. The code of a page may still be loaded, because it is public. Its data may not: `warmRouteIntent` and `prefetchLandingRouteData` skip the data of a page that `canVisit` refuses. Otherwise a bookmark of `/config` sends three requests that answer 403.
   - **Navigation.** One function filters the groups by role. `AppLayout`, `ShellLoading` and `SidebarNavSettings` all build the navigation and use it.
   - **Preferences of an Auditor** change the query cache and are not sent. They last until the page is reloaded.
   - **The theme of an Auditor** stays in the browser. `ThemeServerSync` neither sends nor takes over a theme, and leaves nothing marked as unsent.
@@ -390,7 +381,7 @@ pnpm exec vitest run --config apps/web/vitest.config.ts apps/web/tests/logic/sid
 
 **Files:**
 - Modify: the pages in the tables, and `apps/web/src/routePreload.ts`
-- Test: `scripts/verify/browser-acceptance.mjs`, `scripts/fixture/seed-usage`, `apps/web/tests/auth-file-detail-draft.component.test.tsx`, `apps/web/tests/system-update.component.test.tsx`
+- Test: `scripts/verify/browser-acceptance.mjs`, `scripts/fixture/seed-usage`, `apps/web/tests/auth-file-detail-draft.component.test.tsx`, `apps/web/tests/system-update.component.test.tsx`, `apps/web/tests/logic/mask-key.test.ts`
 
 **Interfaces:**
 - Consumes: `useCan`, `useRole`
@@ -404,7 +395,7 @@ A control that a role cannot use is left out and not disabled. A form that is on
 | OAuth management | upload, Vertex import, download, the proxy and header fields of a stored credential, the plugin store query | sign in, edit, switch, delete, refresh, redeem, reset, warmup |
 | API keys | showing, copying and changing a key | add, name, delete |
 | Routing, pricing, model square | | every change and refresh, choosing an icon |
-| Request records | the request log download, its `logs/status` query, "Enable request log" | collect now, set a price |
+| Request records | viewing and downloading the request log, its `logs/status` query, "Enable request log" | collect now, set a price |
 | Ranking | joining, settings, sync, reset, withdraw | |
 | System | backups (do not mount the card), restore, diagnostics, maintenance, check and apply updates, links to the GitHub token | dismissing an update |
 | OMC settings | outbound proxy, GitHub token, data retention, update checks, the plugin source switch | the rest of the page |
@@ -426,17 +417,21 @@ Some requests start by themselves on pages that a role may open, and would answe
 These points make the work smaller, or prevent a mistake:
 
 - `useOpenPriceEditor()` may be null, and its callers then hide the action. One check in its provider covers every "set a price".
-- `canEdit` already makes the credential drawer read-only. Pass `useCan('operate')`.
+- `canEdit` already makes the credential drawer and `SIWCDialog` read-only, and it already carries `canEditFile`. Pass both: `canEditFile && useCan('operate')`. The proxy and header fields also need `useCan('administer')`.
 - `onMove`, `onRefreshBalance` and `onRefreshQuota` are optional, and a control without its handler is hidden.
 - On OAuth management, a role other than Admin takes the plugins from the identity directory.
 - On API connections, a row does not open for a role other than Admin, and `?provider=` leads to the list. `?action=add` needs `administer`, and `?action=connect` needs `operate`.
-- On API keys, `buildKeyRecords` joins by the text of the key. Masks of short keys are all alike, so names and usage would land on the wrong rows. Join by `index`, which the reply has. `ApiKeysPage.tsx` looks keys up by their text in five more places, for example when it saves a name, and they need the fingerprint instead. Add a case with two equal masks to the test of `buildKeyRecords`.
+- On API keys, `buildKeyRecords` joins by the text of the key. Masks of short keys are all alike, so names and usage would land on the wrong rows. Join by `index`, which the reply has. `ApiKeysPage.tsx` looks keys up by their text in five more places, for example when it saves a name, and they need the fingerprint instead. No test covers `buildKeyRecords` yet. Add a case with two equal masks to `mask-key.test.ts`.
 
-- [ ] **Step 1: Write the failing acceptance step.** `sweepAs(role)` opens every page that `canVisit` allows, with the suite's `auditRoutes` and `attachPageListeners`, which already fail on an unexpected 403. `/insights` and `/ranking` are missing from the suite's route list and need entries. A short list in the sweep names one selector for each control above that shows without a click. Each must be **there as Admin** and absent for a role that lacks it, so a selector that no longer matches fails too. Also open the Claude sign-in panel, a request's diagnostics and the command palette. The sweep runs in the smoke suite, because pull requests run only that.
+- [ ] **Step 1: Write the failing acceptance step.** `sweepAs(role)` opens every page that `canVisit` allows, with the suite's `auditRoutes` and `attachPageListeners`, which already fail on an unexpected 403. `/insights` and `/ranking` are missing from the suite's route list and need entries. A short list in the sweep names one selector for each control above that shows without a click. Each must be **there as Admin** and absent for a role that lacks it, so a selector that no longer matches fails too. Also open `/config` as an Auditor, which must show the refusal and send nothing that answers 403. Open the Claude sign-in panel, a request's diagnostics and the command palette. The sweep runs in the smoke suite, because pull requests run only that.
 
-  Until Task 8 exists, the seeder (`scripts/fixture/seed-usage`) stores a person and prints a cookie that `IssuePerson` made. It gets the role, the management key and the base path as flags, and it runs before the console starts.
+  Until Task 8 exists, the seeder (`scripts/fixture/seed-usage`) stores a person and prints a cookie that `IssuePerson` made. It gets the role, the management key and the base path as flags, and it runs before the console starts. Its flag `-people` already means caller keys, so call the new one `-session-role`.
 - [ ] **Step 2: Test the update check.** In `system-update.component.test.tsx`: with `update_check_on_page_load`, an Operator's page sends no check, and an Admin's sends one. The acceptance suite turns this setting off, so it cannot notice a mistake here.
 - [ ] **Step 3: Run both and see them fail**
+
+```bash
+pnpm exec vitest run --config apps/web/vitest.config.ts apps/web/tests/system-update.component.test.tsx apps/web/tests/logic/mask-key.test.ts
+```
 
 ```bash
 pnpm build && pnpm verify:browser:smoke
@@ -444,7 +439,7 @@ pnpm build && pnpm verify:browser:smoke
 
 - [ ] **Step 4: Extend the draft test**: as an Operator, the credential drawer has no proxy or header fields, and saving a new priority sends neither.
 - [ ] **Step 5: Implement the tables.**
-- [ ] **Step 6: Run the checks for pull request B**: `pnpm verify`, `pnpm test:frontend`, `pnpm build && pnpm verify:browser`, `pnpm check:demo`. Look at each page as an Auditor at 1366px and 390px.
+- [ ] **Step 6: Run the checks for pull request B**: `pnpm verify`, which includes the frontend tests and the demo check, and `pnpm verify:build && pnpm verify:browser`, which includes the bundle budget. Look at each page as an Auditor at 1366px and 390px.
 - [ ] **Step 7: Add the deviation rows, and commit** when approved: `refactor(web): show each role the controls it can use`
 
 ---
@@ -490,7 +485,7 @@ func (c *Company) Finish(ctx context.Context, attempt Attempt, state, code strin
 
 Codes: `provider_unavailable`, `sign_in_expired`, `provider_refused`, `token_invalid`, `groups_missing`, `groups_overage`. Task 8 adds `no_role` and `person_disabled`.
 
-- [ ] **Step 1: Write the failing tests for the settings.** `TestCompanySettings`: no issuer gives nil and no problem. An issuer without a client ID, a client secret, a role group `OMCPA_PUBLIC_URL` or `OMCPA_CPA_MANAGEMENT_KEY` gives nil and a problem that names the variable. The cookie is signed with a secret from the management key. So does an `http://` issuer that is not on a loopback address. In no case does `Load` return an error. A problem never contains the secret.
+- [ ] **Step 1: Write the failing tests for the settings.** `TestCompanySettings`: no issuer gives nil and no problem. An issuer without a client ID, a client secret, a role group, `OMCPA_PUBLIC_URL` or `OMCPA_CPA_MANAGEMENT_KEY` gives nil and a problem that names the variable. The management key is needed because it signs the cookie. An `http://` issuer that is not on a loopback address gives nil and a problem too. Demo mode gives nil and no problem. In no case does `Load` return an error. A problem never contains the secret.
 - [ ] **Step 2: Write the failing tests for the exchange.** `TestCompanySignIn` runs a provider in the test, with `httptest` and an RSA key: discovery, keys and a token route that checks the PKCE verifier.
 
 | Case | Expected |
@@ -521,14 +516,15 @@ go test -short ./internal/config ./internal/auth -run 'Company'
 
 **Files:**
 - Create: `internal/api/company_sign_in.go`, `internal/api/company_sign_in_test.go`
-- Modify: `internal/auth/session.go`, `internal/api/handler.go`, `internal/api/role_policy.go`, `internal/api/demo_policy.go`, `internal/app/app.go`, `apps/web/src/shared/components/common/AuthGate.tsx`, `AuthGate.module.css`, `apps/web/src/shared/i18n/locales/en/shell.ts`, `docs/openapi/swagger.json`
+- Modify: `internal/auth/session.go`, `internal/api/handler.go`, `internal/api/role_policy.go`, `internal/api/demo_policy.go`, `internal/app/app.go`, `apps/web/src/shared/types/config.ts`, `apps/web/src/shared/components/common/AuthGate.tsx`, `AuthGate.module.css`, `apps/web/src/shared/i18n/locales/en/shell.ts`, `docs/openapi/swagger.json`
 - Test: also `apps/web/tests/shared-primitives.component.test.tsx`
 
 **Interfaces:**
 - Consumes: `Company.Begin`, `Company.Finish`, `People.SignIn`, `Manager.IssuePerson`
 - Produces, in `auth`: `(*Manager).Seal(purpose string, value any) (string, error)` and `(*Manager).Open(purpose, sealed string, value any) bool`. They sign and do not encrypt
 - Produces: `GET /api/auth/oidc/start?return_to=` and `GET /api/auth/oidc/callback`, both public, and refused in the demo
-- Produces, in the reply of `GET /api/auth/session`: `company_sign_in` (bool, for everybody) and `sign_in_error: {code, groups}`, once
+- Produces `companySignIn` in `window.__OMCPA_CONFIG__`, beside `demo`. A page with a snapshot never asks for the session, so after 12 hours the sign-in page would not know about the button
+- Produces, in the reply of `GET /api/auth/session`: `sign_in_error: {code, groups}`, once
 
 | Cookie | Path | Mode | Life |
 | --- | --- | --- | --- |
@@ -546,7 +542,7 @@ go test -short ./internal/config ./internal/auth -run 'Company'
   - A success records `auth.login` in the name of the person, with `method: company`. When it cannot be recorded, no session is issued.
   - A failure after the token was checked (`groups_missing`, `groups_overage`, `no_role`, `person_disabled`) records `auth.login` without an actor, with the code. The other failures only go to the log, because anybody can cause them without signing in, and the audit log is never deleted.
   - Ten failed company sign-ins from one address do not lock the management key.
-  - Without company settings both routes answer 404, and `company_sign_in` is false.
+  - Without company settings both routes answer 404, and `companySignIn` is false in the page.
   - With a wrong issuer the console starts, and a sign-in with the management key works.
 
 - [ ] **Step 2: Run it and see it fail**
@@ -556,7 +552,7 @@ go test -short ./internal/api -run 'CompanySignIn'
 ```
 
 - [ ] **Step 3: Implement.** `app.go` logs `CompanyProblem` as an error. Calls to the provider use the handler's outbound transport, as other calls of the console do.
-- [ ] **Step 4: Write the failing component test.** With `company_sign_in: false` the page is as today. With `true` it has the primary button "Sign in with your company account" above the form, and a click opens `/api/auth/oidc/start` with the current path as `return_to`. The form's button is then secondary. Each code has its own text. `no_role` lists the groups, or says that the provider sent none.
+- [ ] **Step 4: Write the failing component test.** With `companySignIn: false` the page is as today. With `true` it has the primary button "Sign in with your company account" above the form, and a click opens `/api/auth/oidc/start` with the current path, query and hash as `return_to`, as a sign-in with the management key keeps them. The form's button is then secondary. Each code has its own text. `no_role` lists the groups, or says that the provider sent none.
 - [ ] **Step 5: Implement the button and the texts.** Signing out clears the console's cookie only, and the page does not start a new sign-in by itself.
 - [ ] **Step 6: Run** `go test -short ./...` and `pnpm test:frontend`. Expected: pass.
 - [ ] **Step 7: Commit** when approved: `feat(api): sign in with a company account`
@@ -567,7 +563,7 @@ go test -short ./internal/api -run 'CompanySignIn'
 
 **Files:**
 - Create: `internal/api/management_people.go`, `internal/api/management_people_test.go`, `apps/web/src/features/people/PeoplePage.tsx`, `apps/web/src/shared/i18n/locales/en/people.ts`
-- Modify: `internal/api/handler.go`, `internal/api/role_policy.go`, `internal/api/demo_policy.go`, `apps/web/src/App.tsx`, `apps/web/src/routePages.ts`, `apps/web/src/routePreload.ts`, `apps/web/src/shared/types/sidebarNav.ts`, `navigation.tsx`, `apps/web/src/shared/utils/reloadRecovery.ts`, `apps/web/src/shared/api/client.ts`, `locales/en/index.ts`, `locales/en/shell.ts`, `locales/en/logs.ts`, `scripts/build/boot-manifest.mjs`, `scripts/verify/check-demo.ts`, `docs/openapi/swagger.json`
+- Modify: `internal/api/handler.go`, `internal/api/role_policy.go`, `internal/api/demo_policy.go`, `apps/web/src/App.tsx`, `apps/web/src/routePages.ts`, `apps/web/src/routePreload.ts`, `apps/web/src/shared/types/sidebarNav.ts`, `navigation.tsx`, `apps/web/src/shared/utils/reloadRecovery.ts`, `apps/web/src/shared/api/client.ts`, `locales/en/index.ts`, `locales/en/shell.ts`, `locales/en/logs.ts`, `apps/web/src/shared/types/audit.ts` (`person` in the category `access`), `apps/web/src/shared/access/role.ts`, `scripts/build/boot-manifest.mjs`, `scripts/verify/check-demo.ts`, `docs/openapi/swagger.json`
 
 **Interfaces:**
 - Consumes: `People.List`, `SetDisabled`, `Delete`
@@ -586,7 +582,7 @@ go test -short ./internal/api -run 'CompanySignIn'
 go test -short ./internal/api -run 'People'
 ```
 
-- [ ] **Step 3: Implement the routes**, then the page: name, email, role, last sign-in and state, with a `ConfirmAction` for disabling and deleting. Deleting says that the person can sign in again while a group still gives them a role, and that the audit log keeps their name. The page is in the group `control`, and only when `company_sign_in` is true. Add that condition to the function from Task 5, so the loading skeleton and the settings panel of a small install do not show it either.
+- [ ] **Step 3: Implement the routes**, then the page: name, email, role, last sign-in and state, with a `ConfirmAction` for disabling and deleting. Deleting says that the person can sign in again while a group still gives them a role, and that the audit log keeps their name. The page is in the group `control`, for Admins and Auditors in `canVisit`, and only when `companySignIn` is true. Add that condition to the function from Task 5, so the loading skeleton and the settings panel of a small install do not show it either.
 - [ ] **Step 4: Run** `go test -short ./...`, `pnpm test:fast` and `pnpm check-i18n`. Expected: pass.
 - [ ] **Step 5: Commit** when approved: `feat(web): list people and disable them`
 
@@ -596,7 +592,7 @@ go test -short ./internal/api -run 'People'
 
 **Files:**
 - Create: `scripts/dev/fake-oidc.mjs`, `docs/operate/company-sign-in.md`
-- Modify: `scripts/verify/browser-acceptance.mjs`, `scripts/build/sync-docs-site.mjs`, `docs/reference/environment.md`, `docs/dev/architecture.md`, `docs/dev/domain-language.md`, `docs/operations.md`, `docs/ops/sqlite-operations.md`, `scripts/release/native-release.mjs`, `scripts/release/native-release.test.mjs`, `deploy/compose/compose.full.yml`, `deploy/compose/compose.omc.yml`, `docs/install/compose.md`, `deploy/native/native.env.example`, the spec, the finished phase 2 plan, `deviations.md`
+- Modify: `scripts/verify/browser-acceptance.mjs`, `scripts/build/sync-docs-site.mjs`, `docs/reference/environment.md`, `docs/dev/architecture.md`, `docs/dev/domain-language.md`, `docs/operations.md`, `docs/ops/sqlite-operations.md`, `scripts/release/native-release.mjs`, `scripts/release/native-release.test.mjs`, `deploy/compose/compose.full.yml`, `deploy/compose/compose.omc.yml`, `docs/install/compose.md`, `deploy/native/native.env.example`, `.env.example`, the spec, the finished phase 2 plan, `deviations.md`
 
 - [ ] **Step 1: Add the acceptance run.** `fake-oidc.mjs` signs tokens with Node's own `crypto` and offers one button for each person: an Admin, an Operator, an Auditor and one without a role. The suite opens the console on `127.0.0.1`, so the provider listens on `localhost`: that makes them two sites, as in real use. The suite needs a value for `OMCPA_PUBLIC_URL`, which is empty today, and the provider's address in `allowedOrigins`. Company sign-in is then on for the whole suite, so only the component test covers the page without it. For each role, sign in with the button and call `sweepAs(role)`. The person without a role sees their groups on the sign-in page. This replaces the signed cookie from Task 6, and the seeder's flag goes with it.
 - [ ] **Step 2: Test it against a real provider.** Run Dex, whose image is on the owner's Mac, with its `mockCallback` connector and the containers named `omcoidc-*`. That connector sends the group `authors`. Set `OMCPA_OIDC_SCOPES` to include `groups`. Sign in, and check the role and the audit entry.
@@ -609,8 +605,8 @@ go test -short ./internal/api -run 'People'
   - The console reaches the provider through its outbound proxy. A provider in the internal network may need an exception there.
   - After a change of role, controls in an open tab are out of date until it is reloaded. The server uses the new role at once.
   - Which personal data is stored, and what deleting a person leaves behind.
-  The native archive ships a fixed list of guides. Add this one to both lists in `scripts/release/`, or a link to it is dead there. Also add a row to the table in `docs/operations.md`.
-- [ ] **Step 5: Correct the older documents.** `architecture.md` says that the management key is the only sign-in and that nobody is refused. The spec needs the row key and its new status. Empty "Left for phase 4", and move what stays open, which is an Operator's edit of connections and of client keys, to the spec. Move this plan to `completed/`.
+  The native archive ships a fixed list of guides. Add this one to both lists in `scripts/release/`, or a link to it is dead there. Also add it to the table of guides in `docs/operations.md`, and add the provider to that file's table of outbound requests.
+- [ ] **Step 5: Correct the older documents.** `architecture.md` says that the management key is the only sign-in and that nobody is refused. The spec needs the row key and its new status. Empty "Left for phase 4". Nothing in it stays open. Move this plan to `completed/`.
 - [ ] **Step 6: Run the checks for pull request C**
 
 ```bash
@@ -618,7 +614,7 @@ pnpm verify
 ```
 
 ```bash
-pnpm build && pnpm verify:browser
+pnpm verify:build && pnpm verify:browser
 ```
 
 ```bash
