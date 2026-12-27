@@ -87,6 +87,14 @@ configuration write keeps the actor of its request. For a backup export, a resto
 database maintenance or a product update, the event that admits the job names who asked,
 and the event written when the job finishes names `system`.
 
+One table, which a test compares with the router, classifies every route: it is public, or it
+names the roles that may call it. The authentication middleware checks the actor's role there before the handler runs
+and answers 403 otherwise. The MCP endpoint does not pass that check, because it admits only
+the management key. A route missing from the table is for Admins only. The management
+key is an Admin, and it is the only sign-in today, so nobody is refused yet. The table sees
+the route and not what the request asks for, so a route that can return or do more than a
+role may see has to check the role in its handler before that role can sign in.
+
 ### Prometheus metrics port
 
 `OMCPA_METRICS_LISTEN_ADDR` opens a second listener without authentication; unset, it does

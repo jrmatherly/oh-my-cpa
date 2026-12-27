@@ -1,6 +1,6 @@
 # Company access: people, roles and load
 
-**Status:** proposed on 2026-12-25 and reviewed against the code the same day. The owner's decisions below are settled. Phase 1 is built, by the plan `docs/superpowers/plans/completed/2026-12-25-console-load.md`. Phase 2 has the actor and not yet the role table. Phases 3 to 7 are not built.
+**Status:** proposed on 2026-12-25 and reviewed against the code the same day. The owner's decisions below are settled. Phases 1 and 2 are built, by the plans `docs/superpowers/plans/completed/2026-12-25-console-load.md` and `docs/superpowers/plans/completed/2026-12-26-audit-actor-and-roles.md`. Phases 3 to 7 are not built.
 
 ## Goal
 
@@ -156,7 +156,7 @@ The agent starts as Admin only. `capability.Principal` can already limit a calle
 
 The table is a new file. A role field in `demo_policy.go` would avoid a second list, but that file belongs to upstream and has more than 260 rules, so every sync would conflict.
 
-**Three places a route table does not cover:**
+**Places a route table does not cover.** These three shape the design. The full list that phase 4 must work through is "Left for phase 4" in `docs/superpowers/plans/completed/2026-12-26-audit-actor-and-roles.md`.
 
 - **The HTML page.** `GET /*` puts a snapshot of plugins, credential identities and quota into the page (`spa_bootstrap.go`). The snapshot must follow the role. A User gets none of these.
 - **`?include_keys=true`.** The same route returns masks or raw keys (`revealKeysAllowed`). A reveal needs Admin. A raw client key would let its reader send requests as that person.
