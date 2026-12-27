@@ -153,9 +153,9 @@ function nonEmpty(value: string | null | undefined): string | undefined {
 /**
  * Masks credential identities and email addresses in an observed upstream endpoint
  * path, including percent-encoded forms such as `%40`, while keeping ordinary API
- * paths and encoded path separators (`%2F`) intact. The segment after `projects` is
- * a Vertex account, masked even when its credential is gone. Returns undefined if a
- * segment cannot be decoded as valid UTF-8 so exports fail closed.
+ * paths and encoded path separators (`%2F`) intact. The segment after `projects`
+ * (Vertex) or `accounts` names an account, masked even when no credential reports it.
+ * Returns undefined if a segment cannot be decoded as valid UTF-8 so exports fail closed.
  */
 function maskUpstreamEndpoint(raw: string, maskText: (value: string) => string): string | undefined {
   const space = raw.indexOf(' ');
@@ -179,7 +179,7 @@ function maskUpstreamEndpoint(raw: string, maskText: (value: string) => string):
     const maskedDecoded = maskText(maskedParts);
     if (maskedDecoded !== decoded) {
       maskedSegments.push(maskedDecoded.replace(/\//g, '%2F'));
-    } else if (maskedSegments[index - 1] === 'projects') {
+    } else if (['projects', 'accounts'].includes(maskedSegments[index - 1])) {
       maskedSegments.push(maskAccount(decoded).replace(/\//g, '%2F'));
     } else {
       maskedSegments.push(maskText(segment));

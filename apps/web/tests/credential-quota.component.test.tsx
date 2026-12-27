@@ -1504,6 +1504,8 @@ describe('OAuth workspace sync diagnostics', () => {
       void view.client.refetchQueries({ queryKey: ['management-auth-files'] });
       void view.client.refetchQueries({ queryKey: ['management-quota'] });
       await Promise.all([heldFiles.arrived, heldQuota.arrived]);
+      // The page has to draw the refetching state first, or this passes without the hold.
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
 
       // Established warning stays mounted while background polling refetches both queries.
       expect(screen.getByText('Duplicate auth indexes: 0; duplicate filenames: 0; missing auth indexes: 0; quota-only observations: 1.')).toBeTruthy();

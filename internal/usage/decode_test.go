@@ -523,3 +523,23 @@ func TestDecodeEventUpstreamTarget(t *testing.T) {
 		})
 	}
 }
+
+// Each value has one reason to be refused, so a rule that disappears fails here by itself.
+func TestUpstreamTargetRulesEachRefuseOnTheirOwn(t *testing.T) {
+	for _, endpoint := range []string{
+		"POST /v1/oauth/token",
+		"POST /v1/keys/fixture",
+		"POST /v1/bearer/fixture",
+		"POST /v1/ya29.fixture/x",
+		"POST /v1/AIzaFixture/x",
+		"POST /v1/eyJfixture.x",
+		"POST " + strings.Repeat("/abcdefgh", 130),
+	} {
+		if got := NormalizeUpstreamEndpoint(endpoint); got != "" {
+			t.Errorf("endpoint %q was kept as %q", endpoint, got)
+		}
+	}
+	if got := NormalizeUpstreamOrigin("https://" + strings.Repeat("abcdefg.", 45) + "example.com"); got != "" {
+		t.Errorf("an oversized host was kept as %q", got)
+	}
+}

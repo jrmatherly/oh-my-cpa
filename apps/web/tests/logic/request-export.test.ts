@@ -1006,12 +1006,12 @@ test('request sheet, JSON export, and record log handle file-backed API-key plug
   assert.ok(!legacyUpstreamText.includes('Upstream transport:'));
 });
 
-test('the record log masks a Vertex project whose credential is gone', () => {
-  const { routing } = buildRequestRecordLog({
+test('the record log masks an account in the path that no credential reports', () => {
+  const exported = (upstream_endpoint: string) => buildRequestRecordLog({
     detail: {
       event: {
         id: 1,
-        event_key: 'evt-vertex',
+        event_key: 'evt-path-account',
         timestamp_ms: 0,
         provider: 'vertex',
         model: 'gemini',
@@ -1020,13 +1020,13 @@ test('the record log masks a Vertex project whose credential is gone', () => {
         latency_ms: 1,
         has_request_log: false,
         tokens: { input: 0, output: 0, reasoning: 0, cached: 0, cache_read: 0, cache_creation: 0, total: 0 },
-        upstream_endpoint: 'POST /v1/projects/acme-prod/locations/global/publishers/google/models/gemini:generateContent',
+        upstream_endpoint,
       },
     },
     tpsMode: 'exclude_ttft',
     exportedAt: new Date(0),
     credentials: indexCredentialFiles([]),
-  });
-  assert.ok(!routing.upstream_endpoint?.includes('acme-prod'), routing.upstream_endpoint);
-  assert.match(routing.upstream_endpoint ?? '', /^POST \/v1\/projects\/[^/]+\/locations\/global\/publishers\/google\/models\/gemini:generateContent$/);
+  }).routing.upstream_endpoint;
+  assert.equal(exported('POST /v1/projects/acme-prod/locations/global'), 'POST /v1/projects/acm•••od/locations/global');
+  assert.equal(exported('POST /client/v4/accounts/0123456789abcdef/ai/v1'), 'POST /client/v4/accounts/012•••ef/ai/v1');
 });

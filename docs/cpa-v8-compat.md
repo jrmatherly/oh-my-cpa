@@ -204,11 +204,15 @@ explicit `false` opt-out; saved explicit values follow the baseline-aware writer
 (enabling a saved `false` sends an explicit `true` patch). CPA owns authorization URL
 scope assembly. Native-client entrypoint labels extend CPA's built-in entries and still require
 its other strong request signals; an absent or empty list adds no custom entries.
-`min-native-version` needs CPA v8.1.38; an older CPA refuses the whole save with
-`field upstream not found`.
 CPA owns normalization (trim, lowercase, drop blanks and duplicates in order) and
 request detection; OMC accepts the gateway's saved readback without maintaining a
 client catalog or detection policy.
+
+`upstream.claude.header-defaults.min-native-version` needs CPA v8.1.38; an older CPA refuses
+it with `field upstream not found`. Other settings in the same save are refused with it when
+`header-defaults` already exists, or when the YAML source is saved. Otherwise the visual
+editor sends the new section after the plain values, so those are stored and the save is
+reported as partly applied.
 
 User-keyed phrase maps (`string_map` fields such as provider `sensitive-words-replace`)
 are replaced or deleted as whole mapping values at their configuration path rather than
