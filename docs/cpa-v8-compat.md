@@ -204,6 +204,8 @@ explicit `false` opt-out; saved explicit values follow the baseline-aware writer
 (enabling a saved `false` sends an explicit `true` patch). CPA owns authorization URL
 scope assembly. Native-client entrypoint labels extend CPA's built-in entries and still require
 its other strong request signals; an absent or empty list adds no custom entries.
+`min-native-version` needs CPA v8.1.38; an older CPA refuses the whole save with
+`field upstream not found`.
 CPA owns normalization (trim, lowercase, drop blanks and duplicates in order) and
 request detection; OMC accepts the gateway's saved readback without maintaining a
 client catalog or detection policy.
@@ -397,6 +399,12 @@ modality and cache-TTL counters must not be added to existing totals. Upstream-r
 amounts retain their published units and remain separate from OMC's locked price-book
 estimate; they neither introduce tariffs nor reprice stored requests. Image settings
 requested by a caller are not evidence of the settings observed upstream.
+
+CPA v8.1.38 and later also publish the address an attempt was last sent to
+(`upstream_origin`, `upstream_endpoint`, `upstream_transport`).
+[`upstream_target.go`](../internal/usage/upstream_target.go) drops the query and refuses a
+host or path that looks like a secret. The single-request reads show what is left. An absent
+address stays unknown and is never filled in from the connection's configured base URL.
 
 ## Adoption and coexistence
 
