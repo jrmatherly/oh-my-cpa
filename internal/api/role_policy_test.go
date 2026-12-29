@@ -271,11 +271,34 @@ func TestASessionGetsTheRoleOfItsPerson(t *testing.T) {
 		if recorder := serveWith(router, cookie, http.MethodGet, "/api/v1/exchange-rates", ""); recorder.Code != http.StatusUnauthorized {
 			t.Errorf("%s person = %d %s", name, recorder.Code, recorder.Body)
 		}
+		if recorder := serveWith(router, cookie, http.MethodGet, "/api/auth/session", ""); !strings.Contains(recorder.Body.String(), `"authenticated":false`) {
+			t.Errorf("the session of the %s person = %s", name, recorder.Body)
+		}
 	}
 
 	demo := demoHandler(t, "")
 	if recorder := serveWith(demo.Router(), nil, http.MethodGet, "/api/v1/exchange-rates", ""); recorder.Code != http.StatusOK {
 		t.Errorf("a visitor of the demo = %d %s", recorder.Code, recorder.Body)
+	}
+}
+
+// The people could not be loaded, for example because one row is broken.
+func TestOnlyTheManagementKeyWorksWithoutPeople(t *testing.T) {
+	t.Parallel()
+	handler := peopleHandler(t)
+	_, person := signInAs(t, handler, access.RoleAdmin)
+	if _, err := handler.repo.SQL().ExecContext(t.Context(), `UPDATE ui_preferences SET pref_value = '{"role":7}' WHERE pref_key GLOB 'access_person_*'`); err != nil {
+		t.Fatal(err)
+	}
+	restarted := NewHandler(handler.cfg, handler.repo, handler.cipher, nil, handler.auth)
+	issued := httptest.NewRecorder()
+	if err := handler.auth.Issue(issued, auth.SessionLifetime); err != nil {
+		t.Fatal(err)
+	}
+	for want, cookie := range map[int]*http.Cookie{http.StatusUnauthorized: person, http.StatusOK: issued.Result().Cookies()[0]} {
+		if recorder := serveWith(restarted.Router(), cookie, http.MethodGet, "/api/v1/exchange-rates", ""); recorder.Code != want {
+			t.Errorf("%d %s, want %d", recorder.Code, recorder.Body, want)
+		}
 	}
 }
 
@@ -386,7 +409,30 @@ func TestQuotaPoliciesAreAudited(t *testing.T) {
 			}
 		}
 	}
-	if _, err := handler.repo.SQL().ExecContext(t.Context(), `DROP TABLE audit_events`); err != nil {
+	latest := func() repository.AuditEvent {
+		t.Helper()
+		events, err := handler.repo.ListAuditEvents(t.Context(), 1)
+		if err != nil || len(events) != 1 {
+			t.Fatalf("events %+v, %v", events, err)
+		}
+		return events[0]
+	}
+	before := latest()
+	if recorder := put(repository.PreferenceTheme, `"dark"`); recorder.Code != http.StatusOK || latest().ID != before.ID {
+		t.Fatalf("the theme: %d, recorded %+v", recorder.Code, latest())
+	}
+	if _, err := handler.repo.SQL().ExecContext(t.Context(), `
+		CREATE TRIGGER refuse_preferences BEFORE INSERT ON ui_preferences BEGIN SELECT RAISE(ABORT, 'disk full'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if recorder := put(repository.PreferenceQuotaAutoPause, `{}`); recorder.Code != http.StatusInternalServerError || latest().Result != "failure" {
+		t.Fatalf("a failed write: %d, recorded %+v", recorder.Code, latest())
+	}
+	if !handler.quotaAutoPause.policyMu.TryLock() {
+		t.Fatal("a failed write kept the policy locked")
+	}
+	handler.quotaAutoPause.policyMu.Unlock()
+	if _, err := handler.repo.SQL().ExecContext(t.Context(), `DROP TRIGGER refuse_preferences; DROP TABLE audit_events`); err != nil {
 		t.Fatal(err)
 	}
 	if recorder := put(repository.PreferenceQuotaAutoPause, `{}`); recorder.Code != http.StatusInternalServerError {

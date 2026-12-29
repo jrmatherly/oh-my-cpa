@@ -12,7 +12,7 @@ import (
 	"github.com/oh-my-cpa/oh-my-cpa/internal/repository"
 )
 
-// This file says what a reply leaves out for a role that may call its route. Values can come
+// These helpers leave out of a reply what a role that may call its route must not see. Values can come
 // from a cache that all callers share, so a function that removes something works on a copy.
 
 // sharedPreferences are the known preferences that every role on the console reads. The rest
@@ -71,8 +71,8 @@ func isAdmin(ctx context.Context) bool {
 	return access.ActorFrom(ctx).Role == access.RoleAdmin
 }
 
-// readsErrorText says whether the caller sees what an upstream answered. That text can quote a
-// prompt, so an Auditor gets the status and the code alone.
+// readsErrorText says whether a role sees the error text of a request or a credential. It can
+// quote a prompt, so an Auditor gets the status and the code alone.
 func readsErrorText(role access.Role) bool {
 	return slices.Contains(accessOperate, role)
 }
@@ -82,7 +82,8 @@ func readsErrorText(role access.Role) bool {
 // reply from many places, so it is cut here, where all of them pass.
 type reducedWriter struct{ http.ResponseWriter }
 
-// Write expects a whole JSON document or event at a time, which is how every handler sends one.
+// Write expects a whole JSON document or event at a time, which is how every handler
+// that somebody other than an Admin reaches sends one.
 func (w reducedWriter) Write(body []byte) (int, error) {
 	if _, err := w.ResponseWriter.Write(withoutCPAAnswer(body)); err != nil {
 		return 0, err

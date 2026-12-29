@@ -2457,7 +2457,7 @@
             "CookieAuth": []
           }
         ],
-        "description": "Query the append-only audit trail with keyset cursor pagination and category/outcome/search filters.",
+        "description": "Query the append-only audit trail with keyset cursor pagination and category/outcome/search filters. An Auditor reads a recorded upstream error only up to its HTTP status.",
         "produces": [
           "application/json"
         ],
@@ -2560,7 +2560,7 @@
             "CookieAuth": []
           }
         ],
-        "description": "Export matching audit events as a downloadable JSON attachment after recording a fail-closed audit entry.",
+        "description": "Export matching audit events as a downloadable JSON attachment after recording a fail-closed audit entry. An Auditor reads a recorded upstream error only up to its HTTP status.",
         "produces": [
           "application/json"
         ],
@@ -2732,7 +2732,7 @@
             "CookieAuth": []
           }
         ],
-        "description": "Return sanitized projections of CPA credential auth files, optionally filtered by name or auth_index.",
+        "description": "Return sanitized projections of CPA credential auth files, optionally filtered by name or auth_index. An Auditor receives no status_message.",
         "produces": [
           "application/json"
         ],
@@ -5551,7 +5551,7 @@
             "CookieAuth": []
           }
         ],
-        "description": "Return live and archived provider, credential, and plugin identities with display metadata and catalog status.",
+        "description": "Return live and archived provider, credential, and plugin identities with display metadata and catalog status. Roles other than Admin get no plugin pages, settings or descriptive metadata.",
         "produces": [
           "application/json"
         ],
@@ -8550,7 +8550,7 @@
             "CookieAuth": []
           }
         ],
-        "description": "Return normalized quota windows, active cooldowns, capacity forecasts, and overview summary across credentials. Reconciles stale local credential-scoped cooldown evidence up to the pre-read watermark when CPA affirmatively reports a credential available, without issuing a credential-wide CPA cooldown reset.",
+        "description": "Return normalized quota windows, active cooldowns, capacity forecasts, and overview summary across credentials. Reconciles stale local credential-scoped cooldown evidence up to the pre-read watermark when CPA affirmatively reports a credential available, without issuing a credential-wide CPA cooldown reset. An Auditor reads each error only up to its HTTP status.",
         "produces": [
           "application/json"
         ],
@@ -9294,7 +9294,7 @@
             "CookieAuth": []
           }
         ],
-        "description": "Return normalized quota windows, snapshot history, model quotas, and last refresh attempt for one credential. Reconciles stale local credential-scoped cooldown evidence up to the pre-read watermark when CPA affirmatively reports the credential available, without issuing a credential-wide CPA cooldown reset.",
+        "description": "Return normalized quota windows, snapshot history, model quotas, and last refresh attempt for one credential. Reconciles stale local credential-scoped cooldown evidence up to the pre-read watermark when CPA affirmatively reports the credential available, without issuing a credential-wide CPA cooldown reset. An Auditor reads each error only up to its HTTP status, and only an Admin receives reset_credits_json in the history.",
         "produces": [
           "application/json"
         ],
@@ -10212,7 +10212,7 @@
             "CookieAuth": []
           }
         ],
-        "description": "Return the current participation state, bound seat metadata, CPA server_id alignment, and UTC today/yesterday sync progress without exposing credentials.",
+        "description": "Return the current participation state, bound seat metadata, CPA server_id alignment, and UTC today/yesterday sync progress without exposing credentials. Only an Admin receives pending_oauth.",
         "produces": [
           "application/json"
         ],
@@ -14861,7 +14861,7 @@
             "CookieAuth": []
           }
         ],
-        "description": "Return allowlisted server-persisted UI preferences and the configured OMC timezone, optionally excluding large keys via comma-separated exclude query parameter.",
+        "description": "Return allowlisted server-persisted UI preferences and the configured OMC timezone, optionally excluding large keys via comma-separated exclude query parameter. Roles other than Admin receive only the shared preferences.",
         "produces": [
           "application/json"
         ],
@@ -16202,7 +16202,7 @@
             "CookieAuth": []
           }
         ],
-        "description": "Retrieve full single-record diagnostics, correlated credential errors, and cost breakdown for an event ID.",
+        "description": "Retrieve full single-record diagnostics, correlated credential errors, and cost breakdown for an event ID. An Auditor receives no error bodies and no auth_status.",
         "produces": [
           "application/json"
         ],

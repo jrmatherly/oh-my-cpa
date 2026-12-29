@@ -41,8 +41,9 @@ executable definitions; prose does not maintain a parallel inventory.
 
 CPA's management key verifies sign-in on the server. Browser sessions use signed,
 HttpOnly, SameSite=Strict cookies; browser mutations require the origin check.
-A session lasts a working day, or a month when the operator asks to stay signed in;
-the expiry is signed into the cookie, and rotating the key ends every session. Keep the
+A session of the management key lasts a working day, or a month when the operator asks to
+stay signed in, and a person's lasts a working day. The expiry is signed into the cookie, and
+rotating the key ends every session. Keep the
 management key out of ordinary DTOs, logs and preferences. The sign-in form is a
 standard one (an account field and a `current-password` field), so the browser's
 password manager or an extension may offer to save the key; that is the operator's own
@@ -96,7 +97,8 @@ key is an Admin, and it is the only sign-in today, so nobody is refused yet.
 The table sees the route and not what the request asks for. A reply that holds more than one
 of its roles may see is therefore reduced for that role before it leaves the server, and so is
 the snapshot in the HTML page. Raw keys, plugin settings, the Playground's conversation and
-what CPA answered in an error, recorded or not, are for Admins. The error text of a request or a
+what CPA answered in an error, recorded or not, are for Admins. The one exception is why an
+account sign-in failed, which the Operator who started it needs. The error text of a request or a
 credential can quote a prompt, so an Auditor reads only the status and the code. Only an Admin
 sets the address of a connection, uploads a credential file, or changes the proxy or the headers
 of a stored credential, because whoever does can receive everybody's prompts and copy raw client
@@ -104,8 +106,9 @@ keys. An Operator can still sign in an account of their own, through a proxy tha
 requests can then run through it. An Operator is trusted that far.
 
 A session names the management key or a person. A person's role is not in the cookie. It is
-looked up on each request, so disabling or deleting somebody ends their sessions at once, and
-enabling them again does not revive one.
+looked up on each request, so disabling or deleting somebody ends their sessions for every new
+request, and enabling them again does not revive one. An open stream of configuration events
+ends at its next event.
 
 ### Prometheus metrics port
 

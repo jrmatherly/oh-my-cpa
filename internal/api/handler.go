@@ -1578,7 +1578,10 @@ func (h *Handler) recordAudit(request *http.Request, action, targetType, targetI
 		withClient["client_request_id"] = clientID
 		details = withClient
 	}
-	_, err := h.repo.RecordAuditEvent(request.Context(), repository.AuditEvent{
+	// The browser can leave while CPA works, and the trail must still say how that ended.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(request.Context()), auditWriteTimeout)
+	defer cancel()
+	_, err := h.repo.RecordAuditEvent(ctx, repository.AuditEvent{
 		Action:        action,
 		TargetType:    targetType,
 		TargetID:      targetID,

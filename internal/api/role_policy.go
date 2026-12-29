@@ -217,6 +217,7 @@ var rolePolicy = map[string]routeAccess{
 	// Audit: Admin and Auditor.
 	"GET /api/v1/management/audit/export": accessAudit,
 
+	// Admin only.
 	// Whoever sets where a connection or a credential sends its requests can receive everybody's
 	// prompts, and a custom header can copy the caller's raw client key.
 	"POST /api/v1/management/auth-files":               accessAdmin,

@@ -718,7 +718,7 @@ func (h *Handler) attachClientKeyAliases(request *http.Request, items []usageEve
 // around it, which is what makes a failed request diagnosable in one call.
 //
 // @Summary Get usage event details
-// @Description Retrieve full single-record diagnostics, correlated credential errors, and cost breakdown for an event ID.
+// @Description Retrieve full single-record diagnostics, correlated credential errors, and cost breakdown for an event ID. An Auditor receives no error bodies and no auth_status.
 // @Tags Usage
 // @Produce json
 // @Security CookieAuth

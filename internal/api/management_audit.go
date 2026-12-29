@@ -169,7 +169,7 @@ type AuditSummaryResponseDTO struct {
 }
 
 // @Summary List audit events
-// @Description Query the append-only audit trail with keyset cursor pagination and category/outcome/search filters.
+// @Description Query the append-only audit trail with keyset cursor pagination and category/outcome/search filters. An Auditor reads a recorded upstream error only up to its HTTP status.
 // @Tags Audit
 // @Produce json
 // @Security CookieAuth
@@ -251,7 +251,7 @@ func (h *Handler) summarizeAuditEvents(writer http.ResponseWriter, request *http
 // withheld when that record cannot be written.
 //
 // @Summary Export audit events as JSON file
-// @Description Export matching audit events as a downloadable JSON attachment after recording a fail-closed audit entry.
+// @Description Export matching audit events as a downloadable JSON attachment after recording a fail-closed audit entry. An Auditor reads a recorded upstream error only up to its HTTP status.
 // @Tags Audit
 // @Produce json
 // @Security CookieAuth

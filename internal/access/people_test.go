@@ -167,7 +167,7 @@ func TestPeople(t *testing.T) {
 		}
 	})
 
-	// D5: whatever ended a session, coming back does not revive it.
+	// Whatever ended a session, coming back does not revive it.
 	for name, endAndReturn := range map[string]func(*testing.T, *peopleFixture, string){
 		"disabled and enabled": func(t *testing.T, people *peopleFixture, id string) {
 			for _, isDisabled := range []bool{true, false} {

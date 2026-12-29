@@ -18,20 +18,21 @@ var _ access.PersonStore = (*Repository)(nil)
 
 func (r *Repository) ListPeople(ctx context.Context) ([]access.Person, error) {
 	rows, err := r.ReadSQL().QueryContext(ctx,
-		`SELECT pref_value FROM ui_preferences WHERE pref_key GLOB ?`, personKeyPrefix+"*")
+		`SELECT pref_key, pref_value FROM ui_preferences WHERE pref_key GLOB ?`, personKeyPrefix+"*")
 	if err != nil {
 		return nil, fmt.Errorf("list people: %w", err)
 	}
 	defer rows.Close()
 	var people []access.Person
 	for rows.Next() {
-		var value string
-		if err := rows.Scan(&value); err != nil {
+		var key, value string
+		if err := rows.Scan(&key, &value); err != nil {
 			return nil, fmt.Errorf("scan person: %w", err)
 		}
 		var person access.Person
 		if err := json.Unmarshal([]byte(value), &person); err != nil {
-			return nil, fmt.Errorf("decode person: %w", err)
+			// Skipping the row would make a disabled person look new, and let them sign in.
+			return nil, fmt.Errorf("decode %s: %w", key, err)
 		}
 		people = append(people, person)
 	}

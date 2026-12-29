@@ -164,6 +164,7 @@ func TestSessionNamesAPerson(t *testing.T) {
 	}
 	person := cookieOf(func(w http.ResponseWriter) error { return manager.IssuePerson(w, "ana") })
 	foreign := cookieOf(func(w http.ResponseWriter) error { return other.IssuePerson(w, "ana") })
+	nobody := cookieOf(func(w http.ResponseWriter) error { return manager.IssuePerson(w, "") })
 	key := cookieOf(func(w http.ResponseWriter) error { return manager.Issue(w, SessionLifetime) })
 	for name, probe := range map[string]struct {
 		cookie string
@@ -171,12 +172,14 @@ func TestSessionNamesAPerson(t *testing.T) {
 		want   Session
 		isOK   bool
 	}{
-		"management key":      {key, 0, Session{}, true},
-		"stored by v1.12.0":   {"v2.1800003600.AAAAAAAAAAAAAAAAAAAAAA.xYSjj0hmIeDyDZoHozXKPc_SQQpl4uxGpWjE_4Zz0NQ", 0, Session{}, true},
-		"person":              {person, 0, Session{PersonID: "ana", StartedAt: start.UnixMilli()}, true},
-		"changed ID":          {strings.Replace(person, ".ana.", ".bob.", 1), 0, Session{}, false},
-		"signed by another":   {foreign, 0, Session{}, false},
-		"person, 12 hours on": {person, SessionLifetime, Session{}, false},
+		"management key":    {key, 0, Session{}, true},
+		"stored by v1.12.0": {"v2.1800003600.AAAAAAAAAAAAAAAAAAAAAA.xYSjj0hmIeDyDZoHozXKPc_SQQpl4uxGpWjE_4Zz0NQ", 0, Session{}, true},
+		"person":            {person, 0, Session{PersonID: "ana", StartedAt: start.UnixMilli()}, true},
+		// Not a session of the management key.
+		"person without an ID": {nobody, 0, Session{}, false},
+		"changed ID":           {strings.Replace(person, ".ana.", ".bob.", 1), 0, Session{}, false},
+		"signed by another":    {foreign, 0, Session{}, false},
+		"person, 12 hours on":  {person, SessionLifetime, Session{}, false},
 		// A key session must not become one of a person, or the reverse, by changing the version.
 		"relabelled": {strings.Replace(person, "v3.", "v2.", 1), 0, Session{}, false},
 	} {

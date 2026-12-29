@@ -246,7 +246,7 @@ go test -short ./internal/api -run 'Preference'
 | `GET audit/events`, `GET audit/export` | an `error` in the details ends after `CPA returned HTTP <status>`. The rest is CPA's raw answer, which can quote plugin or raw configuration. For an Auditor, a provider's answer ends after its status too (D3) | stay as they are |
 | `GET auth-files` | for an Auditor, no `status_message` (D3). `status` stays | stays `accessRead` |
 | `GET quota`, `GET quota/{authIndex}` | for an Auditor, each `error` ends after `HTTP <status>` (D3) | stay `accessRead` |
-| Any other reply, and the page, that repeats what CPA answered | the status or a general message, without CPA's words. The writer of the reply cuts them, not each handler | |
+| Any other reply, and the page, that repeats what CPA answered | the status or a general message, without CPA's words. The writer of the reply cuts them, not each handler. An Operator still reads why an account sign-in failed | |
 | The page snapshot in `GET /*` | preferences by role, the reduced identity directory, no `plugins` | public, by session |
 
 - [x] **Step 1: Write the failing test**, `TestRepliesFollowTheRole`. Seed the fake CPA and the database with one marker text for each part that must be removed: a raw client key, a raw provider key, a plugin `config_fields` name, a pending ranking link, a request's error text, a related error's text and its `auth_status`, a credential's `status_message`, CPA's answer in an audit event, and a saved Playground conversation. Call every row of the table as Admin, Operator and Auditor through the real router. Then call every other `accessRead` route without a parameter as an Auditor and look for the error text. Leave out the four live streams (`/api/events`, `/api/v1/events`, `usage/live`, `system/live`), which stay open for minutes. Step 3 covers the first two. Admin replies contain the marker. The other replies contain it only where the table allows it.
@@ -546,6 +546,7 @@ go test -short ./internal/config ./internal/auth -run 'Company'
   - Ten failed company sign-ins from one address do not lock the management key.
   - Without company settings both routes answer 404, and `companySignIn` is false in the page.
   - With a wrong issuer the console starts, and a sign-in with the management key works.
+  - `h.people` is nil when the people could not be loaded, and its methods other than `Actor` then panic. The sign-in ends with a clear error code instead.
 
 - [ ] **Step 2: Run it and see it fail**
 
@@ -577,7 +578,7 @@ go test -short ./internal/api -run 'CompanySignIn'
 | `PUT /api/v1/management/people/{id}/status` with `{is_disabled}` | `accessAdmin` | the person |
 | `DELETE /api/v1/management/people/{id}` | `accessAdmin` | 204 |
 
-- [ ] **Step 1: Write the failing test**, `TestPeopleRoutes`: the list leaves out issuer and subject. Disabling ends the person's session at the next request. Doing it twice gives the same reply. Disabling an unknown ID gives 404. Each change records `person.disable`, `person.enable` or `person.delete` with the ID as target. When that fails, nothing changes. An Operator gets 403, and an Auditor gets 200 for the list alone.
+- [ ] **Step 1: Write the failing test**, `TestPeopleRoutes`: the list leaves out issuer and subject. Disabling ends the person's session at the next request. Doing it twice gives the same reply. Disabling an unknown ID gives 404. Each change records `person.disable`, `person.enable` or `person.delete` with the ID as target. When that fails, nothing changes. An Operator gets 403, and an Auditor gets 200 for the list alone. When the people could not be loaded (`h.people` is nil), each route answers 503.
 - [ ] **Step 2: Run it and see it fail**
 
 ```bash
@@ -607,6 +608,7 @@ go test -short ./internal/api -run 'People'
   - The console reaches the provider through its outbound proxy. A provider in the internal network may need an exception there.
   - After a change of role, controls in an open tab are out of date until it is reloaded. The server uses the new role at once.
   - Which personal data is stored, and what deleting a person leaves behind.
+  - Restoring an older backup restores its people too, so somebody who was disabled since then is enabled again.
   The native archive ships a fixed list of guides. Add this one to both lists in `scripts/release/`, or a link to it is dead there. Also add it to the table of guides in `docs/operations.md`, and add the provider to that file's table of outbound requests.
 - [ ] **Step 5: Correct the older documents.** `architecture.md` says that the management key is the only sign-in and that nobody is refused. The spec needs the row key and its new status. Empty "Left for phase 4". Nothing in it stays open. Move this plan to `completed/`.
 - [ ] **Step 6: Run the checks for pull request C**

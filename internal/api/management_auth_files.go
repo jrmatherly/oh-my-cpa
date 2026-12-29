@@ -205,7 +205,7 @@ type AuthFileModelsResponseDTO struct {
 }
 
 // @Summary List credential auth files
-// @Description Return sanitized projections of CPA credential auth files, optionally filtered by name or auth_index.
+// @Description Return sanitized projections of CPA credential auth files, optionally filtered by name or auth_index. An Auditor receives no status_message.
 // @Tags AuthFiles
 // @Produce json
 // @Security CookieAuth

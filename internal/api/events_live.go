@@ -28,7 +28,8 @@ const (
 )
 
 // stateEventsLive streams real-time state coordination events (`ready`, `state_sync`,
-// and `sync_error` with authoritative sanitized snapshot) over Server-Sent Events.
+// and `sync_error`, for an Admin with the authoritative sanitized snapshot) over
+// Server-Sent Events.
 //
 // @Summary Stream live state synchronization events
 // @Description Subscribe to Server-Sent Events carrying sanitized CPA configuration synchronization updates. Only an Admin receives data and error.

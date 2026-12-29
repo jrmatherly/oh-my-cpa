@@ -237,7 +237,7 @@ func (h *Handler) writeRankingError(writer http.ResponseWriter, err error) {
 }
 
 // @Summary Get CPA Usage Ranking status
-// @Description Return the current participation state, bound seat metadata, CPA server_id alignment, and UTC today/yesterday sync progress without exposing credentials.
+// @Description Return the current participation state, bound seat metadata, CPA server_id alignment, and UTC today/yesterday sync progress without exposing credentials. Only an Admin receives pending_oauth.
 // @Tags Ranking
 // @Produce json
 // @Security CookieAuth

@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/oh-my-cpa/oh-my-cpa/internal/access"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/auth"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/config"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/cpa/management"
@@ -1167,6 +1168,8 @@ func TestUploadIsAudited(t *testing.T) {
 			body, _ := io.ReadAll(request.Body)
 			if strings.Contains(string(body), "refuse") {
 				writer.WriteHeader(http.StatusBadRequest)
+				_, _ = writer.Write([]byte(`{"error":"cannot read quotedfile"}`))
+				return
 			}
 		}
 		_, _ = writer.Write([]byte(`{"status":"ok"}`))
@@ -1217,7 +1220,7 @@ func TestUploadIsAudited(t *testing.T) {
 			t.Fatalf("events %+v, %v", events, err)
 		}
 		for index, result := range []string{probe.result, "attempt"} {
-			if event := events[index]; event.Action != "auth_file.upload" || event.TargetID != probe.target || event.Result != result {
+			if event := events[index]; event.Action != "auth_file.upload" || event.TargetID != probe.target || event.Result != result || strings.Contains(fmt.Sprint(event.Details), "quotedfile") {
 				t.Errorf("%s: event %d is %+v", name, index, event)
 			}
 		}
@@ -1245,5 +1248,69 @@ func TestUploadIsAudited(t *testing.T) {
 	}
 	if uploads.Load() != before {
 		t.Error("an upload without a record reached CPA")
+	}
+}
+
+func TestUploadThatCannotStartIsAudited(t *testing.T) {
+	t.Parallel()
+	var uploads atomic.Int32
+	var isDown atomic.Bool
+	cpa := newFakeCPA(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.Method == http.MethodPost && request.URL.Path == "/v8/management/credentials" {
+			uploads.Add(1)
+		}
+		if isDown.Load() {
+			writer.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		_, _ = writer.Write([]byte(`{}`))
+	}))
+	t.Cleanup(cpa.Close)
+	handler, client, baseURL, repo := setupPerfOMCServer(t, &perfCPAGateway{server: cpa}, nil)
+	if err := handler.EnableStateCoordinator(context.Background(), StateCoordinatorOptions{DebounceWindow: time.Hour, MaxBatchWait: time.Hour}); err != nil {
+		t.Fatal(err)
+	}
+	wantRefused := func(name string) {
+		t.Helper()
+		response, body := doJSON(t, client, http.MethodPost, baseURL+"/omc/api/v1/management/auth-files?name=a.json", `{}`)
+		events, err := repo.ListAuditEvents(t.Context(), 1)
+		if err != nil || len(events) != 1 {
+			t.Fatalf("events %+v, %v", events, err)
+		}
+		if response.StatusCode < 500 || events[0].Action != "auth_file.upload" || events[0].Result != "failure" || uploads.Load() != 0 {
+			t.Errorf("%s: %d %s, %d uploads, recorded %+v", name, response.StatusCode, body, uploads.Load(), events[0])
+		}
+	}
+
+	handler.providerWrites.acquireTimeout = 10 * time.Millisecond
+	handler.providerWrites.permits <- struct{}{}
+	wantRefused("another write is running")
+	handler.providerWrites.release()
+
+	if _, err := handler.stateCoord.Mutate(t.Context(), stateDomainScalars, func(*projectedConfigState) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	isDown.Store(true)
+	wantRefused("the waiting changes cannot be saved")
+	if handler.providerWrites.isBusy() {
+		t.Error("the failed upload kept the gate")
+	}
+}
+
+func TestAuditOutlivesTheRequest(t *testing.T) {
+	t.Parallel()
+	handler := peopleHandler(t)
+	ctx, cancel := context.WithCancel(access.WithActor(t.Context(), access.ManagementKey))
+	cancel()
+	request := httptest.NewRequest(http.MethodPost, "/", nil).WithContext(ctx)
+	if err := handler.recordAudit(request, "auth_file.upload", "auth_file", "a.json", "success", nil); err != nil {
+		t.Fatal(err)
+	}
+	events, err := handler.repo.ListAuditEvents(t.Context(), 1)
+	if err != nil || len(events) != 1 {
+		t.Fatalf("events %+v, %v", events, err)
+	}
+	if actor, _ := events[0].Details["actor"].(map[string]any); actor["kind"] != string(access.KindManagementKey) {
+		t.Fatalf("recorded %+v", events[0])
 	}
 }

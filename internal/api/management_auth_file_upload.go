@@ -108,7 +108,7 @@ func (h *Handler) uploadManagementAuthFiles(writer http.ResponseWriter, request 
 		// both short-lived read caches and the coordinator projection.
 		h.invalidateCoordinator("management-auth-files", "management-routing", "management-quota")
 		// CPA's own answer can quote the uploaded file, so the trail keeps the status alone.
-		_ = h.recordAudit(request, authFileUploadAction, "auth_file", name, "failure", map[string]any{"error": publicCPAErrorMessage(err)})
+		_ = h.recordAudit(request, "auth_file.upload", "auth_file", name, "failure", map[string]any{"error": publicCPAErrorMessage(err)})
 		writeCPAFacadeError(writer, err)
 		return
 	}
@@ -116,29 +116,26 @@ func (h *Handler) uploadManagementAuthFiles(writer http.ResponseWriter, request 
 	h.invalidateCoordinator("management-auth-files", "management-routing", "management-quota")
 	// CPA has the file by now. Reporting a failed record as a failed upload would invite a
 	// second one that replaces the credential again.
-	_ = h.recordAudit(request, authFileUploadAction, "auth_file", name, "success", map[string]any{"uploaded": 1})
+	_ = h.recordAudit(request, "auth_file.upload", "auth_file", name, "success", map[string]any{"uploaded": 1})
 	writeJSON(writer, http.StatusOK, AuthFileUploadResponseDTO{Status: "ok", Uploaded: 1, Files: []string{name}})
 }
 
-const authFileUploadAction = "auth_file.upload"
-
-// admitAuthFileUpload records the attempt and then takes the gate that every credential write
-// passes. It answers the request itself when it returns false; otherwise the caller releases
-// the gate. An upload can replace a credential of the same name, so nothing reaches CPA
-// without the record.
+// admitAuthFileUpload records the attempt and then takes the provider write gate. It answers
+// the request itself when it returns false; otherwise the caller releases the gate. An upload
+// can replace a credential of the same name, so nothing reaches CPA without the record.
 func (h *Handler) admitAuthFileUpload(writer http.ResponseWriter, request *http.Request, names string, count int) bool {
-	if err := h.recordAudit(request, authFileUploadAction, "auth_file", names, "attempt", map[string]any{"count": count}); err != nil {
+	if err := h.recordAudit(request, "auth_file.upload", "auth_file", names, "attempt", map[string]any{"count": count}); err != nil {
 		writeError(writer, http.StatusInternalServerError, "audit log failure; upload aborted")
 		return false
 	}
 	if err := h.providerWrites.acquire(request.Context()); err != nil {
-		_ = h.recordAudit(request, authFileUploadAction, "auth_file", names, "failure", map[string]any{"error": err.Error()})
+		_ = h.recordAudit(request, "auth_file.upload", "auth_file", names, "failure", map[string]any{"error": err.Error()})
 		writeProviderWriteError(writer, err)
 		return false
 	}
 	if err := h.flushCoordinatorUnderProviderGate(request.Context()); err != nil {
 		h.providerWrites.release()
-		_ = h.recordAudit(request, authFileUploadAction, "auth_file", names, "failure", map[string]any{"error": err.Error()})
+		_ = h.recordAudit(request, "auth_file.upload", "auth_file", names, "failure", map[string]any{"error": err.Error()})
 		writeCPAFacadeError(writer, err)
 		return false
 	}
@@ -212,7 +209,7 @@ func (h *Handler) handleUploadResults(writer http.ResponseWriter, request *http.
 		} else if len(failed) > 0 {
 			result = "partial"
 		}
-		_ = h.recordAudit(request, authFileUploadAction, "auth_file", target, result, map[string]any{"uploaded": len(uploaded), "failed_count": len(failed)})
+		_ = h.recordAudit(request, "auth_file.upload", "auth_file", target, result, map[string]any{"uploaded": len(uploaded), "failed_count": len(failed)})
 	}
 	if len(failed) > 0 {
 		writeJSON(writer, http.StatusMultiStatus, AuthFileUploadResponseDTO{Status: "partial", Uploaded: len(uploaded), Files: uploaded, Failed: failed})

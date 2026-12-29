@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/oh-my-cpa/oh-my-cpa/internal/access"
+	"github.com/oh-my-cpa/oh-my-cpa/internal/quota"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/ranking"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/repository"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/statecoord"
@@ -41,6 +42,8 @@ const (
 	collectorWord    = "collectorword"
 	gapWord          = "gapword"
 	refusalWord      = "refusalword"
+	snapshotWord     = "snapshotword"
+	managementKey    = "management-secret-value" // of setupPerfOMCServer
 )
 
 type failingCollector struct{ usagePipeline }
@@ -125,6 +128,12 @@ func newRoleFixture(t *testing.T) (*Handler, int64) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	if err := repo.SaveQuotaSnapshot(ctx, repository.QuotaSnapshotRecord{
+		ID: "s-1", AuthIndex: "idx-1", Provider: "claude", Status: "ok", WindowsJSON: "[]", ObservedAtMS: now, CreatedAtMS: now,
+		ResetCreditsJSON: `{"error":"HTTP 400: ` + snapshotWord + `"}`,
+	}); err != nil {
+		t.Fatal(err)
+	}
 	handler.SetUsagePipeline(failingCollector{})
 	if err := repo.PutPreference(ctx, repository.PreferencePlaygroundSession, `"`+conversationWord+`"`); err != nil {
 		t.Fatal(err)
@@ -169,6 +178,7 @@ func TestRepliesFollowTheRole(t *testing.T) {
 		{"/api/v1/usage/ingest-status", gapWord, forAdmins},
 		{"/api/v1/management/quota", quotaErrorWord, forOperators},
 		{"/api/v1/management/quota/idx-1", quotaErrorWord, forOperators},
+		{"/api/v1/management/quota/idx-1", snapshotWord, forOperators},
 		{"/api/v1/preferences", conversationWord, forAdmins},
 		{event, failBodyWord, forOperators},
 		{event, relatedBodyWord, forOperators},
@@ -202,6 +212,17 @@ func TestRepliesFollowTheRole(t *testing.T) {
 		}
 	}
 
+	// A directory that could not be read whole takes another way out.
+	if _, err := handler.repo.SQL().ExecContext(t.Context(), `DROP TABLE archived_providers`); err != nil {
+		t.Fatal(err)
+	}
+	for role, cookie := range cookies {
+		body := serveWith(router, cookie, http.MethodGet, "/omc/api/v1/management/identity-directory", "").Body.String()
+		if strings.Contains(body, pluginFieldWord) != (role == access.RoleAdmin) {
+			t.Errorf("the incomplete directory of the %s: %s", role, body)
+		}
+	}
+
 	events, err := handler.repo.ListAuditEvents(t.Context(), 100)
 	if err != nil {
 		t.Fatal(err)
@@ -213,16 +234,30 @@ func TestRepliesFollowTheRole(t *testing.T) {
 	}
 }
 
+func TestReadingErrorsAreCutInACopy(t *testing.T) {
+	t.Parallel()
+	credits := &quota.CodexResetCreditsInfo{Error: "HTTP 400: word"}
+	attempt := &QuotaRefreshAttemptDTO{Error: "HTTP 400: word"}
+	items := []QuotaItemDTO{{NormalizedQuota: quota.NormalizedQuota{Error: "HTTP 400: word", ResetCredits: credits}, LastRefresh: attempt}}
+	reduced := withoutQuotaErrors(items)[0]
+	if reduced.Error != "HTTP 400" || reduced.ResetCredits.Error != "HTTP 400" || reduced.LastRefresh.Error != "HTTP 400" {
+		t.Errorf("reduced: %q %q %q", reduced.Error, reduced.ResetCredits.Error, reduced.LastRefresh.Error)
+	}
+	if items[0].Error != "HTTP 400: word" || credits.Error != "HTTP 400: word" || attempt.Error != "HTTP 400: word" {
+		t.Error("the shared reading was changed")
+	}
+}
+
 // Catches a reply that nobody thought of, now or after a sync with upstream.
 func TestNoOtherReplyHoldsWhatARoleMayNotSee(t *testing.T) {
 	t.Parallel()
 	handler, _ := newRoleFixture(t)
 	router := handler.Router()
 	cookies := signInAll(t, handler)
-	forAdmins := []string{clientKeyWord, providerKeyWord, pluginFieldWord, rankingLinkWord, auditAnswerWord, conversationWord, collectorWord, gapWord, refusalWord}
+	forAdmins := []string{clientKeyWord, providerKeyWord, pluginFieldWord, rankingLinkWord, auditAnswerWord, conversationWord, collectorWord, gapWord, refusalWord, managementKey}
 	hidden := map[access.Role][]string{
 		access.RoleOperator: forAdmins,
-		access.RoleAuditor:  append([]string{failBodyWord, relatedBodyWord, authStatusWord, statusWord, quotaErrorWord, redeemWord}, forAdmins...),
+		access.RoleAuditor:  append([]string{failBodyWord, relatedBodyWord, authStatusWord, statusWord, quotaErrorWord, redeemWord, snapshotWord}, forAdmins...),
 	}
 	answered := 0
 	for route, roles := range rolePolicy {
@@ -246,7 +281,7 @@ func TestNoOtherReplyHoldsWhatARoleMayNotSee(t *testing.T) {
 			}
 		}
 	}
-	if answered < 60 {
+	if answered < 90 {
 		t.Errorf("only %d replies were checked", answered)
 	}
 }
@@ -264,15 +299,16 @@ func TestPageSourceFollowsTheRole(t *testing.T) {
 	enableStateCoordinator(t, handler)
 	router := handler.Router()
 	cookies := signInAll(t, handler)
-	for _, path := range []string{"plugins", "identity-directory", "quota"} {
-		if recorder := serveWith(router, cookies[access.RoleAdmin], http.MethodGet, "/omc/api/v1/management/"+path, ""); recorder.Code != http.StatusOK {
-			t.Fatalf("%s: %d %s", path, recorder.Code, recorder.Body)
-		}
-	}
 	page := func(role access.Role) string {
 		body := ""
-		// A busy machine can exceed the few milliseconds that the page waits for its snapshot.
+		// The page reads only warm caches, which live for two seconds, and waits a few
+		// milliseconds for them. A busy machine can miss either. An Admin fills them each time.
 		for range 20 {
+			for _, path := range []string{"plugins", "identity-directory", "quota"} {
+				if recorder := serveWith(router, cookies[access.RoleAdmin], http.MethodGet, "/omc/api/v1/management/"+path, ""); recorder.Code != http.StatusOK {
+					t.Fatalf("%s: %d %s", path, recorder.Code, recorder.Body)
+				}
+			}
 			body = serveWith(router, cookies[role], http.MethodGet, "/omc/dashboard", "").Body.String()
 			if strings.Contains(body, `"preferences"`) && strings.Contains(body, `"identity_directory"`) && strings.Contains(body, `"quota"`) {
 				break
@@ -381,7 +417,12 @@ func TestADisabledPersonLosesAnOpenStream(t *testing.T) {
 	}
 	defer response.Body.Close()
 	lines := bufio.NewScanner(response.Body)
-	for lines.Scan() && !strings.HasPrefix(lines.Text(), "event: ready") {
+	isReady := false
+	for !isReady && lines.Scan() {
+		isReady = strings.HasPrefix(lines.Text(), "event: ready")
+	}
+	if !isReady {
+		t.Fatalf("no stream: status %d", response.StatusCode)
 	}
 	if _, err := handler.people.SetDisabled(ctx, id, true); err != nil {
 		t.Fatal(err)

@@ -725,7 +725,7 @@ func isIdentityDirectoryComplete(resp IdentityDirectoryResponse) bool {
 // usage, routing, and insights surfaces stay readable even during gateway restarts.
 //
 // @Summary Get unified identity directory
-// @Description Return live and archived provider, credential, and plugin identities with display metadata and catalog status.
+// @Description Return live and archived provider, credential, and plugin identities with display metadata and catalog status. Roles other than Admin get no plugin pages, settings or descriptive metadata.
 // @Tags Providers
 // @Produce json
 // @Security CookieAuth
