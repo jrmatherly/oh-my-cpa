@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/oh-my-cpa/oh-my-cpa/internal/access"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/cpa/management"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/pricing"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/repository"
@@ -717,7 +718,7 @@ func (h *Handler) attachClientKeyAliases(request *http.Request, items []usageEve
 // around it, which is what makes a failed request diagnosable in one call.
 //
 // @Summary Get usage event details
-// @Description Retrieve full single-record diagnostics, correlated credential errors, and cost breakdown for an event ID.
+// @Description Retrieve full single-record diagnostics, correlated credential errors, and cost breakdown for an event ID. An Auditor receives no error bodies and no auth_status.
 // @Tags Usage
 // @Produce json
 // @Security CookieAuth
@@ -751,6 +752,9 @@ func (h *Handler) getUsageEvent(writer http.ResponseWriter, request *http.Reques
 	items := []usageEventResponse{projectUsageEvent(row)}
 	applyProviderKeyMask(&items[0], h.resolveProviderKeyMasks(request, items))
 	h.attachClientKeyAliases(request, items)
+	if !readsErrorText(access.ActorFrom(request.Context()).Role) {
+		row.FailBody = ""
+	}
 	response := map[string]any{"event": projectUsageEventDetail(row, items[0])}
 	// partial_errors carries stable section codes, not prose: the console decides
 	// which section each one degrades and says so in the viewer's language.
@@ -760,6 +764,9 @@ func (h *Handler) getUsageEvent(writer http.ResponseWriter, request *http.Reques
 		if corrErr != nil {
 			partialErrors = append(partialErrors, "related_errors")
 		} else {
+			if !readsErrorText(access.ActorFrom(request.Context()).Role) {
+				correlated = withoutErrorText(correlated)
+			}
 			response["related_errors"] = correlated
 		}
 	}

@@ -16,8 +16,9 @@ import (
 )
 
 const (
-	CookieName     = "omc_session"
-	sessionVersion = "v2"
+	CookieName           = "omc_session"
+	sessionVersion       = "v2" // the management key
+	personSessionVersion = "v3" // a person
 )
 
 // How long a session lasts. An ordinary sign-in ends after a working day; an operator who ticks
@@ -34,10 +35,16 @@ const (
 // before anybody can sign in.
 var ErrKeyRequired = errors.New("CPA management key is required")
 
-// Manager implements a stateless, single-admin session whose only login
-// credential is the CPA management key. Oh My CPA has no separate admin
-// password: entering the management key in the UI is exactly how the bundled
-// CPA panel works. The key never leaves the server process; the browser only
+// Session is what a valid cookie says. Whether a person's session still counts is not in it:
+// that depends on their stored row.
+type Session struct {
+	PersonID  string // empty for the management key
+	StartedAt int64  // Unix milliseconds, 0 for the management key
+}
+
+// Manager implements stateless sessions for the CPA management key and for people. Oh My CPA
+// has no separate admin password: entering the management key in the UI is exactly how the
+// bundled CPA panel works. The key never leaves the server process; the browser only
 // receives an HMAC-signed, expiring cookie.
 //
 // The signing secret is derived from the management key, so rotating the key
@@ -80,30 +87,44 @@ func (m *Manager) KeyMatches(key string) bool {
 	return subtle.ConstantTimeCompare(provided.Sum(nil), m.secret) == 1
 }
 
+// Issue opens a session for the management key.
 func (m *Manager) Issue(w http.ResponseWriter, lifetime time.Duration) error {
-	if m == nil || len(m.secret) < 32 {
+	if m == nil {
 		return ErrKeyRequired
 	}
-	now := m.now().UTC()
+	expires := m.now().UTC().Add(lifetime)
+	return m.issue(w, expires, sessionVersion, strconv.FormatInt(expires.Unix(), 10))
+}
+
+// IssuePerson opens a session for a person. Its lifetime never varies, so that the start of the
+// session follows from its expiry.
+func (m *Manager) IssuePerson(w http.ResponseWriter, personID string) error {
+	if m == nil {
+		return ErrKeyRequired
+	}
+	expires := m.now().UTC().Add(SessionLifetime)
+	// Milliseconds: whole seconds would refuse a person who signs in again within the second
+	// that ended their last session.
+	return m.issue(w, expires, personSessionVersion, strconv.FormatInt(expires.UnixMilli(), 10), personID)
+}
+
+func (m *Manager) issue(w http.ResponseWriter, expires time.Time, version, expiry string, subject ...string) error {
+	if len(m.secret) < 32 {
+		return ErrKeyRequired
+	}
 	nonce := make([]byte, 16)
 	if _, err := rand.Read(nonce); err != nil {
 		return fmt.Errorf("generate session nonce: %w", err)
 	}
-	payload := strings.Join([]string{
-		sessionVersion,
-		strconv.FormatInt(now.Add(lifetime).Unix(), 10),
-		base64.RawURLEncoding.EncodeToString(nonce),
-	}, ".")
-	signature := m.sign(payload)
-	value := payload + "." + base64.RawURLEncoding.EncodeToString(signature)
+	payload := strings.Join(append([]string{version, expiry, base64.RawURLEncoding.EncodeToString(nonce)}, subject...), ".")
 	http.SetCookie(w, &http.Cookie{
 		Name:     CookieName,
-		Value:    value,
+		Value:    payload + "." + base64.RawURLEncoding.EncodeToString(m.sign(payload)),
 		Path:     m.cookiePath,
 		HttpOnly: true,
 		SameSite: http.SameSiteStrictMode,
 		Secure:   m.isSecure,
-		Expires:  now.Add(lifetime),
+		Expires:  expires,
 	})
 	w.Header().Add("Cache-Control", "no-store")
 	return nil
@@ -122,31 +143,41 @@ func (m *Manager) Clear(w http.ResponseWriter) {
 	w.Header().Add("Cache-Control", "no-store")
 }
 
-func (m *Manager) Valid(request *http.Request) bool {
+// Session reads the cookie of a request. It does not say who may do what: ask the handler's
+// actorOf for that.
+func (m *Manager) Session(request *http.Request) (Session, bool) {
 	if m == nil || len(m.secret) < 32 || request == nil {
-		return false
+		return Session{}, false
 	}
 	cookie, err := request.Cookie(CookieName)
-	if err != nil || cookie.Value == "" {
-		return false
+	if err != nil {
+		return Session{}, false
 	}
-	parts := strings.Split(cookie.Value, ".")
-	if len(parts) != 4 || parts[0] != sessionVersion {
-		return false
+	end := strings.LastIndexByte(cookie.Value, '.')
+	if end < 0 {
+		return Session{}, false
 	}
-	signature, err := base64.RawURLEncoding.DecodeString(parts[3])
-	if err != nil || len(signature) != sha256.Size {
-		return false
+	payload := cookie.Value[:end]
+	signature, err := base64.RawURLEncoding.DecodeString(cookie.Value[end+1:])
+	if err != nil || !verifyHMAC(m.secret, payload, signature) {
+		return Session{}, false
 	}
-	payload := parts[0] + "." + parts[1] + "." + parts[2]
-	if !verifyHMAC(m.secret, payload, signature) {
-		return false
+	parts := strings.Split(payload, ".")
+	if len(parts) < 3 {
+		return Session{}, false
 	}
 	expires, err := strconv.ParseInt(parts[1], 10, 64)
-	if err != nil || m.now().UTC().Unix() >= expires {
-		return false
+	if err != nil {
+		return Session{}, false
 	}
-	return true
+	now := m.now().UTC()
+	switch {
+	case parts[0] == sessionVersion && len(parts) == 3:
+		return Session{}, now.Unix() < expires
+	case parts[0] == personSessionVersion && len(parts) == 4 && parts[3] != "":
+		return Session{PersonID: parts[3], StartedAt: expires - SessionLifetime.Milliseconds()}, now.UnixMilli() < expires
+	}
+	return Session{}, false
 }
 
 func (m *Manager) sign(payload string) []byte {

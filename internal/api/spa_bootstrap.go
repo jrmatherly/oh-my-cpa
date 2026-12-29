@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"io/fs"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/oh-my-cpa/oh-my-cpa/internal/access"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/release"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/web"
 )
@@ -97,7 +99,11 @@ func (h *Handler) resolveSPAConsolePath(requestPath string) string {
 }
 
 func (h *Handler) buildSPABootstrap(request *http.Request, routePath string) *spaBootstrapPayload {
-	if h == nil || h.cfg.IsDemoMode || h.auth == nil || !h.auth.Valid(request) {
+	if h == nil || h.cfg.IsDemoMode {
+		return nil
+	}
+	actor, ok := h.actorOf(request)
+	if !ok || !slices.Contains(accessRead, actor.Role) {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(request.Context(), spaBootstrapTimeout)
@@ -122,7 +128,7 @@ func (h *Handler) buildSPABootstrap(request *http.Request, routePath string) *sp
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			dto, layoutRev, err := h.loadPreferencesSnapshotExcluding(ctx, heavyPreferenceKeys...)
+			dto, layoutRev, err := h.loadPreferencesSnapshotExcluding(ctx, actor.Role, heavyPreferenceKeys...)
 			if err == nil {
 				commit(func() {
 					payload.Preferences = &dto
@@ -200,6 +206,7 @@ func (h *Handler) buildSPABootstrap(request *http.Request, routePath string) *sp
 			dirKey := h.readCacheStateKey(metaRev, h.readCaches.authFilesGen.Load(), h.readCaches.prefGen.Load(), h.readCaches.pluginGen.Load())
 			if dirDTO, ok := h.readCaches.identityDir.Peek(dirKey); ok && isIdentityDirectoryComplete(dirDTO) {
 				dirCopy := dirDTO
+				dirCopy.Plugins = identityPluginsFor(actor.Role, dirDTO.Plugins)
 				commit(func() {
 					payload.IdentityDirectory = &dirCopy
 				})
@@ -234,6 +241,9 @@ func (h *Handler) buildSPABootstrap(request *http.Request, routePath string) *sp
 				quotaKey := h.quotaOverviewCacheKey(client)
 				if quotaDTO, ok := h.readCaches.quotaOverview.Peek(quotaKey); ok && !quotaDTO.degraded {
 					quotaCopy := quotaDTO
+					if !readsErrorText(actor.Role) {
+						quotaCopy.Quotas = withoutQuotaErrors(quotaDTO.Quotas)
+					}
 					commit(func() {
 						payload.Quota = &quotaCopy
 					})
@@ -256,7 +266,7 @@ func (h *Handler) buildSPABootstrap(request *http.Request, routePath string) *sp
 
 	mu.Lock()
 	closed = true
-	if pluginsResult != nil && healthResult.CPAManagementAPI != "unsupported" && healthResult.CPAManagementAPI != "disabled" {
+	if pluginsResult != nil && actor.Role == access.RoleAdmin && healthResult.CPAManagementAPI != "unsupported" && healthResult.CPAManagementAPI != "disabled" {
 		payload.Plugins = pluginsResult
 	}
 	// Re-read plugin update availability after parallel workers (including plugin identity
@@ -289,7 +299,11 @@ func marshalSafeInlineJSON(v any) (string, error) {
 }
 
 func (h *Handler) injectSPABootstrapAndPreloads(indexHTML string, request *http.Request) string {
-	if h == nil || h.cfg.IsDemoMode || h.auth == nil || !h.auth.Valid(request) {
+	if h == nil || h.cfg.IsDemoMode {
+		return indexHTML
+	}
+	actor, ok := h.actorOf(request)
+	if !ok {
 		return indexHTML
 	}
 	var headSnippets strings.Builder
@@ -334,6 +348,9 @@ func (h *Handler) injectSPABootstrapAndPreloads(indexHTML string, request *http.
 	// 2. Secret-free authenticated bootstrap snapshot
 	if bootstrap := h.buildSPABootstrap(request, routePath); bootstrap != nil {
 		if encoded, err := marshalSafeInlineJSON(bootstrap); err == nil {
+			if actor.Role != access.RoleAdmin {
+				encoded = string(withoutCPAAnswer([]byte(encoded)))
+			}
 			headSnippets.WriteString("\n    <script>window.__OMCPA_BOOTSTRAP__ = ")
 			headSnippets.WriteString(encoded)
 			headSnippets.WriteString(";</script>")

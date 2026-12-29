@@ -35,7 +35,9 @@ func (h *Handler) capabilityPrincipal(request *http.Request) (capability.Princip
 		}
 		return h.mcpPrincipal(), true
 	}
-	return agent.PRINCIPAL, h.auth != nil && h.auth.Valid(request)
+	// The agent's principal may do whatever the console can, so it stands for an Admin alone.
+	actor, ok := h.actorOf(request)
+	return agent.PRINCIPAL, ok && actor.Role == access.RoleAdmin
 }
 
 // authenticateBearer admits a request that presents the management key as a bearer token,

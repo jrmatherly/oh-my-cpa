@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/oh-my-cpa/oh-my-cpa/internal/access"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/statecoord"
 )
 
@@ -27,10 +28,11 @@ const (
 )
 
 // stateEventsLive streams real-time state coordination events (`ready`, `state_sync`,
-// and `sync_error` with authoritative sanitized snapshot) over Server-Sent Events.
+// and `sync_error`, for an Admin with the authoritative sanitized snapshot) over
+// Server-Sent Events.
 //
 // @Summary Stream live state synchronization events
-// @Description Subscribe to Server-Sent Events carrying sanitized CPA configuration synchronization updates.
+// @Description Subscribe to Server-Sent Events carrying sanitized CPA configuration synchronization updates. Only an Admin receives data and error.
 // @Tags Events
 // @Produce text/event-stream
 // @Security CookieAuth
@@ -117,6 +119,15 @@ func (h *Handler) stateEventsLive(writer http.ResponseWriter, request *http.Requ
 		case evt, ok := <-events:
 			if !ok {
 				return
+			}
+			// A stream stays open for minutes, so it asks again who is reading.
+			actor, isSignedIn := h.actorOf(request)
+			if !isSignedIn {
+				return
+			}
+			if actor.Role != access.RoleAdmin {
+				// The configuration, and CPA's words about it. The code still says what happened.
+				evt.Data, evt.Error = nil, ""
 			}
 			encoded, marshalErr := json.Marshal(evt)
 			if marshalErr != nil {

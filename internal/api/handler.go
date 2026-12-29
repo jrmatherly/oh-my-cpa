@@ -62,6 +62,9 @@ type Handler struct {
 	// nil when the logger was not built with the applog tee.
 	serviceLog *applog.Buffer
 	auth       *auth.Manager
+	// people are those who sign in with a company account; nil when they could not be loaded,
+	// and then only the management key signs in.
+	people *access.People
 	// usage reports the background capture pipeline; nil when ingestion is off.
 	usage   usagePipeline
 	gateway *management.GatewayState
@@ -227,7 +230,22 @@ func NewHandler(cfg config.Config, repo *repository.Repository, cipher *appcrypt
 	}
 	handler.loadPendingConnectionRemapsOnStartup()
 	handler.loadSharedProviderAuthIndexesOnStartup()
+	handler.loadPeopleOnStartup()
 	return handler
+}
+
+func (h *Handler) loadPeopleOnStartup() {
+	if h.repo == nil || h.repo.SQL() == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), h.queryTimeout())
+	defer cancel()
+	people, err := access.NewPeople(ctx, h.repo)
+	if err != nil {
+		h.logger.Error("people could not be loaded; only the management key can sign in", "error", err)
+		return
+	}
+	h.people = people
 }
 
 // GatewayState lets the clients built outside the handler share its key guard and cache.
@@ -734,7 +752,7 @@ func (h *Handler) login(writer http.ResponseWriter, request *http.Request) {
 // @Router /auth/session [get]
 func (h *Handler) session(writer http.ResponseWriter, request *http.Request) {
 	writer.Header().Set("Cache-Control", "no-store")
-	if h.auth == nil || !h.auth.Valid(request) {
+	if _, ok := h.actorOf(request); !ok {
 		if h.cfg.IsDemoMode && h.auth != nil {
 			// The demonstration is open to anyone who opens the link, so the session it
 			// needs is issued on first sight rather than behind a credential a visitor
@@ -774,7 +792,8 @@ func (h *Handler) logout(writer http.ResponseWriter, request *http.Request) {
 
 func (h *Handler) requireAuthentication(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		if h.auth == nil || !h.auth.Valid(request) {
+		actor, ok := h.actorOf(request)
+		if !ok {
 			if h.cfg.IsDemoMode && h.auth != nil {
 				// The demonstration hands a session to whoever asks, so an unauthenticated
 				// request is not refused: it is served, and given the cookie it was missing.
@@ -792,6 +811,7 @@ func (h *Handler) requireAuthentication(next http.Handler) http.Handler {
 					writeInternalError(writer, err)
 					return
 				}
+				actor = access.ManagementKey
 			} else {
 				writeError(writer, http.StatusUnauthorized, "authentication required")
 				return
@@ -801,7 +821,7 @@ func (h *Handler) requireAuthentication(next http.Handler) http.Handler {
 			writeError(writer, http.StatusForbidden, "same-origin request required")
 			return
 		}
-		h.serveAs(access.ManagementKey, next, writer, request)
+		h.serveAs(actor, next, writer, request)
 	})
 }
 
@@ -1558,7 +1578,10 @@ func (h *Handler) recordAudit(request *http.Request, action, targetType, targetI
 		withClient["client_request_id"] = clientID
 		details = withClient
 	}
-	_, err := h.repo.RecordAuditEvent(request.Context(), repository.AuditEvent{
+	// The browser can leave while CPA works, and the trail must still say how that ended.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(request.Context()), auditWriteTimeout)
+	defer cancel()
+	_, err := h.repo.RecordAuditEvent(ctx, repository.AuditEvent{
 		Action:        action,
 		TargetType:    targetType,
 		TargetID:      targetID,

@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -13,6 +14,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/access"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/auth"
+	"github.com/oh-my-cpa/oh-my-cpa/internal/repository"
 )
 
 // Fails when a route is added, by us or by upstream, and nobody classified it.
@@ -114,16 +116,19 @@ func TestRoleGuard(t *testing.T) {
 		{access.RoleAuditor, http.MethodPut, "/api/v1/pricing/models/openai%2Fgpt-5", http.StatusForbidden},
 		{access.RoleOperator, http.MethodPut, "/api/v1/management/config/source", http.StatusForbidden},
 		{access.RoleAuditor, http.MethodGet, "/api/v1/management/state", http.StatusForbidden},
-		{access.RoleAuditor, http.MethodGet, "/api/v1/events", http.StatusForbidden},
-		{access.RoleAuditor, http.MethodGet, "/api/events", http.StatusForbidden},
-		{access.RoleAuditor, http.MethodGet, "/api/v1/management/providers?include_keys=true", http.StatusForbidden},
 		{access.RoleAuditor, http.MethodGet, "/api/v1/management/auth-files/download", http.StatusForbidden},
 		{access.RoleOperator, http.MethodPut, "/api/v1/management/providers/openai-0", http.StatusForbidden},
-		{access.RoleOperator, http.MethodGet, "/api/v1/preferences/playground_session", http.StatusForbidden},
 		{access.RoleOperator, http.MethodGet, "/api/v1/management/audit/export", http.StatusForbidden},
 		{access.RoleAuditor, http.MethodGet, "/api/v1/management/audit/export", http.StatusOK},
-		{access.RoleAuditor, http.MethodGet, "/api/v1/management/api-keys?include_keys=true", http.StatusForbidden},
 		{access.RoleOperator, http.MethodPost, "/api/v1/management/providers/pull-models", http.StatusForbidden},
+		{access.RoleOperator, http.MethodPost, "/api/v1/management/providers", http.StatusForbidden},
+		{access.RoleOperator, http.MethodDelete, "/api/v1/management/providers/openai-0", http.StatusForbidden},
+		{access.RoleOperator, http.MethodPost, "/api/v1/management/providers/probe", http.StatusForbidden},
+		{access.RoleOperator, http.MethodPut, "/api/v1/management/providers/openai-0/name", http.StatusOK},
+		{access.RoleOperator, http.MethodPost, "/api/v1/management/auth-files", http.StatusForbidden},
+		{access.RoleOperator, http.MethodPost, "/api/v1/management/auth-files/vertex-import", http.StatusForbidden},
+		{access.RoleOperator, http.MethodPut, "/api/v1/management/api-keys/0", http.StatusForbidden},
+		{access.RoleOperator, http.MethodPost, "/api/v1/management/api-keys", http.StatusOK},
 		{access.RoleUser, http.MethodGet, "/api/v1/management/dashboard", http.StatusForbidden},
 		{access.RoleOperator, http.MethodGet, "/api/v1/no/such", http.StatusForbidden},
 		{access.RoleAdmin, http.MethodGet, "/api/v1/no/such", http.StatusOK},
@@ -159,7 +164,7 @@ func TestRoleGuard(t *testing.T) {
 	}
 }
 
-func TestOnlyAnAdminChangesACredentialProxy(t *testing.T) {
+func TestOnlyAnAdminChangesWhereACredentialSends(t *testing.T) {
 	t.Parallel()
 	handler := demoHandler(t, "")
 	for _, probe := range []struct {
@@ -169,9 +174,13 @@ func TestOnlyAnAdminChangesACredentialProxy(t *testing.T) {
 	}{
 		{access.RoleOperator, `"proxy_url":"http://operator.example:8080"`, http.StatusForbidden},
 		{access.RoleOperator, `"proxy-url":""`, http.StatusForbidden},
+		{access.RoleOperator, `"headers":{"Host":"operator.example"}`, http.StatusForbidden},
+		{access.RoleOperator, `"headers":{"X-Note":""}`, http.StatusForbidden},
+		{access.RoleOperator, `"headers":null`, http.StatusForbidden},
 		// Past the role check: this handler has no CPA.
 		{access.RoleOperator, `"priority":1`, http.StatusServiceUnavailable},
 		{access.RoleAdmin, `"proxy_url":"http://proxy.example:8080"`, http.StatusServiceUnavailable},
+		{access.RoleAdmin, `"headers":{"X-Note":"a"}`, http.StatusServiceUnavailable},
 	} {
 		request := httptest.NewRequest(http.MethodPatch, "/api/v1/management/auth-files/fields", strings.NewReader(`{"name":"a.json",`+probe.field+`}`))
 		request = request.WithContext(access.WithActor(request.Context(), access.Actor{Kind: access.KindPerson, ID: "p-1", Role: probe.role}))
@@ -182,5 +191,254 @@ func TestOnlyAnAdminChangesACredentialProxy(t *testing.T) {
 		if recorder.Code != probe.status || !json.Valid(recorder.Body.Bytes()) || strings.Contains(recorder.Body.String(), `"code":"role_forbidden"`) != isRefused {
 			t.Errorf("%s %s = %d %s, want %d", probe.role, probe.field, recorder.Code, recorder.Body, probe.status)
 		}
+	}
+}
+
+// peopleHandler is an ordinary install: the demo signs every visitor in.
+func peopleHandler(t *testing.T) *Handler {
+	t.Helper()
+	handler := demoHandler(t, "")
+	handler.cfg.IsDemoMode = false
+	return handler
+}
+
+// signInAs stores a person with a role and returns their ID and the cookie of their session.
+func signInAs(t *testing.T, handler *Handler, role access.Role) (string, *http.Cookie) {
+	t.Helper()
+	person, err := handler.people.SignIn(context.Background(), access.Person{
+		Issuer: "https://id.example", Subject: t.Name() + string(role), Email: string(role) + "@example.test", Name: "Ana", Role: role,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	recorder := httptest.NewRecorder()
+	if err := handler.auth.IssuePerson(recorder, person.ID); err != nil {
+		t.Fatal(err)
+	}
+	return person.ID, recorder.Result().Cookies()[0]
+}
+
+func serveWith(handler http.Handler, cookie *http.Cookie, method, path, body string) *httptest.ResponseRecorder {
+	request := httptest.NewRequest(method, path, strings.NewReader(body))
+	if cookie != nil {
+		request.AddCookie(cookie)
+	}
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+	return recorder
+}
+
+func isRoleForbidden(recorder *httptest.ResponseRecorder) bool {
+	return recorder.Code == http.StatusForbidden && strings.Contains(recorder.Body.String(), `"code":"role_forbidden"`)
+}
+
+func TestASessionGetsTheRoleOfItsPerson(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	handler := peopleHandler(t)
+	router := handler.Router()
+	_, auditor := signInAs(t, handler, access.RoleAuditor)
+	_, operator := signInAs(t, handler, access.RoleOperator)
+
+	if recorder := serveWith(router, auditor, http.MethodGet, "/api/v1/exchange-rates", ""); recorder.Code != http.StatusOK {
+		t.Errorf("an Auditor reads: %d %s", recorder.Code, recorder.Body)
+	}
+	for _, probe := range []struct {
+		name, method, path string
+		cookie             *http.Cookie
+	}{
+		{"Auditor", http.MethodPut, "/api/v1/pricing/models/x", auditor},
+		{"Operator", http.MethodGet, "/api/v1/management/config", operator},
+		{"Operator", http.MethodPost, "/api/v1/agent/run", operator},
+	} {
+		if recorder := serveWith(router, probe.cookie, probe.method, probe.path, "{}"); !isRoleForbidden(recorder) {
+			t.Errorf("%s %s %s = %d %s", probe.name, probe.method, probe.path, recorder.Code, recorder.Body)
+		}
+	}
+	if _, ok := handler.capabilityPrincipal(requestWith(operator)); ok {
+		t.Error("an Operator got the agent's principal")
+	}
+
+	disabledID, disabled := signInAs(t, handler, access.RoleAdmin)
+	if _, err := handler.people.SetDisabled(ctx, disabledID, true); err != nil {
+		t.Fatal(err)
+	}
+	deletedID, deleted := signInAs(t, handler, access.RoleUser)
+	if err := handler.people.Delete(ctx, deletedID); err != nil {
+		t.Fatal(err)
+	}
+	for name, cookie := range map[string]*http.Cookie{"disabled": disabled, "deleted": deleted} {
+		if recorder := serveWith(router, cookie, http.MethodGet, "/api/v1/exchange-rates", ""); recorder.Code != http.StatusUnauthorized {
+			t.Errorf("%s person = %d %s", name, recorder.Code, recorder.Body)
+		}
+		if recorder := serveWith(router, cookie, http.MethodGet, "/api/auth/session", ""); !strings.Contains(recorder.Body.String(), `"authenticated":false`) {
+			t.Errorf("the session of the %s person = %s", name, recorder.Body)
+		}
+	}
+
+	demo := demoHandler(t, "")
+	if recorder := serveWith(demo.Router(), nil, http.MethodGet, "/api/v1/exchange-rates", ""); recorder.Code != http.StatusOK {
+		t.Errorf("a visitor of the demo = %d %s", recorder.Code, recorder.Body)
+	}
+}
+
+// The people could not be loaded, for example because one row is broken.
+func TestOnlyTheManagementKeyWorksWithoutPeople(t *testing.T) {
+	t.Parallel()
+	handler := peopleHandler(t)
+	_, person := signInAs(t, handler, access.RoleAdmin)
+	if _, err := handler.repo.SQL().ExecContext(t.Context(), `UPDATE ui_preferences SET pref_value = '{"role":7}' WHERE pref_key GLOB 'access_person_*'`); err != nil {
+		t.Fatal(err)
+	}
+	restarted := NewHandler(handler.cfg, handler.repo, handler.cipher, nil, handler.auth)
+	issued := httptest.NewRecorder()
+	if err := handler.auth.Issue(issued, auth.SessionLifetime); err != nil {
+		t.Fatal(err)
+	}
+	for want, cookie := range map[int]*http.Cookie{http.StatusUnauthorized: person, http.StatusOK: issued.Result().Cookies()[0]} {
+		if recorder := serveWith(restarted.Router(), cookie, http.MethodGet, "/api/v1/exchange-rates", ""); recorder.Code != want {
+			t.Errorf("%d %s, want %d", recorder.Code, recorder.Body, want)
+		}
+	}
+}
+
+func requestWith(cookie *http.Cookie) *http.Request {
+	request := httptest.NewRequest(http.MethodGet, "/", nil)
+	request.AddCookie(cookie)
+	return request
+}
+
+func TestPreferencesReplyHoldsNoPerson(t *testing.T) {
+	t.Parallel()
+	handler := peopleHandler(t)
+	_, cookie := signInAs(t, handler, access.RoleAdmin)
+	recorder := serveWith(handler.Router(), cookie, http.MethodGet, "/api/v1/preferences", "")
+	if body := recorder.Body.String(); recorder.Code != http.StatusOK || strings.Contains(body, "access_person_") || strings.Contains(body, "@example.test") {
+		t.Fatalf("%d %s", recorder.Code, body)
+	}
+}
+
+func TestEveryPreferenceHasAClass(t *testing.T) {
+	t.Parallel()
+	forAdmins := []string{
+		repository.PreferencePlaygroundSession, repository.PreferencePlaygroundPresets, repository.PreferenceAgentTarget,
+		repository.PreferenceOMCPluginSource, repository.PreferenceUpdateCheck, repository.PreferenceLogFilters,
+		repository.PreferenceServiceLogFilters,
+	}
+	for _, key := range forAdmins {
+		if sharedPreferences[key] {
+			t.Errorf("%s is shared", key)
+		}
+	}
+	for key := range knownPreferences {
+		if !sharedPreferences[key] && !slices.Contains(forAdmins, key) {
+			t.Errorf("%s has no class; list it in role_projection.go or here", key)
+		}
+	}
+	for key := range sharedPreferences {
+		if !knownPreferences[key] {
+			t.Errorf("%s is shared and not known", key)
+		}
+	}
+}
+
+func TestPreferencesFollowTheRole(t *testing.T) {
+	t.Parallel()
+	handler := peopleHandler(t)
+	router := handler.Router()
+	for _, key := range []string{repository.PreferencePlaygroundSession, repository.PreferenceUpdateCheck, repository.PreferenceTheme} {
+		if err := handler.repo.PutPreference(t.Context(), key, `"stored"`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cookies := map[access.Role]*http.Cookie{}
+	for _, role := range []access.Role{access.RoleAdmin, access.RoleOperator, access.RoleAuditor} {
+		_, cookies[role] = signInAs(t, handler, role)
+		var list PreferenceListResponseDTO
+		if err := json.Unmarshal(serveWith(router, cookies[role], http.MethodGet, "/api/v1/preferences", "").Body.Bytes(), &list); err != nil {
+			t.Fatal(err)
+		}
+		want := 1
+		if role == access.RoleAdmin {
+			want = 3
+		}
+		if len(list.Preferences) != want || list.Preferences[repository.PreferenceTheme] == nil {
+			t.Errorf("%s lists %v", role, list.Preferences)
+		}
+		if recorder := serveWith(router, cookies[role], http.MethodGet, "/api/v1/preferences/playground_session", ""); isRoleForbidden(recorder) != (role != access.RoleAdmin) {
+			t.Errorf("%s reads the Playground: %d %s", role, recorder.Code, recorder.Body)
+		}
+	}
+	for _, probe := range []struct {
+		role      access.Role
+		key, body string
+		isAllowed bool
+	}{
+		{access.RoleOperator, repository.PreferenceTheme, `"dark"`, true},
+		{access.RoleOperator, repository.PreferenceUpdateCheck, `{}`, false},
+		{access.RoleAuditor, repository.PreferenceTheme, `"dark"`, false},
+	} {
+		recorder := serveWith(router, cookies[probe.role], http.MethodPut, "/api/v1/preferences/"+probe.key, probe.body)
+		if (recorder.Code == http.StatusOK) != probe.isAllowed || isRoleForbidden(recorder) == probe.isAllowed {
+			t.Errorf("%s writes %s: %d %s", probe.role, probe.key, recorder.Code, recorder.Body)
+		}
+	}
+}
+
+func TestQuotaPoliciesAreAudited(t *testing.T) {
+	t.Parallel()
+	handler := peopleHandler(t)
+	router := handler.Router()
+	_, operator := signInAs(t, handler, access.RoleOperator)
+	put := func(key, body string) *httptest.ResponseRecorder {
+		return serveWith(router, operator, http.MethodPut, "/api/v1/preferences/"+key, body)
+	}
+	const pause, refresh = `{"weekly_max_used_percent":90}`, `{"interval_minutes":60,"refresh_on_reset":true}`
+	for key, body := range map[string]string{repository.PreferenceQuotaAutoPause: pause, repository.PreferenceQuotaAutoRefresh: refresh} {
+		if recorder := put(key, body); recorder.Code != http.StatusOK {
+			t.Fatalf("%s: %d %s", key, recorder.Code, recorder.Body)
+		}
+		events, err := handler.repo.ListAuditEvents(t.Context(), 2)
+		if err != nil || len(events) != 2 {
+			t.Fatalf("events %+v, %v", events, err)
+		}
+		for index, result := range []string{"success", "attempt"} {
+			event := events[index]
+			if event.Action != "preference.update" || event.TargetID != key || event.Result != result || strings.Contains(fmt.Sprint(event.Details), "percent") {
+				t.Errorf("event %d of %s: %+v", index, key, event)
+			}
+		}
+	}
+	latest := func() repository.AuditEvent {
+		t.Helper()
+		events, err := handler.repo.ListAuditEvents(t.Context(), 1)
+		if err != nil || len(events) != 1 {
+			t.Fatalf("events %+v, %v", events, err)
+		}
+		return events[0]
+	}
+	before := latest()
+	if recorder := put(repository.PreferenceTheme, `"dark"`); recorder.Code != http.StatusOK || latest().ID != before.ID {
+		t.Fatalf("the theme: %d, recorded %+v", recorder.Code, latest())
+	}
+	if _, err := handler.repo.SQL().ExecContext(t.Context(), `
+		CREATE TRIGGER refuse_preferences BEFORE INSERT ON ui_preferences BEGIN SELECT RAISE(ABORT, 'disk full'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if recorder := put(repository.PreferenceQuotaAutoPause, `{}`); recorder.Code != http.StatusInternalServerError || latest().Result != "failure" {
+		t.Fatalf("a failed write: %d, recorded %+v", recorder.Code, latest())
+	}
+	if !handler.quotaAutoPause.policyMu.TryLock() {
+		t.Fatal("a failed write kept the policy locked")
+	}
+	handler.quotaAutoPause.policyMu.Unlock()
+	if _, err := handler.repo.SQL().ExecContext(t.Context(), `DROP TRIGGER refuse_preferences; DROP TABLE audit_events`); err != nil {
+		t.Fatal(err)
+	}
+	if recorder := put(repository.PreferenceQuotaAutoPause, `{}`); recorder.Code != http.StatusInternalServerError {
+		t.Fatalf("saved without a record: %d %s", recorder.Code, recorder.Body)
+	}
+	if stored, _, _ := handler.repo.GetPreference(t.Context(), repository.PreferenceQuotaAutoPause); stored != pause {
+		t.Fatalf("stored %s", stored)
 	}
 }

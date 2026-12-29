@@ -74,7 +74,7 @@ func (r *Repository) bumpAnalyticsMetaRevision() {
 }
 
 // PreferenceRevision returns a monotonically increasing process-local revision
-// bumped after every committed write to ui_preferences.
+// bumped after every committed preference write.
 func (r *Repository) PreferenceRevision() uint64 {
 	if r == nil {
 		return 0

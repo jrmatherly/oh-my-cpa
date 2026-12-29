@@ -571,9 +571,10 @@ func stripBasePath(basePath, path string) string {
 // credential is one of the operations a demo must not perform - the fixture's keys are
 // not real, and showing them would teach the wrong thing about what the deployment
 // protects. The pages still render: they receive the mask the same endpoint already
-// sends to every caller that does not ask.
+// sends to every caller that does not ask. A role other than Admin gets the same answer,
+// because a raw key lets its reader send requests in somebody else's name.
 func (h *Handler) revealKeysAllowed(request *http.Request) bool {
-	if h.cfg.IsDemoMode {
+	if h.cfg.IsDemoMode || !isAdmin(request.Context()) {
 		return false
 	}
 	return strings.EqualFold(request.URL.Query().Get("include_keys"), "true")

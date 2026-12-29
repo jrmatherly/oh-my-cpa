@@ -420,7 +420,7 @@ func (h *Handler) analyticsPrincipalScope(request *http.Request) string {
 		}
 	}
 	if h.auth != nil {
-		if !h.auth.Valid(request) {
+		if _, ok := h.actorOf(request); !ok {
 			return ""
 		}
 		if cookie, err := request.Cookie(auth.CookieName); err == nil && cookie.Value != "" {

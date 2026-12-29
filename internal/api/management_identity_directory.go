@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/oh-my-cpa/oh-my-cpa/internal/access"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/cpa/management"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/repository"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/security"
@@ -724,7 +725,7 @@ func isIdentityDirectoryComplete(resp IdentityDirectoryResponse) bool {
 // usage, routing, and insights surfaces stay readable even during gateway restarts.
 //
 // @Summary Get unified identity directory
-// @Description Return live and archived provider, credential, and plugin identities with display metadata and catalog status.
+// @Description Return live and archived provider, credential, and plugin identities with display metadata and catalog status. Roles other than Admin get no plugin pages, settings or descriptive metadata.
 // @Tags Providers
 // @Produce json
 // @Security CookieAuth
@@ -737,6 +738,7 @@ func (h *Handler) getIdentityDirectory(writer http.ResponseWriter, request *http
 	writer.Header().Set("Cache-Control", "no-store")
 	ctx := request.Context()
 	writeDirectory := func(resp IdentityDirectoryResponse) {
+		resp.Plugins = identityPluginsFor(access.ActorFrom(ctx).Role, resp.Plugins)
 		if !isIdentityDirectoryComplete(resp) {
 			writeJSON(writer, http.StatusOK, resp)
 			return
@@ -768,7 +770,7 @@ func (h *Handler) getIdentityDirectory(writer http.ResponseWriter, request *http
 			return
 		}
 		if errors.Is(err, errIdentityDirectoryIncomplete) && hasIncomplete {
-			writeJSON(writer, http.StatusOK, incompleteSnapshot)
+			writeDirectory(incompleteSnapshot)
 			return
 		}
 	}

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/oh-my-cpa/oh-my-cpa/internal/access"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/cpa/management"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/operations"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/security"
@@ -204,7 +205,7 @@ type AuthFileModelsResponseDTO struct {
 }
 
 // @Summary List credential auth files
-// @Description Return sanitized projections of CPA credential auth files, optionally filtered by name or auth_index.
+// @Description Return sanitized projections of CPA credential auth files, optionally filtered by name or auth_index. An Auditor receives no status_message.
 // @Tags AuthFiles
 // @Produce json
 // @Security CookieAuth
@@ -340,6 +341,9 @@ func (h *Handler) listManagementAuthFiles(writer http.ResponseWriter, request *h
 		}
 		writeCPAFacadeError(writer, err)
 		return
+	}
+	if !readsErrorText(access.ActorFrom(request.Context()).Role) {
+		resp.Files = withoutStatusMessages(resp.Files)
 	}
 	setStateVersionHeader(writer, stateVersion)
 	h.writePrivateCachedJSON(writer, request, "management-auth-files", resp)

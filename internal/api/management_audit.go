@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/oh-my-cpa/oh-my-cpa/internal/access"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/repository"
 )
 
@@ -58,10 +59,12 @@ func auditBucketDTOs(buckets []repository.AuditBucket) []auditBucketDTO {
 	return out
 }
 
-func auditEventDTOs(events []repository.AuditEvent) []auditEventDTO {
+func auditEventDTOs(role access.Role, events []repository.AuditEvent) []auditEventDTO {
 	out := make([]auditEventDTO, 0, len(events))
 	for _, event := range events {
-		out = append(out, auditEventDTO(event))
+		dto := auditEventDTO(event)
+		dto.Details = auditDetailsFor(role, dto.Details)
+		out = append(out, dto)
 	}
 	return out
 }
@@ -166,7 +169,7 @@ type AuditSummaryResponseDTO struct {
 }
 
 // @Summary List audit events
-// @Description Query the append-only audit trail with keyset cursor pagination and category/outcome/search filters.
+// @Description Query the append-only audit trail with keyset cursor pagination and category/outcome/search filters. An Auditor reads a recorded upstream error only up to its HTTP status.
 // @Tags Audit
 // @Produce json
 // @Security CookieAuth
@@ -200,7 +203,7 @@ func (h *Handler) listAuditEvents(writer http.ResponseWriter, request *http.Requ
 		return
 	}
 	writeJSON(writer, http.StatusOK, AuditEventListResponseDTO{
-		Events:     auditEventDTOs(page.Events),
+		Events:     auditEventDTOs(access.ActorFrom(request.Context()).Role, page.Events),
 		NextCursor: formatAuditCursor(page.Next),
 	})
 }
@@ -248,7 +251,7 @@ func (h *Handler) summarizeAuditEvents(writer http.ResponseWriter, request *http
 // withheld when that record cannot be written.
 //
 // @Summary Export audit events as JSON file
-// @Description Export matching audit events as a downloadable JSON attachment after recording a fail-closed audit entry.
+// @Description Export matching audit events as a downloadable JSON attachment after recording a fail-closed audit entry. An Auditor reads a recorded upstream error only up to its HTTP status.
 // @Tags Audit
 // @Produce json
 // @Security CookieAuth
@@ -290,7 +293,7 @@ func (h *Handler) exportAuditEvents(writer http.ResponseWriter, request *http.Re
 		"exported_at": time.Now().UTC().Format(time.RFC3339),
 		"count":       len(page.Events),
 		"truncated":   page.Next != nil,
-		"events":      auditEventDTOs(page.Events),
+		"events":      auditEventDTOs(access.ActorFrom(request.Context()).Role, page.Events),
 	}
 	body, err := json.Marshal(exportPayload)
 	if err != nil {

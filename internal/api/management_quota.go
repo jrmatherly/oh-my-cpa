@@ -191,7 +191,7 @@ type CredentialQuotaDetailResponseDTO struct {
 }
 
 // @Summary Get credential quota overview
-// @Description Return normalized quota windows, active cooldowns, capacity forecasts, and overview summary across credentials. Reconciles stale local credential-scoped cooldown evidence up to the pre-read watermark when CPA affirmatively reports a credential available, without issuing a credential-wide CPA cooldown reset.
+// @Description Return normalized quota windows, active cooldowns, capacity forecasts, and overview summary across credentials. Reconciles stale local credential-scoped cooldown evidence up to the pre-read watermark when CPA affirmatively reports a credential available, without issuing a credential-wide CPA cooldown reset. An Auditor reads each error only up to its HTTP status.
 // @Tags Quota
 // @Produce json
 // @Security CookieAuth
@@ -212,6 +212,9 @@ func (h *Handler) getQuotaOverview(writer http.ResponseWriter, request *http.Req
 	if err != nil {
 		writeCPAFacadeError(writer, err)
 		return
+	}
+	if !readsErrorText(access.ActorFrom(request.Context()).Role) {
+		overview.Quotas = withoutQuotaErrors(overview.Quotas)
 	}
 	if overview.degraded {
 		writeJSON(writer, http.StatusOK, overview)
@@ -1271,7 +1274,7 @@ func (h *Handler) reconcileCPACredentialCooldowns(
 }
 
 // @Summary Get credential quota detail
-// @Description Return normalized quota windows, snapshot history, model quotas, and last refresh attempt for one credential. Reconciles stale local credential-scoped cooldown evidence up to the pre-read watermark when CPA affirmatively reports the credential available, without issuing a credential-wide CPA cooldown reset.
+// @Description Return normalized quota windows, snapshot history, model quotas, and last refresh attempt for one credential. Reconciles stale local credential-scoped cooldown evidence up to the pre-read watermark when CPA affirmatively reports the credential available, without issuing a credential-wide CPA cooldown reset. An Auditor reads each error only up to its HTTP status, and only an Admin receives reset_credits_json in the history.
 // @Tags Quota
 // @Produce json
 // @Security CookieAuth
@@ -1418,6 +1421,14 @@ func (h *Handler) getCredentialQuotaDetail(writer http.ResponseWriter, request *
 		ModelQuotas: projectModelQuotas(targetFile.ModelQuotas),
 		LastRefresh: quotaAttemptDTO(attempt),
 		AutoPause:   autoPause,
+	}
+	if !readsErrorText(access.ActorFrom(ctx).Role) {
+		response.LastRefresh = withoutReadingError(&response.Quota, response.LastRefresh)
+	}
+	if !isAdmin(ctx) {
+		for index := range response.History {
+			response.History[index].ResetCreditsJSON = "" // can hold an upstream's error, as JSON in a string
+		}
 	}
 	writeJSON(writer, http.StatusOK, response)
 }
