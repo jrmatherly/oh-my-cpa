@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/oh-my-cpa/oh-my-cpa/internal/access"
 
 	"github.com/oh-my-cpa/oh-my-cpa/internal/exchangerate"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/quota"
@@ -147,7 +148,7 @@ func (h *Handler) listPreferences(writer http.ResponseWriter, request *http.Requ
 	defer cancel()
 
 	excluded := parseExcludedPreferenceKeys(request.URL.Query().Get("exclude"))
-	dto, layoutRevision, err := h.loadPreferencesSnapshotExcluding(ctx, excluded...)
+	dto, layoutRevision, err := h.loadPreferencesSnapshotExcluding(ctx, access.ActorFrom(ctx).Role, excluded...)
 	if err != nil {
 		writeInternalError(writer, fmt.Errorf("list preferences: %w", err))
 		return
@@ -176,6 +177,7 @@ func (h *Handler) listPreferences(writer http.ResponseWriter, request *http.Requ
 // @Success 304 "Not Modified"
 // @Failure 400 {object} ErrorResponseDTO
 // @Failure 401 {object} ErrorResponseDTO
+// @Failure 403 {object} ErrorResponseDTO
 // @Failure 503 {object} ErrorResponseDTO
 // @Router /v1/preferences/{key} [get]
 func (h *Handler) getPreference(writer http.ResponseWriter, request *http.Request) {
@@ -183,6 +185,10 @@ func (h *Handler) getPreference(writer http.ResponseWriter, request *http.Reques
 	key := chi.URLParam(request, "key")
 	if !knownPreferences[key] {
 		writeError(writer, http.StatusBadRequest, "unsupported preference key")
+		return
+	}
+	if !preferenceAllowed(key, access.ActorFrom(request.Context()).Role) {
+		writeRoleForbidden(writer)
 		return
 	}
 	if h.repo == nil {
@@ -231,18 +237,18 @@ func (h *Handler) getPreference(writer http.ResponseWriter, request *http.Reques
 	h.writePrivateCachedJSON(writer, request, "preferences:"+key, dto)
 }
 
-// loadPreferencesSnapshotExcluding derives allowlisted preferences (omitting
+// loadPreferencesSnapshotExcluding derives the allowlisted preferences a role may read (omitting
 // excludedKeys) and the provider layout revision from one ListPreferencesExcluding
 // snapshot so positional overlays and revision headers cannot skew across concurrent
 // provider reorders.
-func (h *Handler) loadPreferencesSnapshotExcluding(ctx context.Context, excludedKeys ...string) (PreferenceListResponseDTO, uint64, error) {
+func (h *Handler) loadPreferencesSnapshotExcluding(ctx context.Context, role access.Role, excludedKeys ...string) (PreferenceListResponseDTO, uint64, error) {
 	stored, err := h.repo.ListPreferencesExcluding(ctx, excludedKeys...)
 	if err != nil {
 		return PreferenceListResponseDTO{}, 0, err
 	}
 	preferences := map[string]any{}
 	for key, raw := range stored {
-		if !knownPreferences[key] || !json.Valid([]byte(raw)) {
+		if !knownPreferences[key] || !preferenceAllowed(key, role) || !json.Valid([]byte(raw)) {
 			continue
 		}
 		preferences[key] = json.RawMessage(raw)
@@ -267,9 +273,11 @@ func (h *Handler) loadPreferencesSnapshotExcluding(ctx context.Context, excluded
 // @Success 200 {object} PreferencePutResponseDTO
 // @Failure 400 {object} ErrorResponseDTO
 // @Failure 401 {object} ErrorResponseDTO
+// @Failure 403 {object} ErrorResponseDTO
 // @Failure 404 {object} ErrorResponseDTO
 // @Failure 409 {object} ErrorResponseDTO
 // @Failure 413 {object} ErrorResponseDTO
+// @Failure 500 {object} ErrorResponseDTO
 // @Failure 503 {object} ErrorResponseDTO
 // @Router /v1/preferences/{key} [put]
 func (h *Handler) putPreference(writer http.ResponseWriter, request *http.Request) {
@@ -277,6 +285,10 @@ func (h *Handler) putPreference(writer http.ResponseWriter, request *http.Reques
 	key := chi.URLParam(request, "key")
 	if !knownPreferences[key] {
 		writeError(writer, http.StatusBadRequest, "unsupported preference key")
+		return
+	}
+	if !preferenceAllowed(key, access.ActorFrom(request.Context()).Role) {
+		writeRoleForbidden(writer)
 		return
 	}
 	if h.repo == nil {
@@ -436,21 +448,29 @@ func (h *Handler) putPreference(writer http.ResponseWriter, request *http.Reques
 		}
 		releaseProviderGate = h.providerWrites.release
 	}
-	if key == repository.PreferenceQuotaAutoPause {
-		h.quotaAutoPause.policyMu.Lock()
-		err := h.repo.PutPreference(request.Context(), key, string(body))
-		h.quotaAutoPause.policyMu.Unlock()
-		if err != nil {
-			if releaseProviderGate != nil {
-				releaseProviderGate()
-			}
-			if errors.Is(err, context.Canceled) {
-				return
-			}
-			writeInternalError(writer, fmt.Errorf("write preference: %w", err))
+	// These two make the server act on credentials by itself, so the trail says who set them.
+	isAudited := key == repository.PreferenceQuotaAutoPause || key == repository.PreferenceQuotaAutoRefresh
+	if isAudited {
+		if err := h.recordAudit(request, "preference.update", "preference", key, "attempt", nil); err != nil {
+			writeError(writer, http.StatusInternalServerError, "audit log failure; preference not saved")
 			return
 		}
-	} else if err := h.repo.PutPreference(request.Context(), key, string(body)); err != nil {
+	}
+	if key == repository.PreferenceQuotaAutoPause {
+		h.quotaAutoPause.policyMu.Lock()
+	}
+	err = h.repo.PutPreference(request.Context(), key, string(body))
+	if key == repository.PreferenceQuotaAutoPause {
+		h.quotaAutoPause.policyMu.Unlock()
+	}
+	if isAudited {
+		result := "success"
+		if err != nil {
+			result = "failure"
+		}
+		_ = h.recordAudit(request, "preference.update", "preference", key, result, nil)
+	}
+	if err != nil {
 		if releaseProviderGate != nil {
 			releaseProviderGate()
 		}

@@ -417,7 +417,7 @@ type ManagementProviderListResponseDTO struct {
 // @Tags Providers
 // @Produce json
 // @Security CookieAuth
-// @Param include_keys query boolean false "Include raw API keys (audited fail-closed; refused in demo)"
+// @Param include_keys query boolean false "Include raw API keys (audited fail-closed; Admin only, other roles and the demo get masks)"
 // @Param connection query boolean false "List one API connection per CPA configuration group"
 // @Param If-None-Match header string false "ETag from a previous response (applies when include_keys is false)"
 // @Success 200 {object} ManagementProviderListResponseDTO

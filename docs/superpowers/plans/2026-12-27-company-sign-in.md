@@ -10,7 +10,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-25-company-access-design.md`, phase 4 (sections "People", "Sign-in" and "Roles"). The work list is "Left for phase 4" in `docs/superpowers/plans/completed/2026-12-26-audit-actor-and-roles.md`.
 
-**Status:** proposed on 2026-12-27 and reviewed against the code the same day. D1 to D6 were researched again later that day, and the owner accepted the answers below. Two fresh reviews then checked the tasks against the code, and their confirmed findings are in the text. Nothing here is built.
+**Status:** pull request A (Tasks 1 to 4) was built on 2026-12-29, and the rest is not built. The plan was proposed on 2026-12-27 and reviewed against the code the same day. D1 to D6 were researched again later that day, and the owner accepted the answers below. Two fresh reviews then checked the tasks against the code, and their confirmed findings are in the text.
 
 ## Order
 
@@ -154,7 +154,7 @@ func (p *People) Delete(ctx context.Context, id string) error // no error for an
 
 Removing `Valid` is on purpose. New upstream code that asks only "is there a session" then fails to compile, instead of treating an Auditor as the owner.
 
-- [ ] **Step 1: Write the failing tests for people**
+- [x] **Step 1: Write the failing tests for people**
 
 `TestPeople` in `people_test.go`, with a store in memory:
 
@@ -174,9 +174,9 @@ Removing `Valid` is on purpose. New upstream code that asks only "is there a ses
 
 In `preferences_test.go`, `TestPeopleStayOutOfPreferences` stores a person, then checks that `ListPeople` returns it and that `PreferenceRevision()` did not change. In `role_policy_test.go`, `TestPreferencesReplyHoldsNoPerson` does the same and checks that `GET /api/v1/preferences` contains neither `access_person_` nor the email.
 
-- [ ] **Step 2: Write the failing tests for sessions.** Extend `session_test.go`: a cookie from `Issue` gives an empty `PersonID`. One from `IssuePerson` gives its ID. A changed ID, an expired cookie and a `v3` cookie signed with another key give false. A stored `v2` cookie still works. The existing calls of `Valid` in this file move to `Session`.
+- [x] **Step 2: Write the failing tests for sessions.** Extend `session_test.go`: a cookie from `Issue` gives an empty `PersonID`. One from `IssuePerson` gives its ID. A changed ID, an expired cookie and a `v3` cookie signed with another key give false. A stored `v2` cookie still works. The existing calls of `Valid` in this file move to `Session`.
 
-- [ ] **Step 3: Write the failing router test**, `TestASessionGetsTheRoleOfItsPerson`. It uses the real `Router()` with `IsDemoMode` off and a session from `IssuePerson`:
+- [x] **Step 3: Write the failing router test**, `TestASessionGetsTheRoleOfItsPerson`. It uses the real `Router()` with `IsDemoMode` off and a session from `IssuePerson`:
 
 | Person | Request | Expected |
 | --- | --- | --- |
@@ -188,16 +188,16 @@ In `preferences_test.go`, `TestPeopleStayOutOfPreferences` stores a person, then
 | Operator | `POST /api/v1/agent/run` | 403 `role_forbidden` |
 | Nobody, with a second handler in demo mode | `GET /api/v1/pricing` | 200, as today |
 
-- [ ] **Step 4: Run them and see them fail**
+- [x] **Step 4: Run them and see them fail**
 
 ```bash
 go test -short ./internal/access ./internal/auth ./internal/repository ./internal/api -run 'People|Person|Session|Manager'
 ```
 
-- [ ] **Step 5: Implement.** Rows use the key `access_person_` plus the ID and the JSON of `Person`. The repository writes them with its own SQL, so a sign-in does not count as a changed preference. `People` writes to the store first and to memory second. One mutex orders the writers. Readers do not take it: they load an `atomic.Pointer` to a map that is replaced and never changed. SQLite has one write connection, and a write that waits for it must not hold up everybody's requests. A person cookie is `v3.<expiry>.<nonce>.<person ID>.<signature>`. Its start is its expiry minus `SessionLifetime`, which never varies for a person. The expiry in a `v3` cookie, `StartedAt` and `SessionsFrom` are Unix milliseconds, because whole seconds would refuse a person who signs in again within the same second. `v2` stays in seconds. `People` has a `now` function, as `Manager` has. `SessionsFrom` is now for a new person, and now plus one millisecond when a person is disabled or loses their role. `Actor` refuses a session that started earlier (D5). `NewHandler` loads the people. If that fails, it logs the error, and only the management key works.
-- [ ] **Step 6: Replace every `Valid` call with `actorOf`**: `session` and `requireAuthentication` in `handler.go`, two places in `spa_bootstrap.go`, `analyticsPrincipalScope`, and `capabilityPrincipal`. The last one returns `agent.PRINCIPAL` only for an Admin. `requireAuthentication` passes the actor to `serveAs`. In demo mode a request without a valid cookie is served as `access.ManagementKey`, as today. `agent_analytics_wiring.go` builds requests without headers, and some tests use an empty `Handler{}`. So a request without headers and a handler without people both mean "no session", and neither may panic.
-- [ ] **Step 7: Run** `go test -short ./...`. Expected: pass.
-- [ ] **Step 8: Commit** when approved: `refactor(api): let a session name a person`
+- [x] **Step 5: Implement.** Rows use the key `access_person_` plus the ID and the JSON of `Person`. The repository writes them with its own SQL, so a sign-in does not count as a changed preference. `People` writes to the store first and to memory second. One mutex orders the writers. Readers do not take it: they load an `atomic.Pointer` to a map that is replaced and never changed. SQLite has one write connection, and a write that waits for it must not hold up everybody's requests. A person cookie is `v3.<expiry>.<nonce>.<person ID>.<signature>`. Its start is its expiry minus `SessionLifetime`, which never varies for a person. The expiry in a `v3` cookie, `StartedAt` and `SessionsFrom` are Unix milliseconds, because whole seconds would refuse a person who signs in again within the same second. `v2` stays in seconds. `People` has a `now` function, as `Manager` has. `SessionsFrom` is now for a new person, and now plus one millisecond when a person is disabled or loses their role. `Actor` refuses a session that started earlier (D5). `NewHandler` loads the people. If that fails, it logs the error, and only the management key works.
+- [x] **Step 6: Replace every `Valid` call with `actorOf`**: `session` and `requireAuthentication` in `handler.go`, two places in `spa_bootstrap.go`, `analyticsPrincipalScope`, and `capabilityPrincipal`. The last one returns `agent.PRINCIPAL` only for an Admin. `requireAuthentication` passes the actor to `serveAs`. In demo mode a request without a valid cookie is served as `access.ManagementKey`, as today. `agent_analytics_wiring.go` builds requests without headers, and some tests use an empty `Handler{}`. So a request without headers and a handler without people both mean "no session", and neither may panic.
+- [x] **Step 7: Run** `go test -short ./...`. Expected: pass.
+- [x] **Step 8: Commit** when approved: `refactor(api): let a session name a person`
 
 ---
 
@@ -213,16 +213,16 @@ go test -short ./internal/access ./internal/auth ./internal/repository ./interna
 
 These seven keys are for Admins only: `PreferencePlaygroundSession`, `PreferencePlaygroundPresets`, `PreferenceAgentTarget`, `PreferenceOMCPluginSource`, `PreferenceUpdateCheck`, `PreferenceLogFilters` and `PreferenceServiceLogFilters`. The other known keys are shared. Admins and Operators write them, and Auditors read them.
 
-- [ ] **Step 1: Write the failing tests.** `TestPreferencesFollowTheRole`, through the real router: an Operator's and an Auditor's list leaves out the seven keys. `GET /preferences/playground_session` answers 403 `role_forbidden` for both. An Operator writes the theme and gets 200. An Operator writes `omc_update_check` and an Auditor writes the theme, and both get 403. `TestEveryPreferenceHasAClass` checks that `sharedPreferences` and the seven keys above together are exactly `knownPreferences`, so a new upstream key fails until somebody classifies it. An unlisted key is for Admins. A write of `PreferenceQuotaAutoPause` or `PreferenceQuotaAutoRefresh` records `preference.update` with the key and without the value: an `attempt` before the write, then `success` or `failure`. Nothing is saved when the first cannot be recorded.
-- [ ] **Step 2: Run them and see them fail**
+- [x] **Step 1: Write the failing tests.** `TestPreferencesFollowTheRole`, through the real router: an Operator's and an Auditor's list leaves out the seven keys. `GET /preferences/playground_session` answers 403 `role_forbidden` for both. An Operator writes the theme and gets 200. An Operator writes `omc_update_check` and an Auditor writes the theme, and both get 403. `TestEveryPreferenceHasAClass` checks that `sharedPreferences` and the seven keys above together are exactly `knownPreferences`, so a new upstream key fails until somebody classifies it. An unlisted key is for Admins. A write of `PreferenceQuotaAutoPause` or `PreferenceQuotaAutoRefresh` records `preference.update` with the key and without the value: an `attempt` before the write, then `success` or `failure`. Nothing is saved when the first cannot be recorded.
+- [x] **Step 2: Run them and see them fail**
 
 ```bash
 go test -short ./internal/api -run 'Preference'
 ```
 
-- [ ] **Step 3: Implement**, with the audit events, and change the table. `preferenceAllowed` answers true for a shared key whatever the role, because the table decides who writes. Both `GET` routes become `accessRead` and the `PUT` becomes `accessOperate`. `TestRoleGuard` uses a stub in place of the handlers, so it cannot see their refusals. Remove its row for `preferences/playground_session`. `TestPreferencesFollowTheRole` covers it.
-- [ ] **Step 4: Run** `go test -short ./internal/api`. Expected: pass.
-- [ ] **Step 5: Commit** when approved: `refactor(api): give each preference a role`
+- [x] **Step 3: Implement**, with the audit events, and change the table. `preferenceAllowed` answers true for a shared key whatever the role, because the table decides who writes. Both `GET` routes become `accessRead` and the `PUT` becomes `accessOperate`. `TestRoleGuard` uses a stub in place of the handlers, so it cannot see their refusals. Remove its row for `preferences/playground_session`. `TestPreferencesFollowTheRole` covers it.
+- [x] **Step 4: Run** `go test -short ./internal/api`. Expected: pass.
+- [x] **Step 5: Commit** when approved: `refactor(api): give each preference a role`
 
 ---
 
@@ -239,26 +239,28 @@ go test -short ./internal/api -run 'Preference'
 | Reply | For a role other than Admin | New class |
 | --- | --- | --- |
 | `GET api-keys`, `GET providers` | masks, also with `include_keys=true`, as the demo does it. No reveal event is recorded | `accessRead` |
-| `GET /api/events`, `GET /api/v1/events` | every event without `data`, which holds the configuration | `accessRead` |
+| `GET /api/events`, `GET /api/v1/events` | every event without `data`, which holds the configuration, and without `error`, which quotes CPA | `accessRead` |
 | `GET identity-directory` | plugins with only `id`, `configured`, `registered`, `enabled`, `effective_enabled`, `logo`, and the fields for sign-in and quota providers. `pages` and `config_fields` are empty lists | `accessRead` |
 | `GET ranking/status` | no `pending_oauth` | `accessRead` |
 | `GET usage/events/{id}` | for an Auditor, no `fail_body`, and an empty `body` and no `auth_status` in each of `related_errors` (D3) | stays `accessRead` |
-| `GET audit/events`, `GET audit/export` | an `error` in the details ends after `CPA returned HTTP <status>`. The rest is CPA's raw answer, which can quote plugin or raw configuration | stay as they are |
+| `GET audit/events`, `GET audit/export` | an `error` in the details ends after `CPA returned HTTP <status>`. The rest is CPA's raw answer, which can quote plugin or raw configuration. For an Auditor, a provider's answer ends after its status too (D3) | stay as they are |
 | `GET auth-files` | for an Auditor, no `status_message` (D3). `status` stays | stays `accessRead` |
+| `GET quota`, `GET quota/{authIndex}` | for an Auditor, each `error` ends after `HTTP <status>` (D3) | stay `accessRead` |
+| Any other reply, and the page, that repeats what CPA answered | the status or a general message, without CPA's words. The writer of the reply cuts them, not each handler | |
 | The page snapshot in `GET /*` | preferences by role, the reduced identity directory, no `plugins` | public, by session |
 
-- [ ] **Step 1: Write the failing test**, `TestRepliesFollowTheRole`. Seed the fake CPA and the database with one marker text for each part that must be removed: a raw client key, a raw provider key, a plugin `config_fields` name, a pending ranking link, a request's error text, a related error's text and its `auth_status`, a credential's `status_message`, CPA's answer in an audit event, and a saved Playground conversation. Call every row of the table as Admin, Operator and Auditor through the real router. Then call every other `accessRead` route without a parameter as an Auditor and look for the error text. Leave out the four live streams (`/api/events`, `/api/v1/events`, `usage/live`, `system/live`), which stay open for minutes. Step 3 covers the first two. Admin replies contain the marker. The other replies contain it only where the table allows it.
-- [ ] **Step 2: Write `TestPageSourceFollowsTheRole`.** Warm the caches as an Admin, then load `/dashboard` as an Auditor. The page contains `"authenticated":true` and none of the markers. Load it as an Admin again: the plugins are complete, which proves that no shared copy was changed.
-- [ ] **Step 3: Write `TestLiveEventsHideTheConfiguration`.** It needs a state coordinator, because the route answers 204 without one, and a request that the test cancels. Publish a `sync_error` event with `Data`. An Operator's stream has the event without `data`, and an Admin's has it with `data`.
-- [ ] **Step 4: Run them and see them fail**
+- [x] **Step 1: Write the failing test**, `TestRepliesFollowTheRole`. Seed the fake CPA and the database with one marker text for each part that must be removed: a raw client key, a raw provider key, a plugin `config_fields` name, a pending ranking link, a request's error text, a related error's text and its `auth_status`, a credential's `status_message`, CPA's answer in an audit event, and a saved Playground conversation. Call every row of the table as Admin, Operator and Auditor through the real router. Then call every other `accessRead` route without a parameter as an Auditor and look for the error text. Leave out the four live streams (`/api/events`, `/api/v1/events`, `usage/live`, `system/live`), which stay open for minutes. Step 3 covers the first two. Admin replies contain the marker. The other replies contain it only where the table allows it.
+- [x] **Step 2: Write `TestPageSourceFollowsTheRole`.** Warm the caches as an Admin, then load `/dashboard` as an Auditor. The page contains `"authenticated":true` and none of the markers. Load it as an Admin again: the plugins are complete, which proves that no shared copy was changed.
+- [x] **Step 3: Write `TestLiveEventsHideTheConfiguration`.** It needs a state coordinator, because the route answers 204 without one, and a request that the test cancels. Publish a `sync_error` event with `Data`. An Operator's stream has the event without `data`, and an Admin's has it with `data`.
+- [x] **Step 4: Run them and see them fail**
 
 ```bash
 go test -short ./internal/api -run 'RepliesFollowTheRole|PageSourceFollowsTheRole|LiveEventsHide'
 ```
 
-- [ ] **Step 5: Implement**, change the classes in the table, and remove the rows of `TestRoleGuard` for both `events` routes, `providers?include_keys=true` and `api-keys?include_keys=true`. The tests above cover them. `revealKeysAllowed` also asks for the Admin role. The audit rule goes into `auditEventDTOs`, which the list and the export share, so it covers old events too. Admins keep the full text. Do not shorten `HTTPError.Error()` instead: the guard against a rejected management key reads it, and its tests fail.
-- [ ] **Step 6: Run** `go test -short ./...`. Expected: pass.
-- [ ] **Step 7: Commit** when approved: `refactor(api): remove what a role may not see from replies`
+- [x] **Step 5: Implement**, change the classes in the table, and remove the rows of `TestRoleGuard` for both `events` routes, `providers?include_keys=true` and `api-keys?include_keys=true`. The tests above cover them. `revealKeysAllowed` also asks for the Admin role. The audit rule goes into `auditEventDTOs`, which the list and the export share, so it covers old events too. Admins keep the full text. Do not shorten `HTTPError.Error()` instead: the guard against a rejected management key reads it, and its tests fail.
+- [x] **Step 6: Run** `go test -short ./...`. Expected: pass.
+- [x] **Step 7: Commit** when approved: `refactor(api): remove what a role may not see from replies`
 
 ---
 
@@ -266,11 +268,11 @@ go test -short ./internal/api -run 'RepliesFollowTheRole|PageSourceFollowsTheRol
 
 **Files:**
 - Modify: `internal/api/management_auth_file_fields.go`, `internal/api/management_auth_file_upload.go`, `internal/api/role_policy.go`, `apps/web/src/shared/i18n/locales/en/logs.ts` (a label for `auth_file.upload`), `docs/openapi/swagger.json` (generated)
-- Test: `internal/api/management_cpa_facade_test.go` (it holds the upload tests), `internal/api/role_policy_test.go`
+- Test: `internal/api/management_auth_files_test.go`, `internal/api/role_policy_test.go`
 
 `POST providers/pull-models` stays Admin only, because only the edit form uses it. That settles its item in "Left for phase 4" without a change.
 
-- [ ] **Step 1: Write the failing tests.** Add to `TestOnlyAnAdminChangesACredentialProxy`: an Operator who sends `headers` is refused with 403, whatever is in it (D2).
+- [x] **Step 1: Write the failing tests.** Add to `TestOnlyAnAdminChangesACredentialProxy`: an Operator who sends `headers` is refused with 403, whatever is in it (D2).
 
 Add rows to `TestRoleGuard` that refuse an Operator on each route of this table:
 
@@ -282,15 +284,15 @@ Add rows to `TestRoleGuard` that refuse an Operator on each route of this table:
 
 `TestUploadIsAudited`, with a raw upload and a batch of two files: each records one `attempt` of `auth_file.upload` with the names joined by commas, as `auth_file.delete` does, and then `success`, `partial` or `failure`. Nothing reaches CPA when the attempt cannot be recorded.
 
-- [ ] **Step 2: Run them and see them fail**
+- [x] **Step 2: Run them and see them fail**
 
 ```bash
-go test -short ./internal/api -run 'CredentialProxy|RoleGuard|UploadIsAudited'
+go test -short ./internal/api -run 'CredentialSends|RoleGuard|UploadIsAudited'
 ```
 
-- [ ] **Step 3: Implement**, and change the classes in the table. The check on `proxy_url` in `patchManagementAuthFileFields` covers `headers` too. `handleUploadResults` takes the request, because it cannot record an event with a context alone. The upload route gets `@Failure 500` in its Swagger comments. `PUT providers/{id}` stays `accessAdmin` (D1). Its comment in the table names the prompts and client keys too.
-- [ ] **Step 4: Update the records**: the deviation rows for pull request A, and the paragraph on roles in `docs/dev/architecture.md`.
-- [ ] **Step 5: Run the checks for pull request A**
+- [x] **Step 3: Implement**, and change the classes in the table. The check on `proxy_url` in `patchManagementAuthFileFields` covers `headers` too. `handleUploadResults` takes the request, because it cannot record an event with a context alone. The upload route gets `@Failure 500` in its Swagger comments. `PUT providers/{id}` stays `accessAdmin` (D1). Its comment in the table names the prompts and client keys too.
+- [x] **Step 4: Update the records**: the deviation rows for pull request A, and the paragraph on roles in `docs/dev/architecture.md`.
+- [x] **Step 5: Run the checks for pull request A**
 
 ```bash
 go test -short ./...
@@ -304,7 +306,7 @@ golangci-lint run ./internal/...
 pnpm verify
 ```
 
-- [ ] **Step 6: Commit** when approved: `refactor(api): let only an Admin decide where requests go`
+- [x] **Step 6: Commit** when approved: `refactor(api): let only an Admin decide where requests go`
 
 ---
 
@@ -599,7 +601,7 @@ go test -short ./internal/api -run 'People'
 - [ ] **Step 3: Test Firefox and Safari by hand** with the provider of Step 1: sign in, reload, sign out, sign in as somebody else. The first page after a sign-in must not show the sign-in form.
 - [ ] **Step 4: Write the guide**: the settings, the redirect address to register, a table of what each role may do, and these points:
   - Entra ID sends object IDs of groups. Above 200 groups it sends none, so limit the claim to the groups assigned to the application, or use app roles with `OMCPA_OIDC_GROUPS_CLAIM=roles`.
-  - Group changes count from the next sign-in, 12 hours at the latest. Disabling a person counts at once for new requests. A live connection that is already open ends within 5 minutes.
+  - Group changes count from the next sign-in, 12 hours at the latest. Disabling a person counts at once for new requests. A live connection that is already open ends at its next event, or within 5 minutes.
   - A new management key ends company sessions too. Disabling a person and enabling them again ends their sessions alone (D5). Signing out only clears the cookie of that browser.
   - An Operator is trusted with accounts: requests can run through an account that they signed in (D1).
   - The console reaches the provider through its outbound proxy. A provider in the internal network may need an exception there.

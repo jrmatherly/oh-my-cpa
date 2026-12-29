@@ -197,7 +197,7 @@
             "CookieAuth": []
           }
         ],
-        "description": "Subscribe to Server-Sent Events carrying sanitized CPA configuration synchronization updates.",
+        "description": "Subscribe to Server-Sent Events carrying sanitized CPA configuration synchronization updates. Only an Admin receives data and error.",
         "produces": [
           "text/event-stream"
         ],
@@ -1577,7 +1577,7 @@
             "CookieAuth": []
           }
         ],
-        "description": "Subscribe to Server-Sent Events carrying sanitized CPA configuration synchronization updates.",
+        "description": "Subscribe to Server-Sent Events carrying sanitized CPA configuration synchronization updates. Only an Admin receives data and error.",
         "produces": [
           "text/event-stream"
         ],
@@ -2155,7 +2155,7 @@
         "parameters": [
           {
             "type": "boolean",
-            "description": "Include raw key strings (audited fail-closed; refused in demo)",
+            "description": "Include raw key strings (audited fail-closed; Admin only, other roles and the demo get masks)",
             "name": "include_keys",
             "in": "query"
           },
@@ -2853,6 +2853,12 @@
               "$ref": "#/definitions/api.ErrorResponseDTO"
             }
           },
+          "500": {
+            "description": "Internal Server Error",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
           "502": {
             "description": "Bad Gateway",
             "schema": {
@@ -3212,7 +3218,7 @@
             "CookieAuth": []
           }
         ],
-        "description": "Update editable credential fields and verify readback. Send null to reset priority or weight. Custom headers merge by name, with empty values removing individual headers. Only an Admin may send proxy_url.",
+        "description": "Update editable credential fields and verify readback. Send null to reset priority or weight. Custom headers merge by name, with empty values removing individual headers. Only an Admin may send proxy_url or headers.",
         "consumes": [
           "application/json"
         ],
@@ -7601,7 +7607,7 @@
         "parameters": [
           {
             "type": "boolean",
-            "description": "Include raw API keys (audited fail-closed; refused in demo)",
+            "description": "Include raw API keys (audited fail-closed; Admin only, other roles and the demo get masks)",
             "name": "include_keys",
             "in": "query"
           },
@@ -14954,6 +14960,12 @@
               "$ref": "#/definitions/api.ErrorResponseDTO"
             }
           },
+          "403": {
+            "description": "Forbidden",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
           "503": {
             "description": "Service Unavailable",
             "schema": {
@@ -15020,6 +15032,12 @@
               "$ref": "#/definitions/api.ErrorResponseDTO"
             }
           },
+          "403": {
+            "description": "Forbidden",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
           "404": {
             "description": "Not Found",
             "schema": {
@@ -15034,6 +15052,12 @@
           },
           "413": {
             "description": "Request Entity Too Large",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
             "schema": {
               "$ref": "#/definitions/api.ErrorResponseDTO"
             }

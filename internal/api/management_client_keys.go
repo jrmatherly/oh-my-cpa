@@ -109,7 +109,7 @@ type ClientAPIKeyDeleteResponseDTO struct {
 // @Tags ClientKeys
 // @Produce json
 // @Security CookieAuth
-// @Param include_keys query boolean false "Include raw key strings (audited fail-closed; refused in demo)"
+// @Param include_keys query boolean false "Include raw key strings (audited fail-closed; Admin only, other roles and the demo get masks)"
 // @Param If-None-Match header string false "ETag from a previous response (applies when include_keys is false)"
 // @Success 200 {object} ClientAPIKeyListResponseDTO
 // @Success 304 "Not Modified"

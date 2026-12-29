@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -1153,5 +1154,96 @@ func TestManagementAuthFilesProjectsAndValidatesTOSAppealLinks(t *testing.T) {
 		if item.TOSAppealURL != "" || item.TOSAppealURLText != "" {
 			t.Fatalf("%s should drop unsafe/oversized appeal fields, got url=%q text=%q", name, item.TOSAppealURL, item.TOSAppealURLText)
 		}
+	}
+}
+
+func TestUploadIsAudited(t *testing.T) {
+	t.Parallel()
+	var uploads atomic.Int32
+	cpa := newFakeCPA(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "application/json")
+		if request.Method == http.MethodPost && request.URL.Path == "/v8/management/credentials" {
+			uploads.Add(1)
+			body, _ := io.ReadAll(request.Body)
+			if strings.Contains(string(body), "refuse") {
+				writer.WriteHeader(http.StatusBadRequest)
+			}
+		}
+		_, _ = writer.Write([]byte(`{"status":"ok"}`))
+	}))
+	t.Cleanup(cpa.Close)
+	handler, client, baseURL, repo := setupPerfOMCServer(t, &perfCPAGateway{server: cpa}, nil)
+	target := baseURL + "/omc/api/v1/management/auth-files"
+	raw := func(name, body string) int {
+		response, _ := doJSON(t, client, http.MethodPost, target+"?name="+name, body)
+		return response.StatusCode
+	}
+	batch := func(files ...[2]string) int {
+		var body bytes.Buffer
+		form := multipart.NewWriter(&body)
+		for _, file := range files {
+			part, err := form.CreateFormFile("files", file[0])
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, _ = part.Write([]byte(file[1]))
+		}
+		_ = form.Close()
+		response, err := client.Post(target, form.FormDataContentType(), &body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		response.Body.Close()
+		return response.StatusCode
+	}
+	for name, probe := range map[string]struct {
+		upload         func() int
+		status         int
+		target, result string
+	}{
+		"one file":             {func() int { return raw("a.json", `{"type":"x"}`) }, 200, "a.json", "success"},
+		"one file, refused":    {func() int { return raw("a.json", `{"type":"refuse"}`) }, 0, "a.json", "failure"},
+		"two files":            {func() int { return batch([2]string{"a.json", `{}`}, [2]string{"b.json", `{}`}) }, 200, "a.json,b.json", "success"},
+		"two files, one bad":   {func() int { return batch([2]string{"a.json", `{}`}, [2]string{"b.json", `{"a":"refuse"}`}) }, 207, "a.json,b.json", "partial"},
+		"two files, both bad":  {func() int { return batch([2]string{"a.json", `{"a":"refuse"}`}, [2]string{"b.json", `{"a":"refuse"}`}) }, 207, "a.json,b.json", "failure"},
+		"an unusable name too": {func() int { return batch([2]string{"a.json", `{}`}, [2]string{"b.txt", `{}`}) }, 207, "a.json", "partial"},
+	} {
+		status := probe.upload()
+		if probe.status != 0 && status != probe.status || probe.status == 0 && status < 400 {
+			t.Errorf("%s: status %d", name, status)
+		}
+		events, err := repo.ListAuditEvents(t.Context(), 2)
+		if err != nil || len(events) != 2 {
+			t.Fatalf("events %+v, %v", events, err)
+		}
+		for index, result := range []string{probe.result, "attempt"} {
+			if event := events[index]; event.Action != "auth_file.upload" || event.TargetID != probe.target || event.Result != result {
+				t.Errorf("%s: event %d is %+v", name, index, event)
+			}
+		}
+	}
+
+	if _, err := handler.repo.SQL().ExecContext(t.Context(), `
+		CREATE TRIGGER refuse_outcomes BEFORE INSERT ON audit_events WHEN NEW.result <> 'attempt'
+		BEGIN SELECT RAISE(ABORT, 'disk full'); END`); err != nil {
+		t.Fatal(err)
+	}
+	for _, status := range []int{raw("a.json", `{}`), batch([2]string{"a.json", `{}`})} {
+		if status != http.StatusOK {
+			t.Errorf("a finished upload whose outcome was not recorded: status %d", status)
+		}
+	}
+
+	if _, err := handler.repo.SQL().ExecContext(t.Context(), `DROP TABLE audit_events`); err != nil {
+		t.Fatal(err)
+	}
+	before := uploads.Load()
+	for _, status := range []int{raw("a.json", `{}`), batch([2]string{"a.json", `{}`})} {
+		if status != http.StatusInternalServerError {
+			t.Errorf("without a record: status %d", status)
+		}
+	}
+	if uploads.Load() != before {
+		t.Error("an upload without a record reached CPA")
 	}
 }

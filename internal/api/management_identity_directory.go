@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/oh-my-cpa/oh-my-cpa/internal/access"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/cpa/management"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/repository"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/security"
@@ -737,6 +738,7 @@ func (h *Handler) getIdentityDirectory(writer http.ResponseWriter, request *http
 	writer.Header().Set("Cache-Control", "no-store")
 	ctx := request.Context()
 	writeDirectory := func(resp IdentityDirectoryResponse) {
+		resp.Plugins = identityPluginsFor(access.ActorFrom(ctx).Role, resp.Plugins)
 		if !isIdentityDirectoryComplete(resp) {
 			writeJSON(writer, http.StatusOK, resp)
 			return
@@ -768,7 +770,7 @@ func (h *Handler) getIdentityDirectory(writer http.ResponseWriter, request *http
 			return
 		}
 		if errors.Is(err, errIdentityDirectoryIncomplete) && hasIncomplete {
-			writeJSON(writer, http.StatusOK, incompleteSnapshot)
+			writeDirectory(incompleteSnapshot)
 			return
 		}
 	}

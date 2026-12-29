@@ -133,6 +133,9 @@ func classifyCPAFacadeError(err error) (status int, code string, message string,
 
 func writeCPAFacadeError(writer http.ResponseWriter, err error) {
 	status, code, message, reason := classifyCPAFacadeError(err)
+	if _, isReduced := writer.(reducedWriter); isReduced {
+		reason = "" // CPA's words alone, so nothing marks them for the writer to cut
+	}
 	body := map[string]string{"error": message, "code": code}
 	if reason != "" {
 		body["reason"] = reason

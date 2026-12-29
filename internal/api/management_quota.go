@@ -213,6 +213,9 @@ func (h *Handler) getQuotaOverview(writer http.ResponseWriter, request *http.Req
 		writeCPAFacadeError(writer, err)
 		return
 	}
+	if !readsErrorText(access.ActorFrom(request.Context()).Role) {
+		overview.Quotas = withoutQuotaErrors(overview.Quotas)
+	}
 	if overview.degraded {
 		writeJSON(writer, http.StatusOK, overview)
 		return
@@ -1418,6 +1421,9 @@ func (h *Handler) getCredentialQuotaDetail(writer http.ResponseWriter, request *
 		ModelQuotas: projectModelQuotas(targetFile.ModelQuotas),
 		LastRefresh: quotaAttemptDTO(attempt),
 		AutoPause:   autoPause,
+	}
+	if !readsErrorText(access.ActorFrom(ctx).Role) {
+		response.LastRefresh = withoutReadingError(&response.Quota, response.LastRefresh)
 	}
 	writeJSON(writer, http.StatusOK, response)
 }

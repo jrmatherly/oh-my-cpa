@@ -260,6 +260,9 @@ func (h *Handler) getRankingStatus(writer http.ResponseWriter, request *http.Req
 		h.writeRankingError(writer, err)
 		return
 	}
+	if !isAdmin(request.Context()) {
+		status.PendingOAuth = nil // whoever has the link can finish the registration
+	}
 	writeJSON(writer, http.StatusOK, status)
 }
 

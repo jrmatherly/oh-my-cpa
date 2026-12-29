@@ -4,6 +4,8 @@ import (
 	"context"
 	"reflect"
 	"testing"
+
+	"github.com/oh-my-cpa/oh-my-cpa/internal/access"
 )
 
 func TestPutPreferencesWritesAtomically(t *testing.T) {
@@ -109,5 +111,30 @@ func TestReducedMotionPreferenceMigration(t *testing.T) {
 				t.Fatalf("preferences after upgrade = %v, want %v", got, want)
 			}
 		})
+	}
+}
+
+func TestPeopleStayOutOfPreferences(t *testing.T) {
+	t.Parallel()
+	repo, _ := testRepository(t)
+	ctx := context.Background()
+	person := access.Person{ID: access.PersonID("https://id.example", "1"), Issuer: "https://id.example", Subject: "1", Email: "ana@example.test", Role: access.RoleAuditor, SessionsFrom: 5}
+	revision := repo.PreferenceRevision()
+	for range 2 { // the second write replaces the first
+		if err := repo.PutPerson(ctx, person); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if people, err := repo.ListPeople(ctx); err != nil || len(people) != 1 || people[0] != person {
+		t.Fatalf("ListPeople = %+v, %v; want %+v", people, err, person)
+	}
+	if err := repo.DeletePerson(ctx, person.ID); err != nil {
+		t.Fatal(err)
+	}
+	if people, err := repo.ListPeople(ctx); err != nil || len(people) != 0 {
+		t.Fatalf("after deleting: %+v, %v", people, err)
+	}
+	if repo.PreferenceRevision() != revision {
+		t.Fatal("a person counted as a changed preference")
 	}
 }

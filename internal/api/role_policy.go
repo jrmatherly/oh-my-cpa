@@ -39,10 +39,17 @@ func (h *Handler) accessFor(request *http.Request) routeAccess {
 // may not call the route.
 func (h *Handler) serveAs(actor access.Actor, next http.Handler, writer http.ResponseWriter, request *http.Request) {
 	if !slices.Contains(h.accessFor(request), actor.Role) {
-		writeErrorCode(writer, http.StatusForbidden, "role_forbidden", "your role does not allow this")
+		writeRoleForbidden(writer)
 		return
 	}
+	if actor.Role != access.RoleAdmin {
+		writer = reducedWriter{writer}
+	}
 	next.ServeHTTP(writer, request.WithContext(access.WithActor(request.Context(), actor)))
+}
+
+func writeRoleForbidden(writer http.ResponseWriter) {
+	writeErrorCode(writer, http.StatusForbidden, "role_forbidden", "your role does not allow this")
 }
 
 // rolePolicy classifies every route the server registers, by method and chi pattern without
@@ -69,7 +76,16 @@ var rolePolicy = map[string]routeAccess{
 	"GET /robots.txt":                        accessPublic,
 	"HEAD /robots.txt":                       accessPublic,
 
-	// Read: Admin, Operator and Auditor.
+	// Read: Admin, Operator and Auditor. Some of these leave a part out of the reply for a role;
+	// see role_projection.go.
+	"GET /api/events":                                             accessRead,
+	"GET /api/v1/events":                                          accessRead,
+	"GET /api/v1/management/api-keys":                             accessRead,
+	"GET /api/v1/management/identity-directory":                   accessRead,
+	"GET /api/v1/management/providers":                            accessRead,
+	"GET /api/v1/management/ranking/status":                       accessRead,
+	"GET /api/v1/preferences":                                     accessRead,
+	"GET /api/v1/preferences/{key}":                               accessRead,
 	"GET /api/v1/custom-icons":                                    accessRead,
 	"GET /api/v1/custom-icons/{id}/content":                       accessRead,
 	"HEAD /api/v1/custom-icons/{id}/content":                      accessRead,
@@ -138,6 +154,7 @@ var rolePolicy = map[string]routeAccess{
 	"GET /api/v1/usage/routing":                                   accessRead,
 
 	// Operate: Admin and Operator.
+	"PUT /api/v1/preferences/{key}":                                 accessOperate,
 	"POST /api/v1/custom-icons":                                     accessOperate,
 	"POST /api/v1/custom-icons/preview":                             accessOperate,
 	"DELETE /api/v1/custom-icons/{id}":                              accessOperate,
@@ -149,9 +166,7 @@ var rolePolicy = map[string]routeAccess{
 	"POST /api/v1/instances/default/discover":                       accessOperate,
 	"POST /api/v1/management/api-keys":                              accessOperate,
 	"DELETE /api/v1/management/api-keys/{index}":                    accessOperate,
-	"PUT /api/v1/management/api-keys/{index}":                       accessOperate,
 	"DELETE /api/v1/management/auth-files":                          accessOperate,
-	"POST /api/v1/management/auth-files":                            accessOperate,
 	"PUT /api/v1/management/auth-files/display-name":                accessOperate,
 	"PATCH /api/v1/management/auth-files/excluded-models":           accessOperate,
 	"PATCH /api/v1/management/auth-files/fields":                    accessOperate,
@@ -160,7 +175,6 @@ var rolePolicy = map[string]routeAccess{
 	"PATCH /api/v1/management/auth-files/request-scoped-errors":     accessOperate,
 	"PATCH /api/v1/management/auth-files/status":                    accessOperate,
 	"POST /api/v1/management/auth-files/verify":                     accessOperate,
-	"POST /api/v1/management/auth-files/vertex-import":              accessOperate,
 	"PUT /api/v1/management/client-key-aliases":                     accessOperate,
 	"DELETE /api/v1/management/client-key-aliases/{fingerprint}":    accessOperate,
 	"POST /api/v1/management/model-square/refresh-catalogs":         accessOperate,
@@ -172,13 +186,10 @@ var rolePolicy = map[string]routeAccess{
 	"GET /api/v1/management/oauth/siwc/status":                      accessOperate,
 	"POST /api/v1/management/oauth/start":                           accessOperate,
 	"GET /api/v1/management/oauth/status":                           accessOperate,
-	"POST /api/v1/management/providers":                             accessOperate,
 	"POST /api/v1/management/providers/balances/refresh":            accessOperate,
 	"GET /api/v1/management/providers/pending-remaps":               accessOperate,
 	"POST /api/v1/management/providers/pending-remaps/{id}/resolve": accessOperate,
-	"POST /api/v1/management/providers/probe":                       accessOperate,
 	"PATCH /api/v1/management/providers/status":                     accessOperate,
-	"DELETE /api/v1/management/providers/{id}":                      accessOperate,
 	"PUT /api/v1/management/providers/{id}/name":                    accessOperate,
 	"POST /api/v1/management/quota/clear-cooldown":                  accessOperate,
 	"POST /api/v1/management/quota/redeem-credit":                   accessOperate,
@@ -206,29 +217,32 @@ var rolePolicy = map[string]routeAccess{
 	// Audit: Admin and Auditor.
 	"GET /api/v1/management/audit/export": accessAudit,
 
-	// Admin only.
-	// When a delayed configuration write fails, this stream sends what GET /api/v1/management/state returns.
-	"GET /api/events": accessAdmin,
+	// Whoever sets where a connection or a credential sends its requests can receive everybody's
+	// prompts, and a custom header can copy the caller's raw client key.
+	"POST /api/v1/management/auth-files":               accessAdmin,
+	"POST /api/v1/management/auth-files/vertex-import": accessAdmin,
+	"POST /api/v1/management/providers":                accessAdmin,
+	"POST /api/v1/management/providers/probe":          accessAdmin,
+	"DELETE /api/v1/management/providers/{id}":         accessAdmin,
+	"PUT /api/v1/management/providers/{id}":            accessAdmin,
+	// Replaces the text of a client key, so its next holder is the caller's choice.
+	"PUT /api/v1/management/api-keys/{index}": accessAdmin,
 	// The guard does not run on /api/mcp: serveMCP admits only the management key.
-	"DELETE /api/mcp":                             accessAdmin,
-	"GET /api/mcp":                                accessAdmin,
-	"POST /api/mcp":                               accessAdmin,
-	"POST /api/v1/agent/data-rows":                accessAdmin,
-	"GET /api/v1/agent/images/{id}":               accessAdmin,
-	"GET /api/v1/agent/mcp":                       accessAdmin,
-	"GET /api/v1/agent/operations/{id}":           accessAdmin,
-	"POST /api/v1/agent/operations/{id}/decision": accessAdmin,
-	"POST /api/v1/agent/operations/{id}/oauth":    accessAdmin,
-	"POST /api/v1/agent/run":                      accessAdmin,
-	"GET /api/v1/agent/session":                   accessAdmin,
-	"POST /api/v1/agent/session/reset":            accessAdmin,
-	"GET /api/v1/capabilities":                    accessAdmin,
-	"POST /api/v1/capabilities/invoke":            accessAdmin,
-	"GET /api/v1/capabilities/operations/{id}":    accessAdmin,
-	// The same stream as /api/events.
-	"GET /api/v1/events": accessAdmin,
-	// Returns raw keys with ?include_keys=true.
-	"GET /api/v1/management/api-keys":                     accessAdmin,
+	"DELETE /api/mcp":                                     accessAdmin,
+	"GET /api/mcp":                                        accessAdmin,
+	"POST /api/mcp":                                       accessAdmin,
+	"POST /api/v1/agent/data-rows":                        accessAdmin,
+	"GET /api/v1/agent/images/{id}":                       accessAdmin,
+	"GET /api/v1/agent/mcp":                               accessAdmin,
+	"GET /api/v1/agent/operations/{id}":                   accessAdmin,
+	"POST /api/v1/agent/operations/{id}/decision":         accessAdmin,
+	"POST /api/v1/agent/operations/{id}/oauth":            accessAdmin,
+	"POST /api/v1/agent/run":                              accessAdmin,
+	"GET /api/v1/agent/session":                           accessAdmin,
+	"POST /api/v1/agent/session/reset":                    accessAdmin,
+	"GET /api/v1/capabilities":                            accessAdmin,
+	"POST /api/v1/capabilities/invoke":                    accessAdmin,
+	"GET /api/v1/capabilities/operations/{id}":            accessAdmin,
 	"GET /api/v1/management/auth-files/download":          accessAdmin,
 	"GET /api/v1/management/config":                       accessAdmin,
 	"PATCH /api/v1/management/config":                     accessAdmin,
@@ -245,41 +259,33 @@ var rolePolicy = map[string]routeAccess{
 	"GET /api/v1/management/github-token":                 accessAdmin,
 	"PUT /api/v1/management/github-token":                 accessAdmin,
 	"POST /api/v1/management/github-token/test":           accessAdmin,
-	// Carries the full plugin inventory.
-	"GET /api/v1/management/identity-directory":         accessAdmin,
-	"DELETE /api/v1/management/logs":                    accessAdmin,
-	"GET /api/v1/management/logs":                       accessAdmin,
-	"GET /api/v1/management/logs/status":                accessAdmin,
-	"GET /api/v1/management/outbound-proxy":             accessAdmin,
-	"PUT /api/v1/management/outbound-proxy":             accessAdmin,
-	"GET /api/v1/management/plugin-store":               accessAdmin,
-	"POST /api/v1/management/plugin-store/{id}/install": accessAdmin,
-	"GET /api/v1/management/plugins":                    accessAdmin,
-	"GET /api/v1/management/plugins/settings":           accessAdmin,
-	"PUT /api/v1/management/plugins/settings":           accessAdmin,
-	"DELETE /api/v1/management/plugins/{id}":            accessAdmin,
-	"GET /api/v1/management/plugins/{id}/config":        accessAdmin,
-	"PUT /api/v1/management/plugins/{id}/config":        accessAdmin,
-	"PATCH /api/v1/management/plugins/{id}/enabled":     accessAdmin,
-	// Returns raw keys with ?include_keys=true.
-	"GET /api/v1/management/providers": accessAdmin,
+	"DELETE /api/v1/management/logs":                      accessAdmin,
+	"GET /api/v1/management/logs":                         accessAdmin,
+	"GET /api/v1/management/logs/status":                  accessAdmin,
+	"GET /api/v1/management/outbound-proxy":               accessAdmin,
+	"PUT /api/v1/management/outbound-proxy":               accessAdmin,
+	"GET /api/v1/management/plugin-store":                 accessAdmin,
+	"POST /api/v1/management/plugin-store/{id}/install":   accessAdmin,
+	"GET /api/v1/management/plugins":                      accessAdmin,
+	"GET /api/v1/management/plugins/settings":             accessAdmin,
+	"PUT /api/v1/management/plugins/settings":             accessAdmin,
+	"DELETE /api/v1/management/plugins/{id}":              accessAdmin,
+	"GET /api/v1/management/plugins/{id}/config":          accessAdmin,
+	"PUT /api/v1/management/plugins/{id}/config":          accessAdmin,
+	"PATCH /api/v1/management/plugins/{id}/enabled":       accessAdmin,
 	// Sends a stored key to any address the caller names.
-	"POST /api/v1/management/providers/pull-models": accessAdmin,
-	// Can keep a stored key while its address or proxy changes.
-	"PUT /api/v1/management/providers/{id}":              accessAdmin,
+	"POST /api/v1/management/providers/pull-models":      accessAdmin,
 	"POST /api/v1/management/ranking/register/complete":  accessAdmin,
 	"DELETE /api/v1/management/ranking/register/pending": accessAdmin,
 	"POST /api/v1/management/ranking/register/start":     accessAdmin,
 	"POST /api/v1/management/ranking/reset":              accessAdmin,
 	"PUT /api/v1/management/ranking/settings":            accessAdmin,
-	// Carries the sign-in link of a pending registration.
-	"GET /api/v1/management/ranking/status":            accessAdmin,
-	"POST /api/v1/management/ranking/sync":             accessAdmin,
-	"POST /api/v1/management/ranking/withdraw":         accessAdmin,
-	"GET /api/v1/management/request-error-logs":        accessAdmin,
-	"GET /api/v1/management/request-error-logs/{name}": accessAdmin,
-	"GET /api/v1/management/request-logs/{id}":         accessAdmin,
-	"GET /api/v1/management/service-logs":              accessAdmin,
+	"POST /api/v1/management/ranking/sync":               accessAdmin,
+	"POST /api/v1/management/ranking/withdraw":           accessAdmin,
+	"GET /api/v1/management/request-error-logs":          accessAdmin,
+	"GET /api/v1/management/request-error-logs/{name}":   accessAdmin,
+	"GET /api/v1/management/request-logs/{id}":           accessAdmin,
+	"GET /api/v1/management/service-logs":                accessAdmin,
 	// Carries the scalar settings of GET /api/v1/management/config.
 	"GET /api/v1/management/state":                                               accessAdmin,
 	"POST /api/v1/management/system/check-updates":                               accessAdmin,
@@ -329,12 +335,8 @@ var rolePolicy = map[string]routeAccess{
 	"PATCH /api/v1/plugin-host/v8/management/plugin-routes/{id}/*":               accessAdmin,
 	"POST /api/v1/plugin-host/v8/management/plugin-routes/{id}/*":                accessAdmin,
 	"PUT /api/v1/plugin-host/v8/management/plugin-routes/{id}/*":                 accessAdmin,
-	// Include the Playground's conversation and saved prompts, which are stored as preferences.
-	"GET /api/v1/preferences":                                    accessAdmin,
-	"GET /api/v1/preferences/{key}":                              accessAdmin,
-	"PUT /api/v1/preferences/{key}":                              accessAdmin,
-	"GET /api/v1/usage/events/{id}/request-log":                  accessAdmin,
-	"GET /api/v1/{workspace:agent|playground}/runs/active":       accessAdmin,
-	"GET /api/v1/{workspace:agent|playground}/runs/{id}":         accessAdmin,
-	"POST /api/v1/{workspace:agent|playground}/runs/{id}/cancel": accessAdmin,
+	"GET /api/v1/usage/events/{id}/request-log":                                  accessAdmin,
+	"GET /api/v1/{workspace:agent|playground}/runs/active":                       accessAdmin,
+	"GET /api/v1/{workspace:agent|playground}/runs/{id}":                         accessAdmin,
+	"POST /api/v1/{workspace:agent|playground}/runs/{id}/cancel":                 accessAdmin,
 }

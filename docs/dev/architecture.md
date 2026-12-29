@@ -91,9 +91,21 @@ One table, which a test compares with the router, classifies every route: it is 
 names the roles that may call it. The authentication middleware checks the actor's role there before the handler runs
 and answers 403 otherwise. The MCP endpoint does not pass that check, because it admits only
 the management key. A route missing from the table is for Admins only. The management
-key is an Admin, and it is the only sign-in today, so nobody is refused yet. The table sees
-the route and not what the request asks for, so a route that can return or do more than a
-role may see has to check the role in its handler before that role can sign in.
+key is an Admin, and it is the only sign-in today, so nobody is refused yet.
+
+The table sees the route and not what the request asks for. A reply that holds more than one
+of its roles may see is therefore reduced for that role before it leaves the server, and so is
+the snapshot in the HTML page. Raw keys, plugin settings, the Playground's conversation and
+what CPA answered in an error, recorded or not, are for Admins. The error text of a request or a
+credential can quote a prompt, so an Auditor reads only the status and the code. Only an Admin
+sets the address of a connection, uploads a credential file, or changes the proxy or the headers
+of a stored credential, because whoever does can receive everybody's prompts and copy raw client
+keys. An Operator can still sign in an account of their own, through a proxy that they name, and
+requests can then run through it. An Operator is trusted that far.
+
+A session names the management key or a person. A person's role is not in the cookie. It is
+looked up on each request, so disabling or deleting somebody ends their sessions at once, and
+enabling them again does not revive one.
 
 ### Prometheus metrics port
 

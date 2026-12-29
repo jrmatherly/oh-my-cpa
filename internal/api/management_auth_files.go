@@ -13,6 +13,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/oh-my-cpa/oh-my-cpa/internal/access"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/cpa/management"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/operations"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/security"
@@ -340,6 +341,9 @@ func (h *Handler) listManagementAuthFiles(writer http.ResponseWriter, request *h
 		}
 		writeCPAFacadeError(writer, err)
 		return
+	}
+	if !readsErrorText(access.ActorFrom(request.Context()).Role) {
+		resp.Files = withoutStatusMessages(resp.Files)
 	}
 	setStateVersionHeader(writer, stateVersion)
 	h.writePrivateCachedJSON(writer, request, "management-auth-files", resp)

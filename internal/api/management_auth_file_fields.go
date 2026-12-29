@@ -15,7 +15,6 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/oh-my-cpa/oh-my-cpa/internal/access"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/cpa/management"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/security"
 	"golang.org/x/net/http/httpguts"
@@ -151,7 +150,7 @@ type AuthFileFieldsPatchResponseDTO struct {
 }
 
 // @Summary Patch auth file metadata fields
-// @Description Update editable credential fields and verify readback. Send null to reset priority or weight. Custom headers merge by name, with empty values removing individual headers. Only an Admin may send proxy_url.
+// @Description Update editable credential fields and verify readback. Send null to reset priority or weight. Custom headers merge by name, with empty values removing individual headers. Only an Admin may send proxy_url or headers.
 // @Tags AuthFiles
 // @Accept json
 // @Produce json
@@ -220,8 +219,10 @@ func (h *Handler) patchManagementAuthFileFields(writer http.ResponseWriter, requ
 		writeError(writer, http.StatusBadRequest, "no fields to update")
 		return
 	}
-	if _, changesProxy := fields["proxy_url"]; changesProxy && access.ActorFrom(request.Context()).Role != access.RoleAdmin {
-		writeErrorCode(writer, http.StatusForbidden, "role_forbidden", "only an Admin may change the proxy of a credential")
+	_, changesProxy := fields["proxy_url"]
+	_, changesHeaders := fields["headers"]
+	if (changesProxy || changesHeaders) && !isAdmin(request.Context()) {
+		writeErrorCode(writer, http.StatusForbidden, "role_forbidden", "only an Admin may change the proxy or the headers of a credential")
 		return
 	}
 	client, ok := h.managementClientOrError(writer, request)

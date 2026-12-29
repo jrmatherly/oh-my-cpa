@@ -29,12 +29,12 @@ func TestManagerIssuesAndValidatesScopedSession(t *testing.T) {
 	}
 	request := httptest.NewRequest(http.MethodGet, "https://example.test/omc/", nil)
 	request.AddCookie(response.Result().Cookies()[0])
-	if !manager.Valid(request) {
+	if _, ok := manager.Session(request); !ok {
 		t.Fatal("issued cookie was not valid")
 	}
 	request = httptest.NewRequest(http.MethodGet, "https://example.test/omc/", nil)
 	request.AddCookie(&http.Cookie{Name: CookieName, Value: "v2.invalid.invalid.invalid"})
-	if manager.Valid(request) {
+	if _, ok := manager.Session(request); ok {
 		t.Fatal("invalid cookie was accepted")
 	}
 }
@@ -56,7 +56,7 @@ func TestManagerAcceptsShortCpaKeys(t *testing.T) {
 	}
 	request := httptest.NewRequest(http.MethodGet, "http://example.test/omc/", nil)
 	request.AddCookie(response.Result().Cookies()[0])
-	if !manager.Valid(request) {
+	if _, ok := manager.Session(request); !ok {
 		t.Fatal("session issued for a short key was not valid")
 	}
 }
@@ -85,11 +85,11 @@ func TestManagerExpiry(t *testing.T) {
 	}
 	request := httptest.NewRequest(http.MethodGet, "http://example.test/omc/", nil)
 	request.AddCookie(response.Result().Cookies()[0])
-	if !manager.Valid(request) {
+	if _, ok := manager.Session(request); !ok {
 		t.Fatal("fresh cookie was not valid")
 	}
 	manager.now = func() time.Time { return current.Add(13 * time.Hour) }
-	if manager.Valid(request) {
+	if _, ok := manager.Session(request); ok {
 		t.Fatal("expired cookie was accepted")
 	}
 
@@ -107,11 +107,11 @@ func TestManagerExpiry(t *testing.T) {
 	request = httptest.NewRequest(http.MethodGet, "http://example.test/omc/", nil)
 	request.AddCookie(cookie)
 	manager.now = func() time.Time { return current.Add(29 * 24 * time.Hour) }
-	if !manager.Valid(request) {
+	if _, ok := manager.Session(request); !ok {
 		t.Fatal("remembered session ended before its lifetime")
 	}
 	manager.now = func() time.Time { return current.Add(RememberedSessionLifetime + time.Second) }
-	if manager.Valid(request) {
+	if _, ok := manager.Session(request); ok {
 		t.Fatal("remembered session outlived its lifetime")
 	}
 }
@@ -133,10 +133,59 @@ func TestManagerRotationInvalidatesSessions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rotated.Valid(request) {
+	if _, ok := rotated.Session(request); ok {
 		t.Fatal("session survived a management key rotation")
 	}
 	if rotated.KeyMatches("old-cpa-key") {
 		t.Fatal("rotated manager accepted the previous key")
+	}
+}
+
+func TestSessionNamesAPerson(t *testing.T) {
+	t.Parallel()
+	manager, err := New("cpa-management-key", "/omc", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := New("another-key", "/omc", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.UnixMilli(1_800_000_000_123)
+	manager.now = func() time.Time { return start }
+	other.now = manager.now
+	cookieOf := func(issue func(http.ResponseWriter) error) string {
+		t.Helper()
+		recorder := httptest.NewRecorder()
+		if err := issue(recorder); err != nil {
+			t.Fatal(err)
+		}
+		return recorder.Result().Cookies()[0].Value
+	}
+	person := cookieOf(func(w http.ResponseWriter) error { return manager.IssuePerson(w, "ana") })
+	foreign := cookieOf(func(w http.ResponseWriter) error { return other.IssuePerson(w, "ana") })
+	key := cookieOf(func(w http.ResponseWriter) error { return manager.Issue(w, SessionLifetime) })
+	for name, probe := range map[string]struct {
+		cookie string
+		after  time.Duration
+		want   Session
+		isOK   bool
+	}{
+		"management key":      {key, 0, Session{}, true},
+		"stored by v1.12.0":   {"v2.1800003600.AAAAAAAAAAAAAAAAAAAAAA.xYSjj0hmIeDyDZoHozXKPc_SQQpl4uxGpWjE_4Zz0NQ", 0, Session{}, true},
+		"person":              {person, 0, Session{PersonID: "ana", StartedAt: start.UnixMilli()}, true},
+		"changed ID":          {strings.Replace(person, ".ana.", ".bob.", 1), 0, Session{}, false},
+		"signed by another":   {foreign, 0, Session{}, false},
+		"person, 12 hours on": {person, SessionLifetime, Session{}, false},
+		// A key session must not become one of a person, or the reverse, by changing the version.
+		"relabelled": {strings.Replace(person, "v3.", "v2.", 1), 0, Session{}, false},
+	} {
+		manager.now = func() time.Time { return start.Add(probe.after) }
+		request := httptest.NewRequest(http.MethodGet, "http://example.test/omc/", nil)
+		request.AddCookie(&http.Cookie{Name: CookieName, Value: probe.cookie})
+		session, ok := manager.Session(request)
+		if ok != probe.isOK || (ok && session != probe.want) {
+			t.Errorf("%s: %+v, %t; want %+v, %t", name, session, ok, probe.want, probe.isOK)
+		}
 	}
 }
