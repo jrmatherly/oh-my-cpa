@@ -12,7 +12,7 @@ import { claimBrowser, currentPersistenceNamespace, hydrateShellQueryCache, SWR_
 import { AuthGate } from '../src/shared/components/common/AuthGate';
 import { RouteErrorPage } from '../src/shared/components/common/RouteErrorPage';
 import * as chunkRecovery from '../src/shared/utils/chunkRecovery';
-import { api, ApiError } from '../src/shared/api/client';
+import { api, ApiError, type AuthSession } from '../src/shared/api/client';
 import { clearReloadRecoveryState, consumeStandaloneRoute, readAuthShellHint, saveStandaloneRoute, writeAuthShellHint } from '../src/shared/utils/reloadRecovery';
 import { Tooltip } from '../src/shared/components/common/Tooltip';
 import { TooltipContent, TooltipRoot, TooltipTrigger, TOOLTIP_HOVER_GRACE_MS, TOOLTIP_PROTECTED_SWITCH_MS } from '../src/shared/components/ui/tooltip';
@@ -2002,6 +2002,52 @@ describe('AuthGate mobile session continuity', () => {
     }
   });
 
+  it('offers a company account first and says why such a sign-in failed', async () => {
+    const start = 'https://omc.example.test/omc/api/auth/oidc/start';
+    window.__OMCPA_CONFIG__ = { basePath: '/omc', companySignIn: start };
+    window.history.replaceState(null, '', '/omc/usage/events?a=1&b=2#x');
+    const sessionSpy = vi.spyOn(api, 'getSession');
+    try {
+      for (const [error, text] of [
+        [undefined, undefined],
+        [{ code: 'no_role', groups: ['sales', 'everyone'] }, 'None of your groups has a role in this console. The provider sent: sales, everyone'],
+        [{ code: 'no_role' }, 'You are in no group that has a role in this console. Ask your administrator.'],
+        [{ code: 'sign_in_expired' }, 'This sign-in is no longer valid. Start again.'],
+        [{ code: 'something_new' }, 'The console could not complete the sign-in. Ask your administrator to check its log.'],
+      ] as const) {
+        sessionSpy.mockResolvedValue({ authenticated: false, sign_in_error: error && { ...error, groups: 'groups' in error ? [...error.groups] : undefined } });
+        const view = renderWithOmc(<ThemeProvider><AuthGate><div /></AuthGate></ThemeProvider>);
+        const company = await screen.findByText('Sign in with your company account');
+        expect(company.closest('a')?.getAttribute('href')).toBe(`${start}?return_to=${encodeURIComponent('/omc/usage/events?a=1&b=2#x')}`);
+        expect(screen.getByLabelText('Management key')).toBeTruthy();
+        if (text) expect(screen.getByText(text)).toBeTruthy();
+        view.unmount();
+      }
+    } finally {
+      window.history.replaceState(null, '', '/');
+      sessionSpy.mockRestore();
+      clearReloadRecoveryState();
+    }
+  });
+
+  it('keeps the reason of a failed company sign-in when another request learns first that nobody is signed in', async () => {
+    let answer: (session: AuthSession) => void = () => undefined;
+    window.__OMCPA_CONFIG__ = { companySignIn: 'https://omc.example.test/api/auth/oidc/start' };
+    const sessionSpy = vi.spyOn(api, 'getSession').mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('{"error":"no"}', { status: 401 }));
+    try {
+      renderWithOmc(<ThemeProvider><AuthGate><div /></AuthGate></ThemeProvider>);
+      await act(async () => { await api.getHealth().catch(() => undefined); await api.getPlugins().catch(() => undefined); });
+      await screen.findByLabelText('Management key');
+      await act(async () => { answer({ authenticated: false, sign_in_error: { code: 'person_disabled' } }); });
+      expect(screen.getByText('Your access to this console is disabled. Ask your administrator.')).toBeTruthy();
+    } finally {
+      sessionSpy.mockRestore();
+      fetchSpy.mockRestore();
+      clearReloadRecoveryState();
+    }
+  });
+
   it('requires a password before signing in to a normal deployment', async () => {
     const sessionSpy = vi.spyOn(api, 'getSession').mockResolvedValue({ authenticated: false });
     const loginSpy = vi.spyOn(api, 'login');
@@ -2014,6 +2060,7 @@ describe('AuthGate mobile session continuity', () => {
       const keyInput = await screen.findByLabelText('Management key');
       expect(keyInput.hasAttribute('required')).toBe(true);
       expect(screen.getByRole('button', { name: 'Sign in' })).toBeTruthy();
+      expect(screen.queryByText('Sign in with your company account')).toBeNull();
       fireEvent.submit(keyInput.closest('form')!);
       expect(await screen.findByRole('alert')).toBeTruthy();
       expect(loginSpy).not.toHaveBeenCalled();

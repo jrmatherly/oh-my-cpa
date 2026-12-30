@@ -176,6 +176,14 @@ export const DOCS_SECTIONS = [
         },
       },
       {
+        slug: 'company-sign-in',
+        source: { en: 'docs/operate/company-sign-in.md' },
+        title: { en: 'Company sign-in' },
+        description: {
+          en: 'Let people sign in with a company account and give them a role by their groups.',
+        },
+      },
+      {
         slug: 'time-zone',
         source: { en: 'docs/operate/time-zone.md' },
         title: { en: 'Time zone' },

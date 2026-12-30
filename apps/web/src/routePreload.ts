@@ -37,6 +37,7 @@ import {
   loadModelSquarePage,
   loadLogsPage,
   loadAuditPage,
+  loadPeoplePage,
   loadConfigPage,
   loadOAuthManagementPage,
   loadLegacyOAuthManagementRedirect,
@@ -533,6 +534,7 @@ export const ROUTE_DESCRIPTORS: readonly RouteDescriptor[] = [
     preloadChunk: loadAuditPage,
     prefetchData: prefetchAuditData,
   },
+  { path: '/people', priority: 'normal', loadingBody: 'table', preloadChunk: loadPeoplePage },
   {
     path: '/config',
     priority: 'high',

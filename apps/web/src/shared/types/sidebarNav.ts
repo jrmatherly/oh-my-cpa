@@ -90,6 +90,7 @@ export const STATIC_NAV_GROUP_SPECS: readonly NavGroupSpec[] = [
     items: [
       { key: '/config', labelKey: 'nav.config', skeletonWidth: 58 },
       { key: '/omc-settings', labelKey: 'nav.omc_settings', skeletonWidth: 62 },
+      { key: '/people', labelKey: 'nav.people', skeletonWidth: 46 },
       { key: '/system', labelKey: 'nav.system', skeletonWidth: 56 },
     ],
   },

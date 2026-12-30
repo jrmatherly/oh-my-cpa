@@ -14,6 +14,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/access"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/auth"
+	"github.com/oh-my-cpa/oh-my-cpa/internal/config"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/repository"
 )
 
@@ -205,9 +206,13 @@ func peopleHandler(t *testing.T) *Handler {
 // signInAs stores a person with a role and returns their ID and the cookie of their session.
 func signInAs(t *testing.T, handler *Handler, role access.Role) (string, *http.Cookie) {
 	t.Helper()
+	if handler.company == nil {
+		handler.cfg.Company = &config.CompanyConfig{}
+		handler.setUpCompanySignIn()
+	}
 	person, err := handler.people.SignIn(context.Background(), access.Person{
 		Issuer: "https://id.example", Subject: t.Name() + string(role), Email: string(role) + "@example.test", Name: "Ana", Role: role,
-	})
+	}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

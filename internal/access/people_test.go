@@ -63,7 +63,7 @@ func newPeopleFixture(t *testing.T) *peopleFixture {
 func (f *peopleFixture) signIn(person Person) (Person, int64) {
 	f.t.Helper()
 	f.clock = f.clock.Add(time.Second)
-	stored, err := f.SignIn(context.Background(), person)
+	stored, err := f.SignIn(context.Background(), person, nil)
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -125,7 +125,7 @@ func TestPeople(t *testing.T) {
 		if _, err := people.SetDisabled(ctx, stored.ID, true); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := people.SignIn(ctx, ana); !errors.Is(err, ErrPersonDisabled) {
+		if _, err := people.SignIn(ctx, ana, nil); !errors.Is(err, ErrPersonDisabled) {
 			t.Fatalf("sign-in: %v", err)
 		}
 		if !people.List()[0].IsDisabled {
@@ -136,11 +136,11 @@ func TestPeople(t *testing.T) {
 
 	t.Run("a sign-in without a role", func(t *testing.T) {
 		people := newPeopleFixture(t)
-		if _, err := people.SignIn(ctx, withoutRole); !errors.Is(err, ErrNoRole) || len(people.store.people) != 0 {
+		if _, err := people.SignIn(ctx, withoutRole, nil); !errors.Is(err, ErrNoRole) || len(people.store.people) != 0 {
 			t.Fatalf("unknown person: %v, stored %+v", err, people.store.people)
 		}
 		stored, startedAt := people.signIn(ana)
-		if _, err := people.SignIn(ctx, withoutRole); !errors.Is(err, ErrNoRole) || people.store.people[stored.ID].Role != "" {
+		if _, err := people.SignIn(ctx, withoutRole, nil); !errors.Is(err, ErrNoRole) || people.store.people[stored.ID].Role != "" {
 			t.Fatalf("known person: %v, stored %+v", err, people.store.people)
 		}
 		people.wantSession(stored.ID, startedAt, false)
@@ -182,7 +182,7 @@ func TestPeople(t *testing.T) {
 			}
 		},
 		"without a role": func(t *testing.T, people *peopleFixture, _ string) {
-			if _, err := people.SignIn(ctx, withoutRole); !errors.Is(err, ErrNoRole) {
+			if _, err := people.SignIn(ctx, withoutRole, nil); !errors.Is(err, ErrNoRole) {
 				t.Fatal(err)
 			}
 		},
@@ -204,7 +204,7 @@ func TestPeople(t *testing.T) {
 		people.store.err = errors.New("disk full")
 		promoted := ana
 		promoted.Role = RoleAdmin
-		_, signInErr := people.SignIn(ctx, promoted)
+		_, signInErr := people.SignIn(ctx, promoted, nil)
 		_, disableErr := people.SetDisabled(ctx, stored.ID, true)
 		for _, err := range []error{signInErr, disableErr, people.Delete(ctx, stored.ID)} {
 			if !errors.Is(err, people.store.err) {
@@ -232,7 +232,7 @@ func TestPeople(t *testing.T) {
 		people.store.entered, people.store.release = make(chan struct{}), make(chan struct{})
 		done := make(chan error)
 		go func() {
-			_, err := people.SignIn(ctx, Person{Issuer: ana.Issuer, Subject: "2", Role: RoleAuditor})
+			_, err := people.SignIn(ctx, Person{Issuer: ana.Issuer, Subject: "2", Role: RoleAuditor}, nil)
 			done <- err
 		}()
 		<-people.store.entered

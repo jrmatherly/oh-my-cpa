@@ -8,10 +8,12 @@ import { api, ApiError, setUnauthorizedHandler, type AuthSession } from '../../a
 import { admitSession, hasAuthenticatedBootstrap, readSpaBootstrap } from '../../api/bootstrap';
 import { armAuthenticatedQueryPersistence, clearPersistedQueryCache, hydrateShellQueryCache } from '../../api/queryPersistence';
 import { useQueryClient } from '@tanstack/react-query';
-import { useI18n, useT } from '../../i18n';
+import { useI18n, useT, type TFunc } from '../../i18n';
+import type { MessageKey } from '../../i18n/catalog';
 import { BrandArtwork } from './BrandArtwork';
 import { PreferenceMenus } from './PreferenceMenus';
 import { ShellLoading } from './ShellLoading';
+import { getAppConfig } from '../../types/config';
 import { isDemoMode } from '../../types/demoMode';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle';
 import { useToast } from '../feedback';
@@ -63,6 +65,31 @@ function enterConsole(update: () => void): void {
 
 const PASSWORD_MANAGER_ACCOUNT = 'management-key';
 
+const COMPANY_ERRORS: Readonly<Record<string, MessageKey>> = {
+  provider_unavailable: 'auth.company_provider_unavailable',
+  sign_in_expired: 'auth.company_sign_in_expired',
+  provider_refused: 'auth.company_provider_refused',
+  token_invalid: 'auth.company_token_invalid',
+  groups_missing: 'auth.company_groups_missing',
+  groups_overage: 'auth.company_groups_overage',
+  person_disabled: 'auth.company_person_disabled',
+  too_many_attempts: 'auth.company_too_many_attempts',
+};
+
+function companyErrorText(t: TFunc, error: AuthSession['sign_in_error']): string | undefined {
+  if (!error) return undefined;
+  if (error.code === 'no_role') {
+    return error.groups?.length ? t('auth.company_no_role', { groups: error.groups.join(', ') }) : t('auth.company_no_role_no_groups');
+  }
+  return t(COMPANY_ERRORS[error.code] ?? 'auth.company_internal');
+}
+
+/** Where the company button leads: back to this page, as a sign-in with the key stays on it. */
+function companySignInHref(start: string): string {
+  const { pathname, search, hash } = window.location;
+  return `${start}?return_to=${encodeURIComponent(pathname + search + hash)}`;
+}
+
 const AUTH_PLACEHOLDERS = [
   { width: '78%', height: 28, className: `placeholder-title ${styles['placeholder-title']}` },
   { width: '64%', className: `placeholder-line ${styles['placeholder-subtitle']}` },
@@ -79,6 +106,7 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const toast = useToast();
   const queryClient = useQueryClient();
   const isDemo = isDemoMode();
+  const { companySignIn } = getAppConfig();
   const [bootstrappedAuth] = React.useState<boolean>(() => !isDemo && hasAuthenticatedBootstrap());
   const [status, setStatus] = React.useState<'loading' | 'authenticated' | 'reconnecting' | 'unauthenticated'>(() => (
     bootstrappedAuth ? 'authenticated' : 'loading'
@@ -91,6 +119,7 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const [isRetryingSession, setIsRetryingSession] = React.useState(false);
   useDocumentTitle(status === 'unauthenticated' ? t('auth.submit') : null);
   const [error, setError] = React.useState<string>();
+  const [companyError, setCompanyError] = React.useState<AuthSession['sign_in_error']>();
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const isSubmittingRef = React.useRef(false);
   const [isKeptSignedIn, setIsKeptSignedIn] = React.useState(readKeepSignedIn);
@@ -182,6 +211,8 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
     const runAttempt = async (attempt: number): Promise<void> => {
       try {
         const session = await api.getSession();
+        // The server says this once, and another request's 401 may already have ended this check.
+        if (session.sign_in_error) setCompanyError(session.sign_in_error);
         if (checkGenerationRef.current !== generation) return;
         if (!session.authenticated) {
           enterUnauthenticated(undefined);
@@ -276,6 +307,7 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
     isSubmittingRef.current = true;
     setIsSubmitting(true);
     setError(undefined);
+    setCompanyError(undefined);
     try {
       const session = await api.login(values.password, isKeptSignedIn);
       forgetGatewayCredential();
@@ -321,6 +353,7 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
   if (status === 'loading' && hasInitialShellHint) return <ShellLoading />;
 
   const isLoading = status === 'loading';
+  const signInFailure = error ?? companyErrorText(t, companyError);
   const isReconnecting = status === 'reconnecting';
   // The stage is up while the session is still being checked, so its entrance has played by the time
   // the form can be used; returning visitors, who have a session, see the shell skeleton instead.
@@ -379,8 +412,22 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
           ) : (
             <>
               <h1 id="auth-title" className={`terminal-title auth-title ${styles['rise']}`} style={rise(0)}><ScrambleText text={t('auth.title')} /></h1>
-              <p className={`${styles['subtitle']} ${styles['rise']}`} style={rise(1)}>{swap(t('auth.subtitle'))}</p>
-              {error && <Notice tone="error" description={error} className="auth-alert" />}
+              {companySignIn ? (
+                <>
+                  {signInFailure && <Notice tone="error" description={signInFailure} className="auth-alert" />}
+                  <div className={`${styles['company']} ${styles['rise']}`} style={rise(1)}>
+                    <Button variant="primary" size="lg" block href={companySignInHref(companySignIn)}>
+                      {swap(t('auth.company_submit'))}
+                    </Button>
+                  </div>
+                  <p className={`${styles['subtitle']} ${styles['rise']}`} style={rise(1)}>{swap(t('auth.company_or_key'))}</p>
+                </>
+              ) : (
+                <>
+                  <p className={`${styles['subtitle']} ${styles['rise']}`} style={rise(1)}>{swap(t('auth.subtitle'))}</p>
+                  {error && <Notice tone="error" description={error} className="auth-alert" />}
+                </>
+              )}
               {isDemo && <Notice tone="info" description={t('demo.login_hint')} className="auth-alert" />}
               <form
                 className="auth-form"
@@ -414,7 +461,7 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
                     ref={inputRef}
                     id="auth-password"
                     size="lg"
-                    autoFocus
+                    autoFocus={!companySignIn}
                     name="password"
                     required={!isDemo}
                     value={password}
@@ -446,7 +493,7 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 </div>
                 <div className={styles['rise']} style={rise(4)}>
                   <Button
-                    variant="primary"
+                    variant={companySignIn ? 'secondary' : 'primary'}
                     size="lg"
                     type="submit"
                     block

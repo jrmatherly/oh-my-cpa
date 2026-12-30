@@ -46,6 +46,8 @@ export const ModelSquarePage = lazyRoute(loadModelSquarePage);
 export const loadLogsPage = createNamedLoader(() => import('./features/logs/LogsPage'), 'LogsPage');
 export const LogsPage = lazyRoute(loadLogsPage);
 
+export const loadPeoplePage = createNamedLoader(() => import('./features/people/PeoplePage'), 'PeoplePage');
+export const PeoplePage = lazyRoute(loadPeoplePage);
 export const loadAuditPage = createNamedLoader(() => import('./features/audit/AuditPage'), 'AuditPage');
 export const AuditPage = lazyRoute(loadAuditPage);
 

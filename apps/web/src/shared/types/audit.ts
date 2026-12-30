@@ -68,7 +68,7 @@ export function auditSearchParams(filters: AuditFilters, now = Date.now()): URLS
  * one action prefix: OAuth sign-ins and credential file edits are the same credentials.
  */
 export const AUDIT_CATEGORIES: Readonly<Record<string, readonly string[]>> = {
-  access: ['auth'],
+  access: ['auth', 'person'],
   keys: ['api_key', 'client_key'],
   providers: ['provider', 'model_catalog'],
   credentials: ['auth_file', 'oauth', 'oauth_model_alias', 'oauth_excluded_models', 'oauth_request_scoped_errors', 'cpa_credential'],

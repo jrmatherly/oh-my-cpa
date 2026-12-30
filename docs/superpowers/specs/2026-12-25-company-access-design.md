@@ -1,6 +1,6 @@
 # Company access: people, roles and load
 
-**Status:** proposed on 2026-12-25 and reviewed against the code the same day. The owner's decisions below are settled. Phases 1 to 3 are done, by the plans `docs/superpowers/plans/completed/2026-12-25-console-load.md`, `docs/superpowers/plans/completed/2026-12-26-audit-actor-and-roles.md` and `docs/superpowers/plans/completed/2026-12-26-gateway-identity-trial.md`. Phase 3 was a trial, and its plugin was not kept as code. Phase 4 is partly built, by the plan `docs/superpowers/plans/2026-12-27-company-sign-in.md`: the roles are done, and company sign-in is not. Phases 5 to 7 are not built.
+**Status:** proposed on 2026-12-25 and reviewed against the code the same day. The owner's decisions below are settled. Phases 1 to 3 are done, by the plans `docs/superpowers/plans/completed/2026-12-25-console-load.md`, `docs/superpowers/plans/completed/2026-12-26-audit-actor-and-roles.md` and `docs/superpowers/plans/completed/2026-12-26-gateway-identity-trial.md`. Phase 3 was a trial, and its plugin was not kept as code. Phase 4 is built, by the plan `docs/superpowers/plans/2026-12-27-company-sign-in.md`. Phases 5 to 7 are not built.
 
 ## Goal
 
@@ -112,7 +112,7 @@ L1 without L2 made the test slower, because every console repeated the scan in p
 
 ### People
 
-Each person is one row in the existing `ui_preferences` table, with the key `access.person.<id>` and a JSON value. It holds the sign-in issuer and subject, the email, the display name, the role, a disabled mark, the last sign-in, and the callers that belong to the person.
+Each person is one row in the existing `ui_preferences` table, with the key `access_person_<id>` and a JSON value. It holds the sign-in issuer and subject, the email, the display name, the role, a disabled mark, the last sign-in and the time from which sessions count. Phases 5 and 6 add the callers that belong to the person.
 
 A caller is the fingerprint that every usage record and total already stores as `api_group_key`. A person can have several: one for each CPA key, and one for the gateway. Usage tables do not change. A person's usage is the usage of their fingerprints.
 
@@ -138,7 +138,7 @@ This part comes first, because every later part needs it.
 - The session cookie names nobody today, and `auth.Valid` answers only yes or no. A new cookie version carries the kind of session and the person's ID. One function returns the actor and replaces `Valid` everywhere it is called: the API, the HTML page, the agent and the dashboard cache. The old version keeps meaning management key.
 - The cookie's signing secret comes from the management key. A new key therefore ends company sessions too, and company sign-in needs a configured management key. Both are true of today's sessions.
 - A person whose groups match no role is refused, and the page says which groups the provider sent. With several matches, the highest role counts, in the order Admin, Operator, Auditor, User.
-- A company session lasts 12 hours at most, because group changes are read only at sign-in. The server reads the person's row on each request, so disabling a person works at once. The row also stores the time from which sessions count, so an older cookie stays refused after the person is enabled again or signs in anew (D5).
+- A company session lasts 12 hours at most, because group changes are read only at sign-in. The server reads the person's row on each request, so disabling a person works at once. The row also stores the time from which sessions count, so an older cookie stays refused after the person is enabled again or signs in anew (D5). Signing out moves that time too, and so ends the person's sessions in every browser.
 - The session cookie is `SameSite=Strict`. A browser does not send such a cookie on the redirect back from the provider. The sign-in attempt needs its own short-lived `Lax` cookie, and the callback must end on a page of the console that then loads the app.
 
 ### Roles

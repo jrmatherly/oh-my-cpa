@@ -18,6 +18,7 @@ import plugins from './plugins';
 import system from './system';
 import settings from './settings';
 import routing from './routing';
+import people from './people';
 
 export default {
   ...shell,
@@ -40,4 +41,5 @@ export default {
   ...system,
   ...settings,
   ...routing,
+  ...people,
 };

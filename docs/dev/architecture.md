@@ -92,7 +92,8 @@ One table, which a test compares with the router, classifies every route: it is 
 names the roles that may call it. The authentication middleware checks the actor's role there before the handler runs
 and answers 403 otherwise. The MCP endpoint does not pass that check, because it admits only
 the management key. A route missing from the table is for Admins only. The management
-key is an Admin, and it is the only sign-in today, so nobody is refused yet.
+key is an Admin. People sign in with a company account, and the groups in their ID token decide
+their role ([Company sign-in](../operate/company-sign-in.md)).
 
 The table sees the route and not what the request asks for. A reply that holds more than one
 of its roles may see is therefore reduced for that role before it leaves the server, and so is
@@ -107,8 +108,14 @@ requests can then run through it. An Operator is trusted that far.
 
 A session names the management key or a person. A person's role is not in the cookie. It is
 looked up on each request, so disabling or deleting somebody ends their sessions for every new
-request, and enabling them again does not revive one. An open stream of configuration events
-ends at its next event.
+request, and enabling them again does not revive one. Signing out ends all sessions of the person,
+because a signed cookie cannot be withdrawn by itself. No person's session counts while
+company sign-in is off. An open stream of configuration events ends at its next event.
+
+The session cookie is `SameSite=Strict`, and a browser does not send it on a redirect that comes
+from the provider's site. The callback therefore answers with a small page that leads on to the
+console. What the browser carries to the provider and back is signed, belongs to one attempt and
+sits in a `Lax` cookie of its own.
 
 ### Prometheus metrics port
 

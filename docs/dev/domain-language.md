@@ -99,6 +99,9 @@ request logs and OMC's service logs.
 **Actor**: Who an audit event says acted: a person, the shared management key, or the
 system itself.
 
+**Person**: Somebody who signed in with a company account. The provider's issuer and subject
+identify them; the name, the email and the role are what the provider said last.
+
 **Updater**: What applies product updates: a separate Docker-authorized process, or the
 console itself on a native install.
 An **Update Check** only observes releases; it does not install them.

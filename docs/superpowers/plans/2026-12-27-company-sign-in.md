@@ -10,7 +10,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-25-company-access-design.md`, phase 4 (sections "People", "Sign-in" and "Roles"). The work list is "Left for phase 4" in `docs/superpowers/plans/completed/2026-12-26-audit-actor-and-roles.md`.
 
-**Status:** pull requests A (Tasks 1 to 4) and B (Tasks 5 and 6) were built on 2026-12-29, and the rest is not built. The plan was proposed on 2026-12-27 and reviewed against the code the same day. D1 to D6 were researched again later that day, and the owner accepted the answers below. Two fresh reviews then checked the tasks against the code, and their confirmed findings are in the text.
+**Status:** pull requests A (Tasks 1 to 4) and B (Tasks 5 and 6) were built on 2026-12-29, and C (Tasks 7 to 10) on 2026-12-30. A check in the real Safari is left. The plan was proposed on 2026-12-27 and reviewed against the code the same day. D1 to D6 were researched again later that day, and the owner accepted the answers below. Two fresh reviews then checked the tasks against the code, and their confirmed findings are in the text.
 
 ## Order
 
@@ -449,6 +449,35 @@ pnpm build && pnpm verify:browser:smoke
 
 ## Pull request C: company sign-in
 
+### Corrected on 2026-12-30
+
+The owner approved these changes after a review against the code, the current standards and three browser engines. They are part of the tasks below, and where a task says something else, this list counts.
+
+**Gaps left from pull request B, fixed first:**
+
+- "Show all" and "Reset order" of the sidebar leave alone what the role cannot see.
+- The identity directory names a plugin for every role. The button to a plugin's own page stays for Admins only, and an Operator starts the sign-in from the same panel.
+- When somebody else takes the browser, the other tabs reload even with unsaved work (`queryPersistence.ts`).
+
+**Task 7:**
+
+- The time limit for the provider belongs to the HTTP client and not only to the request. `go-oidc` shares one request for the signing keys and removes the caller's limit from it. In a test, one hanging request blocked every later sign-in.
+- `Begin` and `Finish` share the discovery, because the console can restart between the two.
+- `SignInError.Cause` holds the provider's error code or the HTTP status, never its text, which can name a person.
+- `OMCPA_OIDC_ISSUER` is compared exactly, with its trailing slash. An `OMCPA_PUBLIC_URL` that is not an absolute `http` or `https` address counts as a problem. An `http://` issuer may also be `localhost`.
+- `email_verified` can be missing (Entra ID) or a text. Only a value that says "false" removes the email.
+
+**Task 8:**
+
+- `actorOf` refuses a person while company sign-in is off. Turned on again, it accepts a session that is younger than 12 hours.
+- Signing out ends all sessions of that person (ASVS 5.0, 7.4.1). It uses the time from D5.
+- The button starts at `OMCPA_PUBLIC_URL`, because the cookie of the attempt belongs to one host. `companySignIn` in the page is therefore the address of the start route, or empty.
+- `return_to` is refused above 1,024 bytes, with a control character, with a `..` segment, and below `/api/`. Browsers dropped a cookie of 4,100 bytes. The groups in the error cookie have a total limit of 2,048 bytes.
+- The callback has 45 seconds in total and extends the write limit of the server, as the sign-in for backups does.
+- Four exchanges run at a time. Failures after the check of the token count per person in a limiter of their own, and a locked person adds no more audit events. The code is `too_many_attempts`.
+
+**Not added:** signing out at the provider, a `prompt` setting and an inactivity limit. Support for the first two differs between providers. The guide says what this means on a shared computer.
+
 ### Task 7: Settings and the exchange with the provider
 
 **Files:**
@@ -488,8 +517,8 @@ func (c *Company) Finish(ctx context.Context, attempt Attempt, state, code strin
 
 Codes: `provider_unavailable`, `sign_in_expired`, `provider_refused`, `token_invalid`, `groups_missing`, `groups_overage`. Task 8 adds `no_role` and `person_disabled`.
 
-- [ ] **Step 1: Write the failing tests for the settings.** `TestCompanySettings`: no issuer gives nil and no problem. An issuer without a client ID, a client secret, a role group, `OMCPA_PUBLIC_URL` or `OMCPA_CPA_MANAGEMENT_KEY` gives nil and a problem that names the variable. The management key is needed because it signs the cookie. An `http://` issuer that is not on a loopback address gives nil and a problem too. Demo mode gives nil and no problem. In no case does `Load` return an error. A problem never contains the secret.
-- [ ] **Step 2: Write the failing tests for the exchange.** `TestCompanySignIn` runs a provider in the test, with `httptest` and an RSA key: discovery, keys and a token route that checks the PKCE verifier.
+- [x] **Step 1: Write the failing tests for the settings.** `TestCompanySettings`: no issuer gives nil and no problem. An issuer without a client ID, a client secret, a role group, `OMCPA_PUBLIC_URL` or `OMCPA_CPA_MANAGEMENT_KEY` gives nil and a problem that names the variable. The management key is needed because it signs the cookie. An `http://` issuer that is not on a loopback address gives nil and a problem too. Demo mode gives nil and no problem. In no case does `Load` return an error. A problem never contains the secret.
+- [x] **Step 2: Write the failing tests for the exchange.** `TestCompanySignIn` runs a provider in the test, with `httptest` and an RSA key: discovery, keys and a token route that checks the PKCE verifier.
 
 | Case | Expected |
 | --- | --- |
@@ -503,15 +532,15 @@ Codes: `provider_unavailable`, `sign_in_expired`, `provider_refused`, `token_inv
 | A wrong nonce, audience, issuer or signature, or an expired token | `token_invalid` |
 | The provider is down during `Begin`, and back for the second call | `provider_unavailable`, then success |
 
-- [ ] **Step 3: Run them and see them fail**
+- [x] **Step 3: Run them and see them fail**
 
 ```bash
 go test -short ./internal/config ./internal/auth -run 'Company'
 ```
 
-- [ ] **Step 4: Implement.** Discovery runs on the first `Begin`, one at a time. A success is kept, and a failure for 10 seconds, so an outage does not make every click wait. An attempt lasts 10 minutes. Each call to the provider has a limit of 10 seconds. The state, the nonce and the verifier have 32 random bytes each.
-- [ ] **Step 5: Run** the command of Step 3 again. Expected: pass. Then run `go mod tidy` and check that `go.mod` gained only `go-oidc` and `go-jose`.
-- [ ] **Step 6: Commit** when approved: `feat(api): read company sign-in settings and check the provider's token`
+- [x] **Step 4: Implement.** Discovery runs on the first `Begin` or `Finish`, one at a time. A success is kept, and a failure for 10 seconds, so an outage does not make every click wait. An attempt lasts 10 minutes. Each call to the provider has a limit of 10 seconds. The state, the nonce and the verifier have 32 random bytes each.
+- [x] **Step 5: Run** the command of Step 3 again. Expected: pass. Then run `go mod tidy` and check that `go.mod` gained only `go-oidc` and `go-jose`.
+- [x] **Step 6: Commit** when approved: `feat(api): read company sign-in settings and check the provider's token`
 
 ---
 
@@ -534,14 +563,14 @@ go test -short ./internal/config ./internal/auth -run 'Company'
 | `omc_sign_in`, the sealed attempt | `<base>/api/auth/oidc/` | `Lax`, `HttpOnly` | 10 minutes, removed by the callback whose state matches |
 | `omc_sign_in_error`, a sealed code and groups | `<base>/api/auth/` | `Strict`, `HttpOnly` | 1 minute, removed when the session route reads it |
 
-- [ ] **Step 1: Write the failing test**, `TestCompanySignInRoutes`, through the real router with the provider of Task 7, moved to a shared test helper:
+- [x] **Step 1: Write the failing test**, `TestCompanySignInRoutes`, through the real router with the provider of Task 7, moved to a shared test helper:
 
   - A full sign-in ends in a 200 page with `<meta http-equiv="refresh">` to the return address, a `Strict` session cookie, and `Cache-Control: no-store`. The session route then gives the role and the name.
   - The redirect address is the scheme and host of `OMCPA_PUBLIC_URL` plus the base path. Test it with and without a base path. It never uses the `Host` of the request, so do not call `consoleURL`, which falls back to it.
   - `return_to` accepts only a path below the base path. `//evil.example`, `/\evil.example`, `https://evil.example` and an empty value lead to the base path. The page escapes the address: `return_to` with `"><script>` adds no markup.
   - Each code from Task 7, plus `no_role` and `person_disabled`, issues no session and returns to the console. The next session reply holds the code, and the one after it does not. `no_role` also holds the groups: at most 20, each cut to 64 characters. The URL and the log hold no group, email or token.
   - Two sign-ins start in one browser. The callback of the first gives `sign_in_expired` and leaves the cookie of the second, which works.
-  - A callback for a second time gives `sign_in_expired`.
+  - A callback for a second time in the same browser gives `sign_in_expired`.
   - A success records `auth.login` in the name of the person, with `method: company`. When it cannot be recorded, no session is issued.
   - A failure after the token was checked (`groups_missing`, `groups_overage`, `no_role`, `person_disabled`) records `auth.login` without an actor, with the code. The other failures only go to the log, because anybody can cause them without signing in, and the audit log is never deleted.
   - Ten failed company sign-ins from one address do not lock the management key.
@@ -549,17 +578,17 @@ go test -short ./internal/config ./internal/auth -run 'Company'
   - With a wrong issuer the console starts, and a sign-in with the management key works.
   - `h.people` is nil when the people could not be loaded, and its methods other than `Actor` then panic. The sign-in ends with a clear error code instead.
 
-- [ ] **Step 2: Run it and see it fail**
+- [x] **Step 2: Run it and see it fail**
 
 ```bash
 go test -short ./internal/api -run 'CompanySignIn'
 ```
 
-- [ ] **Step 3: Implement.** `app.go` logs `CompanyProblem` as an error. Calls to the provider use the handler's outbound transport, as other calls of the console do.
-- [ ] **Step 4: Write the failing component test.** With `companySignIn: false` the page is as today. With `true` it has the primary button "Sign in with your company account" above the form, and a click opens `/api/auth/oidc/start` with the current path, query and hash as `return_to`, as a sign-in with the management key keeps them. The form's button is then secondary. Each code has its own text. `no_role` lists the groups, or says that the provider sent none.
-- [ ] **Step 5: Implement the button and the texts.** Signing out clears the console's cookie only, and the page does not start a new sign-in by itself.
-- [ ] **Step 6: Run** `go test -short ./...` and `pnpm test:frontend`. Expected: pass.
-- [ ] **Step 7: Commit** when approved: `feat(api): sign in with a company account`
+- [x] **Step 3: Implement.** `app.go` logs `CompanyProblem` as an error. Calls to the provider use the handler's outbound transport, as other calls of the console do.
+- [x] **Step 4: Write the failing component test.** With `companySignIn: false` the page is as today. With `true` it has the primary button "Sign in with your company account" above the form, and a click opens `/api/auth/oidc/start` with the current path, query and hash as `return_to`, as a sign-in with the management key keeps them. The form's button is then secondary. Each code has its own text. `no_role` lists the groups, or says that the provider sent none.
+- [x] **Step 5: Implement the button and the texts.** The page does not start a new sign-in by itself.
+- [x] **Step 6: Run** `go test -short ./...` and `pnpm test:frontend`. Expected: pass.
+- [x] **Step 7: Commit** when approved: `feat(api): sign in with a company account`
 
 ---
 
@@ -579,16 +608,16 @@ go test -short ./internal/api -run 'CompanySignIn'
 | `PUT /api/v1/management/people/{id}/status` with `{is_disabled}` | `accessAdmin` | the person |
 | `DELETE /api/v1/management/people/{id}` | `accessAdmin` | 204 |
 
-- [ ] **Step 1: Write the failing test**, `TestPeopleRoutes`: the list leaves out issuer and subject. Disabling ends the person's session at the next request. Doing it twice gives the same reply. Disabling an unknown ID gives 404. Each change records `person.disable`, `person.enable` or `person.delete` with the ID as target. When that fails, nothing changes. An Operator gets 403, and an Auditor gets 200 for the list alone. When the people could not be loaded (`h.people` is nil), each route answers 503.
-- [ ] **Step 2: Run it and see it fail**
+- [x] **Step 1: Write the failing test**, `TestPeopleRoutes`: the list leaves out issuer and subject. Disabling ends the person's session at the next request. Doing it twice gives the same reply. Disabling an unknown ID gives 404. Each change records `person.disable`, `person.enable` or `person.delete` with the ID as target. When that fails, nothing changes. An Operator gets 403, and an Auditor gets 200 for the list alone. When the people could not be loaded (`h.people` is nil), each route answers 503.
+- [x] **Step 2: Run it and see it fail**
 
 ```bash
 go test -short ./internal/api -run 'People'
 ```
 
-- [ ] **Step 3: Implement the routes**, then the page: name, email, role, last sign-in and state, with a `ConfirmAction` for disabling and deleting. Deleting says that the person can sign in again while a group still gives them a role, and that the audit log keeps their name. The page is in the group `control`, for Admins and Auditors in `canVisit`, and only when `companySignIn` is true. Add that condition to the function from Task 5, so the loading skeleton and the settings panel of a small install do not show it either.
-- [ ] **Step 4: Run** `go test -short ./...`, `pnpm test:fast` and `pnpm check-i18n`. Expected: pass.
-- [ ] **Step 5: Commit** when approved: `feat(web): list people and disable them`
+- [x] **Step 3: Implement the routes**, then the page: name, email, role, last sign-in and state, with a `ConfirmAction` for disabling and deleting. Deleting says that the person can sign in again while a group still gives them a role, and that the audit log keeps their name. The page is in the group `control`, for Admins and Auditors in `canVisit`, and only when `companySignIn` is true. Add that condition to the function from Task 5, so the loading skeleton and the settings panel of a small install do not show it either.
+- [x] **Step 4: Run** `go test -short ./...`, `pnpm test:fast` and `pnpm check-i18n`. Expected: pass.
+- [x] **Step 5: Commit** when approved: `feat(web): list people and disable them`
 
 ---
 
@@ -598,21 +627,21 @@ go test -short ./internal/api -run 'People'
 - Create: `scripts/dev/fake-oidc.mjs`, `docs/operate/company-sign-in.md`
 - Modify: `scripts/verify/browser-acceptance.mjs`, `scripts/build/sync-docs-site.mjs`, `docs/reference/environment.md`, `docs/dev/architecture.md`, `docs/dev/domain-language.md`, `docs/operations.md`, `docs/ops/sqlite-operations.md`, `scripts/release/native-release.mjs`, `scripts/release/native-release.test.mjs`, `deploy/compose/compose.full.yml`, `deploy/compose/compose.omc.yml`, `docs/install/compose.md`, `deploy/native/native.env.example`, `.env.example`, the spec, the finished phase 2 plan, `deviations.md`
 
-- [ ] **Step 1: Add the acceptance run.** `fake-oidc.mjs` signs tokens with Node's own `crypto` and offers one button for each person: an Admin, an Operator, an Auditor and one without a role. The suite opens the console on `127.0.0.1`, so the provider listens on `localhost`: that makes them two sites, as in real use. The suite needs a value for `OMCPA_PUBLIC_URL`, which is empty today, and the provider's address in `allowedOrigins`. Company sign-in is then on for the whole suite, so only the component test covers the page without it. For each role, sign in with the button and call `sweepAs(role)`. The person without a role sees their groups on the sign-in page. This replaces the signed cookie from Task 6, and the seeder's flag goes with it.
-- [ ] **Step 2: Test it against a real provider.** Run Dex, whose image is on the owner's Mac, with its `mockCallback` connector and the containers named `omcoidc-*`. That connector sends the group `authors`. Set `OMCPA_OIDC_SCOPES` to include `groups`. Sign in, and check the role and the audit entry.
-- [ ] **Step 3: Test Firefox and Safari by hand** with the provider of Step 1: sign in, reload, sign out, sign in as somebody else. The first page after a sign-in must not show the sign-in form.
-- [ ] **Step 4: Write the guide**: the settings, the redirect address to register, a table of what each role may do, and these points:
+- [x] **Step 1: Add the acceptance run.** `fake-oidc.mjs` signs tokens with Node's own `crypto` and offers one button for each person: an Admin, an Operator, an Auditor and one without a role. The suite opens the console on `127.0.0.1`, so the provider listens on `localhost`: that makes them two sites, as in real use. The suite needs a value for `OMCPA_PUBLIC_URL`, which is empty today, and the provider's address in `allowedOrigins`. Company sign-in is then on for the whole suite, so only the component test covers the page without it. For each role, sign in with the button and call `sweepAs(role)`. The person without a role sees their groups on the sign-in page. This replaces the signed cookie from Task 6, and the seeder's flag goes with it.
+- [x] **Step 2: Test it against a real provider.** Run Dex, whose image is on the owner's Mac, with its `mockCallback` connector and the containers named `omcoidc-*`. That connector sends the group `authors`. Set `OMCPA_OIDC_SCOPES` to include `groups`. Sign in, and check the role and the audit entry.
+- [ ] **Step 3: Test Firefox and Safari by hand** with the provider of Step 1 (Firefox 153 and WebKit 27.2 passed by script on 2026-12-30, the real Safari is left): sign in, reload, sign out, sign in as somebody else. The first page after a sign-in must not show the sign-in form.
+- [x] **Step 4: Write the guide**: the settings, the redirect address to register, a table of what each role may do, and these points:
   - Entra ID sends object IDs of groups. Above 200 groups it sends none, so limit the claim to the groups assigned to the application, or use app roles with `OMCPA_OIDC_GROUPS_CLAIM=roles`.
   - Group changes count from the next sign-in, 12 hours at the latest. Disabling a person counts at once for new requests. A live connection that is already open ends at its next event, or within 5 minutes.
-  - A new management key ends company sessions too. Disabling a person and enabling them again ends their sessions alone (D5). Signing out only clears the cookie of that browser.
+  - A new management key ends company sessions too. Disabling a person and enabling them again ends their sessions alone (D5). Signing out does the same, in every browser of that person.
   - An Operator is trusted with accounts: requests can run through an account that they signed in (D1).
   - The console reaches the provider through its outbound proxy. A provider in the internal network may need an exception there.
   - After a change of role, controls in an open tab are out of date until it is reloaded. The server uses the new role at once.
   - Which personal data is stored, and what deleting a person leaves behind.
   - Restoring an older backup restores its people too, so somebody who was disabled since then is enabled again.
   The native archive ships a fixed list of guides. Add this one to both lists in `scripts/release/`, or a link to it is dead there. Also add it to the table of guides in `docs/operations.md`, and add the provider to that file's table of outbound requests.
-- [ ] **Step 5: Correct the older documents.** `architecture.md` says that the management key is the only sign-in and that nobody is refused. The spec needs the row key and its new status. Empty "Left for phase 4". Nothing in it stays open. Move this plan to `completed/`.
-- [ ] **Step 6: Run the checks for pull request C**
+- [ ] **Step 5: Correct the older documents.** `architecture.md` says that the management key is the only sign-in and that nobody is refused. The spec needs the row key and its new status. Empty "Left for phase 4". Nothing in it stays open. Move this plan to `completed/` once Step 3 is done, and correct its path in the spec and in the phase 2 plan.
+- [x] **Step 6: Run the checks for pull request C**
 
 ```bash
 pnpm verify
@@ -626,7 +655,7 @@ pnpm verify:build && pnpm verify:browser
 pnpm verify:docs
 ```
 
-- [ ] **Step 7: Commit** when approved: `docs: explain company sign-in`
+- [x] **Step 7: Commit** when approved: `docs: explain company sign-in`
 
 ## Not in this plan
 

@@ -17,6 +17,9 @@ func (h *Handler) actorOf(request *http.Request) (access.Actor, bool) {
 	if session.PersonID == "" {
 		return access.ManagementKey, true
 	}
+	if h.company == nil {
+		return access.Actor{}, false // turning company sign-in off ends its sessions
+	}
 	return h.people.Actor(session.PersonID, session.StartedAt)
 }
 

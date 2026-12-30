@@ -35,6 +35,7 @@ import { runTooltipHoverAcceptance } from '../acceptance/tooltip-hover.mjs';
 import { auditGlyphAlignment } from '../acceptance/glyph-alignment.mjs';
 import { auditShadowClipping } from '../acceptance/shadow-clipping.mjs';
 import { auditNativePluginHostResponse, isNativePluginHostResponse, settleNativeResponseAudits, runPluginHostedPageAcceptance } from '../acceptance/plugin-host.mjs';
+import { createFakeOidcServer, fakeOidcEnvironment } from '../dev/fake-oidc.mjs';
 import { createFakeRankingServer, runRankingAcceptance } from '../acceptance/ranking.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -63,6 +64,7 @@ let browser;
 let network;
 let fakeCpa;
 let fakeRanking;
+let fakeOidc;
 let appURL;
 let page;
 const nativeResponseAudits = [];
@@ -330,6 +332,13 @@ async function sweepAs(role, { context, primary, listenerOptions, contextOptions
   await runRoleAcceptance({ role, appURL, page: primary.page, check, checkEventually });
 }
 
+/** Signs in as one of the fake provider's people, from a page that is not the first one. */
+async function signInWithCompany(targetPage, person) {
+  await targetPage.goto(`${appURL}/trends`, { waitUntil: 'domcontentloaded' });
+  await targetPage.getByText('Sign in with your company account').click();
+  await targetPage.locator(`[data-person="${person}"]`).click();
+}
+
 async function captureFailureDiagnostics(failedPage, name = 'failure') {
   if (!fs.existsSync(outputDir)) console.error(`Browser acceptance diagnostics: ${outputDir}`);
   fs.mkdirSync(outputDir, { recursive: true });
@@ -366,6 +375,12 @@ try {
   });
   const rankingPort = fakeRanking.server.address().port;
   const fakeRankingURL = `http://127.0.0.1:${rankingPort}`;
+  fakeOidc = createFakeOidcServer();
+  await new Promise((resolve, reject) => {
+    fakeOidc.once('error', reject);
+    fakeOidc.listen(0, 'localhost', resolve);
+  });
+  const fakeOidcURL = `http://localhost:${fakeOidc.address().port}`;
   const appPort = await freePort();
   appURL = `http://127.0.0.1:${appPort}/omc`;
 
@@ -409,21 +424,6 @@ try {
     if (!output.includes('SEED_USAGE_OK')) throw new Error(`seed usage failed: ${output}`);
   };
   seedUsage();
-  // The app reads its people once, at the start, so they are stored before it. The cookie is a live
-  // session of the app under test: it stays out of every message.
-  const seedSession = (role) => {
-    const output = execFileSync(seeder, [
-      '-db', path.join(temporary, 'data', 'oh-my-cpa.db'),
-      '-master-key', MASTER_KEY,
-      '-session-role', role,
-      '-management-key', FAKE_CPA_MANAGEMENT_KEY,
-      '-base-path', '/omc',
-    ], { cwd: root, encoding: 'utf8' });
-    const value = /^SEED_SESSION_COOKIE (\S+)$/m.exec(output)?.[1];
-    if (!value) throw new Error(`seeding the ${role} session printed no cookie`);
-    return { name: 'omc_session', value, domain: '127.0.0.1', path: '/omc', expires: -1, httpOnly: true, secure: false, sameSite: 'Strict' };
-  };
-  const roleCookies = new Map(['operator', 'auditor'].map((role) => [role, seedSession(role)]));
   cancellation.signal.throwIfAborted();
   appProcess = spawn(executable, [], {
     cwd: root,
@@ -456,7 +456,8 @@ try {
       // check off, which is what actually makes the run hermetic.
       OMCPA_UPDATE_CHECK_ENABLED: 'false',
       OMCPA_UPDATE_CHECK_ON_PAGE_LOAD: 'false',
-      OMCPA_PUBLIC_URL: '',
+      OMCPA_PUBLIC_URL: new URL(appURL).origin,
+      ...fakeOidcEnvironment(fakeOidcURL),
       OMCPA_VERSION: fixtureVersion,
     }),
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -493,7 +494,7 @@ try {
   check('/omc redirects to /omc/', redirect.status === 308 && redirect.headers.get('location') === '/omc/', `status=${redirect.status}`);
 
   cancellation.signal.throwIfAborted();
-  const allowedOrigins = [appURL, fakeRankingURL, FAKE_INSTALLED_PLUGIN_LOGO_URL, FAKE_UNINSTALLED_PLUGIN_LOGO_URL];
+  const allowedOrigins = [appURL, fakeOidcURL, fakeRankingURL, FAKE_INSTALLED_PLUGIN_LOGO_URL, FAKE_UNINSTALLED_PLUGIN_LOGO_URL];
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' });
   network = await guardBrowserContext(context, allowedOrigins);
   page = await context.newPage();
@@ -555,11 +556,25 @@ try {
     sweepAs('admin', { context, primary: { page, responseAudit }, listenerOptions, contextOptions }),
     runMcpAcceptance({ appURL, page, check }),
   ]);
-  await Promise.all([...roleCookies].map(async ([role, cookie]) => {
+  await Promise.all(['operator', 'auditor', 'admin', 'nobody'].map(async (role) => {
     const startedAt = Date.now();
-    const opened = await openGuardedPage({ cookies: [cookie], origins: [] }, listenerOptions, contextOptions);
+    const opened = await openGuardedPage(undefined, listenerOptions, contextOptions);
     const primary = { page: opened.targetPage, responseAudit: opened.responseAudit };
     try {
+      await signInWithCompany(primary.page, role);
+      if (role === 'nobody') {
+        await primary.page.getByText('The provider sent: everyone, sales').waitFor({ state: 'visible', timeout: 15_000 });
+        check('a person without a role stays outside and sees their groups', await primary.page.locator('input[type="password"]').isVisible());
+        return;
+      }
+      await primary.page.locator('.app-shell:not(.shell-loading)').waitFor({ state: 'visible', timeout: 15_000 });
+      // The page consumes the snapshot as it starts, and its script stays in the document.
+      const html = await primary.page.content();
+      check(`the first page after a company sign-in knows the ${role}`, html.includes(`"role":"${role}","name":"Acceptance ${role}"`));
+      check(`a company sign-in returns the ${role} to the page they asked for`, new URL(primary.page.url()).pathname === '/omc/trends', primary.page.url());
+      // The management key already swept the console as an Admin.
+      if (role === 'admin') return;
+      primary.responseAudit.reset();
       await sweepAs(role, { context: opened.ownedContext, primary, listenerOptions, contextOptions });
     } catch (error) {
       await captureFailureDiagnostics(primary.page, `failure-${role}`);
@@ -784,6 +799,7 @@ try {
         try {
           if (fakeCpa) await closeServer(fakeCpa.server).catch(error => { failures.push(`Fixture teardown: ${error.message}`); throw error; });
           if (fakeRanking) await closeServer(fakeRanking.server).catch(error => { failures.push(`Ranking fixture teardown: ${error.message}`); throw error; });
+          if (fakeOidc) await closeServer(fakeOidc).catch(error => { failures.push(`Sign-in fixture teardown: ${error.message}`); throw error; });
         }
         finally {
           fs.rmSync(temporary, { recursive: true, force: true });

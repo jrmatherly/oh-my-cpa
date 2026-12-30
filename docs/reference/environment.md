@@ -5,8 +5,9 @@ directory (`OMCPA_ENV_FILE` names another file); real environment variables win.
 `internal/config/config.go` is authoritative, and a malformed value stops start-up with
 a message naming the variable. Exceptions include: an unrecognised `OMCPA_ANALYTICS_CACHE`
 or `OMCPA_STATE_CONDITIONAL_REFRESH` falls back to the default,
-`OMCPA_GOOGLE_FONTS_URL` is checked only when a font is installed, and `OMCPA_PUBLIC_URL`
-is not checked: anything but an `https://` URL leaves the session cookie without `Secure`.
+`OMCPA_GOOGLE_FONTS_URL` is checked only when a font is installed, and a wrong
+`OMCPA_OIDC_*` value turns company sign-in off and is named in the log. `OMCPA_PUBLIC_URL`
+is checked only for company sign-in: anything but an `https://` URL leaves the session cookie without `Secure`.
 
 A container receives only the variables its Compose file names under `environment:`. Even
 current Compose files omit optional settings listed below (such as
@@ -53,9 +54,23 @@ These are read by the supplied Compose files, not by OMC itself.
 | `OMCPA_DATA_DIR` | `/data` (image) / `./data` (binary) | Directory holding `oh-my-cpa.db`. Local disk only. Demo mode without a value uses a temporary directory |
 | `OMCPA_SQLITE_CACHE_SIZE_MB` | `32` | Per-connection SQLite page cache ceiling in MiB (`2`–`1024`). SQLite allocates cache pages lazily up to this limit |
 | `OMCPA_SQLITE_MMAP_SIZE_MB` | `0` | Optional SQLite memory-mapped I/O ceiling in MiB (`0`–`2047`). Disabled by default so disk I/O errors return `SQLITE_IOERR` rather than `SIGBUS` |
-| `OMCPA_PUBLIC_URL` | unset | The address browsers use. An `https://` value marks the session cookie `Secure` |
+| `OMCPA_PUBLIC_URL` | unset | The address browsers use. An `https://` value marks the session cookie `Secure`. Company sign-in needs it and returns to it |
 | `OMCPA_TRUSTED_PROXY_CIDRS` | unset | Comma-separated CIDRs of reverse proxies whose forwarding headers may be trusted for login throttling |
 | `TZ` | system zone | Server calendar; see [Time zone](../operate/time-zone.md) |
+
+## Company sign-in
+
+Off without an issuer. See [Company sign-in](../operate/company-sign-in.md). It also needs
+`OMCPA_PUBLIC_URL`.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `OMCPA_OIDC_ISSUER` | unset | The provider's issuer address, exactly as the provider writes it. `https://`, or `http://` on the same machine |
+| `OMCPA_OIDC_CLIENT_ID`, `OMCPA_OIDC_CLIENT_SECRET` | unset | The console's credentials at the provider. Required with an issuer |
+| `OMCPA_OIDC_SCOPES` | `openid profile email` | Separated by spaces. Some providers need `groups` here, and others refuse it |
+| `OMCPA_OIDC_GROUPS_CLAIM` | `groups` | The claim of the ID token that lists the groups |
+| `OMCPA_OIDC_EMAIL_CLAIM` | `email` | The claim that holds the email |
+| `OMCPA_OIDC_ADMIN_GROUPS`, `OMCPA_OIDC_OPERATOR_GROUPS`, `OMCPA_OIDC_AUDITOR_GROUPS` | unset | Groups for each role, separated by commas and compared exactly. At least one is required |
 
 ## CPA Usage Ranking
 

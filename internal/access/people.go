@@ -70,8 +70,9 @@ func NewPeople(ctx context.Context, store PersonStore) (*People, error) {
 }
 
 // SignIn records what the provider said about a person. The issuer and the subject identify
-// them; the email, the name and the role replace what was stored.
-func (p *People) SignIn(ctx context.Context, person Person) (Person, error) {
+// them; the email, the name and the role replace what was stored. admit, unless it is nil, sees
+// somebody with a role before that role counts, and its error stops the sign-in.
+func (p *People) SignIn(ctx context.Context, person Person, admit func(Person) error) (Person, error) {
 	p.writers.Lock()
 	defer p.writers.Unlock()
 	now := p.now().UnixMilli()
@@ -92,6 +93,10 @@ func (p *People) SignIn(ctx context.Context, person Person) (Person, error) {
 		}
 		person.LastSignInMS = known.LastSignInMS
 		person.SessionsFrom = now + 1
+	} else if admit != nil {
+		if err := admit(person); err != nil {
+			return Person{}, err
+		}
 	}
 	if err := p.put(ctx, person); err != nil {
 		return Person{}, err
@@ -139,6 +144,18 @@ func (p *People) SetDisabled(ctx context.Context, id string, isDisabled bool) (P
 		return Person{}, err
 	}
 	return person, nil
+}
+
+// EndSessions signs a person out everywhere. An unknown person has no session to end.
+func (p *People) EndSessions(ctx context.Context, id string) error {
+	p.writers.Lock()
+	defer p.writers.Unlock()
+	person, ok := (*p.byID.Load())[id]
+	if !ok {
+		return nil
+	}
+	person.SessionsFrom = p.now().UnixMilli() + 1
+	return p.put(ctx, person)
 }
 
 func (p *People) Delete(ctx context.Context, id string) error {

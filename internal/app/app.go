@@ -178,8 +178,8 @@ func newApp(ctx context.Context, cfg config.Config, logger *slog.Logger, rt Runt
 			return nil, fmt.Errorf("initialize database cipher: %w", err)
 		}
 	}
-	// Oh My CPA has no separate administrator password: the CPA management key
-	// is the only login credential. The app still boots without one so the UI
+	// Oh My CPA has no separate administrator password: the CPA management key signs in,
+	// and it signs the sessions of people with a company account too. The app still boots without one so the UI
 	// can explain what to configure; the login endpoint then reports 503.
 	var authManager *auth.Manager
 	if strings.TrimSpace(cfg.CPA.ManagementKey) != "" {
@@ -235,6 +235,9 @@ func newApp(ctx context.Context, cfg config.Config, logger *slog.Logger, rt Runt
 			db.Close()
 			return nil, err
 		}
+	}
+	if cfg.CompanyProblem != "" {
+		logger.Error("company sign-in is off", "problem", cfg.CompanyProblem)
 	}
 	handler := api.NewHandler(cfg, repo, cipher, logger, authManager)
 	outboundTransport := outbound.NewTransport(repository.OutboundProxyStore{Repo: repo, Cipher: cipher})

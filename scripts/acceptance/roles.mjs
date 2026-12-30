@@ -25,6 +25,7 @@ const ROUTES = [
   ['/ranking', '[data-testid="ranking-page"] [data-testid="ranking-participation-state"]', EVERYBODY],
   ['/logs', '.logs-page .log-line', ADMIN],
   ['/audit', '[data-testid="audit-page"]', EVERYBODY],
+  ['/people', '[data-testid="people-page"]', AUDITORS],
   ['/plugins', '.plugins-page [data-plugin-panel="installed"]', ADMIN],
   ['/plugins/store', '[data-plugin-panel="store"]', ADMIN],
   ['/plugins/settings', '[data-plugin-panel="settings"]', ADMIN],

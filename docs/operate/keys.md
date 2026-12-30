@@ -35,7 +35,7 @@ Rotate both processes from one deployment change:
    key to the new CPA. Then recreate both Compose containers so they load the updated
    environment: `docker compose up -d --force-recreate cpa oh-my-cpa`. `docker compose restart`
    keeps the old container environment and is not sufficient.
-4. Sign in with the new key. Sessions signed with the old key are invalid.
+4. Sign in with the new key. Sessions signed with the old key are invalid, and so are those of people with a [company account](company-sign-in.md).
 
 For an existing CPA on separate hosts, stop OMC, update CPA's
 `management.secret-key` (or `MANAGEMENT_PASSWORD`) and OMC's environment in the same
