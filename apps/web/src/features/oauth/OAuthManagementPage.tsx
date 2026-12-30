@@ -25,6 +25,8 @@ import {
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../shared/api/client';
 import { QUERY_KEYS } from '../../shared/api/queryKeys';
+import { useCan } from '../../shared/access/role';
+import { useIdentityDirectoryQuery } from '../../shared/hooks/useIdentityDirectory';
 import { useT } from '../../shared/i18n';
 import { useDebouncedSearch } from '../../shared/hooks/useDebouncedSearch';
 import { useOAuthManagementViewState } from './useOAuthManagementViewState';
@@ -71,6 +73,7 @@ import {
   DEFAULT_OAUTH_SORT,
   workspaceProviderOptions,
   withoutListFilters,
+  withoutRecordActions,
   type OAuthCompletionResult,
   type OAuthWorkspaceRecord,
 } from './oauthWorkspaceLogic';
@@ -131,6 +134,8 @@ export const OAuthManagementPage: React.FC = () => {
   const visibleNow = useVisibleNow();
   const isRouteActive = useIsRouteCommittedActive();
   const isPollingActive = useIsRoutePollingActive();
+  const canOperate = useCan('operate');
+  const canAdminister = useCan('administer');
   const [isConnectOpen, setIsConnectOpen] = React.useState(false);
   const isPhone = useIsPhoneViewport();
 
@@ -162,12 +167,16 @@ export const OAuthManagementPage: React.FC = () => {
     staleTime: 30_000,
     placeholderData: keepPreviousData,
   });
-  const pluginsQuery = useQuery({
+  const adminPluginsQuery = useQuery({
     queryKey: ['management-plugins'],
     queryFn: api.getPlugins,
+    enabled: canAdminister,
     subscribed: isPollingActive,
     staleTime: 30_000,
   });
+  // The directory names each plugin and its sign-ins for the roles that may not read the catalog.
+  const directoryQuery = useIdentityDirectoryQuery(!canAdminister);
+  const pluginsQuery = canAdminister ? adminPluginsQuery : directoryQuery;
   // Which plugin published a sign-in is a store fact, so the login cards read the same
   // catalogue the plugin management page reads, under the same query key. It is enabled
   // only while the drawer is open: the catalogue is what its groups and badges are drawn
@@ -175,7 +184,7 @@ export const OAuthManagementPage: React.FC = () => {
   const storeQuery = useQuery({
     queryKey: ['management-plugin-store'],
     queryFn: ({ signal }) => api.getPluginStore({ signal }),
-    enabled: isConnectOpen && Boolean(pluginsQuery.data?.plugins.length),
+    enabled: canAdminister && isConnectOpen && Boolean(pluginsQuery.data?.plugins.length),
     staleTime: 5 * 60_000,
   });
   const pluginCatalog = React.useMemo(() => storeListingsByPluginId(storeQuery.data?.plugins), [storeQuery.data]);
@@ -212,7 +221,10 @@ export const OAuthManagementPage: React.FC = () => {
   if (diagnostics.quotaOnly !== settledQuotaOnly) {
     setSettledQuotaOnly(diagnostics.quotaOnly);
   }
-  const records = projection.records;
+  const records = React.useMemo(
+    () => (canOperate ? projection.records : projection.records.map(withoutRecordActions)),
+    [canOperate, projection.records],
+  );
   const recordsRef = React.useRef(records);
   React.useEffect(() => {
     recordsRef.current = records;
@@ -344,12 +356,12 @@ export const OAuthManagementPage: React.FC = () => {
   const [connectRecoveryTarget, setConnectRecoveryTarget] = React.useState<OAuthRecoveryTarget>();
   React.useEffect(() => {
     if (!pendingIntent || searchParams.has('action') || searchParams.has('focus')) return;
-    if (pendingIntent.connect) {
+    if (pendingIntent.connect && canOperate) {
       setConnectProviderId(pendingIntent.provider ?? '');
       setIsConnectOpen(true);
     }
     setPendingIntent(undefined);
-  }, [pendingIntent, searchParams]);
+  }, [canOperate, pendingIntent, searchParams]);
 
   React.useEffect(() => {
     if (!pendingFocusQuota) return;
@@ -858,8 +870,8 @@ export const OAuthManagementPage: React.FC = () => {
           nowMS={visibleNow}
           isDemo={false}
           isRefreshing={isRefreshing}
-          onRefresh={() => void actions.refreshQuotaForRecord(record)}
-          onRedeemCredit={(_authIndex, creditId) => actions.redeemCredit(record, creditId)}
+          onRefresh={canOperate ? () => void actions.refreshQuotaForRecord(record) : undefined}
+          onRedeemCredit={canOperate ? (_authIndex, creditId) => actions.redeemCredit(record, creditId) : undefined}
         />
       );
     }
@@ -891,6 +903,7 @@ export const OAuthManagementPage: React.FC = () => {
     setIsWarmupSettingsOpen(true);
   };
   const credentialActions: CredentialActions = {
+    isReadOnly: !canOperate,
     isBusy: (record) => actions.isRecordBusy(record),
     isFileBusy: (record) => actions.isFileBusy(record),
     isTogglingStatus: (record) => actions.isTogglingStatus(record),
@@ -912,7 +925,7 @@ export const OAuthManagementPage: React.FC = () => {
       setSelectedKeys([...pick.selected]);
     },
     onToggle: (record) => void actions.toggleOne(record),
-    onDownload: (record) => actions.download(record),
+    onDownload: canAdminister ? (record) => actions.download(record) : undefined,
     onDelete: (record) => void actions.deleteOne(record),
     onOpen: openCredential,
     onRename: (record, displayName) => renameCredential(record.file, displayName),
@@ -926,9 +939,9 @@ export const OAuthManagementPage: React.FC = () => {
       setSIWCRecordKey(record.key);
     },
     warmup: (record) => warmupByRecord.get(record.key),
-    onManageWarmup: (record) => {
+    onManageWarmup: canOperate ? (record) => {
       if (!hasActiveOverlay) openWarmupForRecord(record);
-    },
+    } : undefined,
   };
   /** A fix from the open drawer: what it can do in place it does there, the rest takes the drawer's place. */
   const fixFromDrawer = (record: OAuthWorkspaceRecord, fix: CredentialFix) => {
@@ -958,7 +971,7 @@ export const OAuthManagementPage: React.FC = () => {
     warmupAttention: warmupIssues.size,
     active: scopeProvider,
     onChange: changeScope,
-    onConnect: openConnect,
+    onConnect: canOperate ? openConnect : undefined,
     pluginLogos,
     pluginTitles,
     reorder: sectionOrder.reorder,
@@ -1028,7 +1041,7 @@ export const OAuthManagementPage: React.FC = () => {
   const connectButton = (
     <ButtonGroup>
       <Button variant="primary" icon={<LoginOutlined />} onClick={openConnect}>{t('omc.connect_account')}</Button>
-      <DropdownMenu>
+      {canAdminister && <DropdownMenu>
         <DropdownMenuTrigger
           render={
             <Button variant="primary" data-split-caret="" icon={<DropdownCaret />} aria-label={t('omc.fleet_add_other')} data-testid="oauth-add-menu" />
@@ -1052,7 +1065,7 @@ export const OAuthManagementPage: React.FC = () => {
             </DropdownMenuItem>
           </DropdownMenuGroup>
         </DropdownMenuContent>
-      </DropdownMenu>
+      </DropdownMenu>}
     </ButtonGroup>
   );
 
@@ -1060,7 +1073,7 @@ export const OAuthManagementPage: React.FC = () => {
     <div className={`terminal-page oauth-management-page ${styles.page} ${selectedKeys.length > 0 ? 'has-fleet-selection' : ''}`}>
       <PageHeader
         title={t('nav.auth_files')}
-        actions={(
+        actions={canOperate && (
           <>
             {/* Disabling a model and warming windows up are routine tasks, so both entries carry words. */}
             {modelRulesButton}
@@ -1073,12 +1086,16 @@ export const OAuthManagementPage: React.FC = () => {
         mobileActions={(
           <>
             <ProviderStrip {...railProps} />
-            <ActionMenu>
-              {modelRulesButton}
-              {warmupButton}
-              {autoPauseButton}
-            </ActionMenu>
-            {connectButton}
+            {canOperate && (
+              <>
+                <ActionMenu>
+                  {modelRulesButton}
+                  {warmupButton}
+                  {autoPauseButton}
+                </ActionMenu>
+                {connectButton}
+              </>
+            )}
           </>
         )}
       />
@@ -1158,18 +1175,18 @@ export const OAuthManagementPage: React.FC = () => {
           layout={queryState.layout}
           onLayout={(layout) => setSearch({ layout })}
           isSelecting={isSelecting}
-          onSelecting={() => {
+          onSelecting={canOperate ? () => {
             if (isSelecting) clearSelection();
             else setIsSelectMode(true);
-          }}
-          refresh={{
+          } : undefined}
+          refresh={canOperate ? {
             filtered: eligibleFilteredRefreshCount,
             page: pagedRecords.filter((record) => record.canRefreshQuota).length,
             all: allRefreshCount,
             isBusy: actions.busyQuotaIndexes.size > 0,
             isDisabled: visibleRecords.length === 0,
             onRefresh: (scope) => void actions.refreshQuota(scope, visibleRecords, pagedRecords, records),
-          }}
+          } : undefined}
         />
 
           {isPending ? (
@@ -1188,7 +1205,7 @@ export const OAuthManagementPage: React.FC = () => {
                   : (
                     <CredentialList
                       {...viewProps}
-                      onReorder={credentialOrder.loaded && !quotaDirection ? reorderCredential : undefined}
+                      onReorder={canOperate && credentialOrder.loaded && !quotaDirection ? reorderCredential : undefined}
                       onReorderGroup={sectionOrder.reorder}
                     />
                   )}
@@ -1306,13 +1323,13 @@ export const OAuthManagementPage: React.FC = () => {
                   queryClient.invalidateQueries({ queryKey: ['management-overview'] }),
                 ]);
               }}
-              onDownload={() => {
+              onDownload={canAdminister ? () => {
                 const latest = selectedRecord
                   ? recordsRef.current.find((record) => record.key === selectedRecord.key)
                   : undefined;
                 if (latest) actions.download(latest);
-              }}
-              onRecover={selectedRecord ? () => openConnectForRecord(selectedRecord) : undefined}
+              } : undefined}
+              onRecover={selectedRecord && canOperate ? () => openConnectForRecord(selectedRecord) : undefined}
               initialSection={drawerSection}
               canEdit={Boolean(selectedRecord?.canEditFile)}
               provider={selectedRecord?.displayProvider}

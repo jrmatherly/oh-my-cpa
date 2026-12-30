@@ -14,7 +14,9 @@ import { OmcSettingsPage } from '../src/features/settings/OmcSettingsPage';
 import { DataSettings } from '../src/features/settings/components/DataSettings';
 import { GitHubTokenRow } from '../src/features/settings/components/GitHubTokenRow';
 import { OutboundProxyRow } from '../src/features/settings/components/OutboundProxyRow';
-import { ThemeProvider } from '../src/shared/theme/ThemeContext';
+import { setRole } from '../src/shared/access/role';
+import { ThemeProvider, ThemeServerSync, useTheme } from '../src/shared/theme/ThemeContext';
+import { DEFAULT_THEME_PREFERENCES, readStoredThemePreferences, THEME_PREFERENCE_KEY } from '../src/shared/theme/themePreference';
 import { OMC_SETTINGS_SECTIONS, omcSettingRowId } from '../src/shared/types/omcSettings';
 import { lightSettingRow } from '../src/shared/utils/settingArrival';
 
@@ -626,5 +628,57 @@ describe('console motion preference', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Retry keyed' }));
     await waitFor(() => expect(screen.getByLabelText('keyed-fail-loaded').textContent).toBe('true'));
     expect(screen.getByLabelText('keyed-fail-val').textContent).toBe('saved-presets');
+  });
+});
+
+describe('a role that only reads', () => {
+  function ThemeControl() {
+    const { modePreference, setModePreference } = useTheme();
+    return <>
+      <output aria-label="theme mode">{modePreference}</output>
+      <button onClick={() => { setModePreference('light'); }}>Go light</button>
+    </>;
+  }
+  const mountTheme = () => mount(<ThemeProvider><ThemeServerSync /><ThemeControl /><PreferenceControl name="reading" /></ThemeProvider>);
+  const themeMode = () => screen.getByLabelText('theme mode').textContent;
+  const settled = async () => {
+    await waitFor(() => expect(screen.getByLabelText('reading loaded').textContent).toBe('true'));
+    await act(async () => { await Promise.resolve(); });
+  };
+
+  it('keeps the theme of an Auditor in the browser, and never sends it for the Admin who follows', async () => {
+    stored[THEME_PREFERENCE_KEY] = { ...DEFAULT_THEME_PREFERENCES, mode: 'dark' };
+    setRole('auditor');
+    const first = mountTheme();
+    await settled();
+    fireEvent.click(screen.getByRole('button', { name: 'Go light' }));
+    await waitFor(() => expect(readStoredThemePreferences()).toMatchObject({ preferences: { mode: 'light' }, isDirty: false }));
+    expect(writes).toHaveLength(0);
+    first.unmount();
+
+    const second = mountTheme();
+    await settled();
+    expect(themeMode()).toBe('light');
+    second.unmount();
+
+    setRole('admin');
+    mountTheme();
+    await waitFor(() => expect(themeMode()).toBe('dark'));
+    expect(writes).toHaveLength(0);
+  });
+
+  it('shows an Auditor their change and does not send it, while an Operator saves', async () => {
+    setRole('auditor');
+    mount(<><PreferenceControl name="first" /><PreferenceControl name="second" /></>);
+    await waitFor(() => expect(screen.getByLabelText('first loaded').textContent).toBe('true'));
+    fireEvent.click(screen.getByRole('button', { name: 'first include' }));
+    await waitFor(() => expect(screen.getByLabelText('second value').textContent).toBe('include_ttft'));
+    await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
+    expect(writes).toHaveLength(0);
+    expect(await writeResults[0]).toEqual({ ok: true });
+
+    act(() => { setRole('operator'); });
+    fireEvent.click(screen.getByRole('button', { name: 'first exclude' }));
+    await waitFor(() => expect(writes).toHaveLength(1));
   });
 });

@@ -8,6 +8,7 @@ import {
   recordProviderLayoutRevision,
   requestResponse,
   setUnauthorizedHandler,
+  type AuthSession,
 } from '../src/shared/api/client';
 import { databaseBackupErrorKey } from '../src/shared/utils/databaseBackupErrors';
 import { trendsQuotaParams, trendsWindowParams, usageGroupBy } from '../src/features/trends/trendsLogic';
@@ -77,6 +78,14 @@ describe('auth contract', () => {
     expect(await api.getSession()).toEqual({ authenticated: true });
     await api.logout();
     expect(await api.getSession()).toEqual({ authenticated: false });
+  });
+
+  it('reads who signed in from the session and the sign-in reply', async () => {
+    vi.stubGlobal('window', { __OMCPA_CONFIG__: { basePath: '/omc' } });
+    const person: AuthSession = { authenticated: true, role: 'auditor', name: 'Ana', identity: 'p-1' };
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(person), { headers: { 'Content-Type': 'application/json' } })));
+    expect(await api.getSession()).toEqual(person);
+    expect(await api.login('a-key')).toEqual(person);
   });
 
   it('continues to use the server authentication endpoints outside demo mode', async () => {

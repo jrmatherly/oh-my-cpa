@@ -19,6 +19,7 @@ import {
   WarningOutlined,
 } from '../../shared/components/icons';
 import { api, describeError } from '../../shared/api/client';
+import { useCan } from '../../shared/access/role';
 import { useT } from '../../shared/i18n';
 import { useIsPhoneViewport } from '../../shared/hooks/useIsPhoneViewport';
 import { isDemoMode } from '../../shared/types/demoMode';
@@ -99,6 +100,7 @@ export const OAuthConnectPanel: React.FC<OAuthConnectPanelProps> = ({
   const navigate = useNavigate();
   const toast = useToast();
   const isDemo = isDemoMode();
+  const canAdminister = useCan('administer');
   const isPhone = useIsPhoneViewport();
   const choice = choices.find((candidate) => candidate.id === selectedProviderId);
   const groups = React.useMemo(() => oauthProviderGroups(choices), [choices]);
@@ -126,7 +128,7 @@ export const OAuthConnectPanel: React.FC<OAuthConnectPanelProps> = ({
   const managementConfigQuery = useQuery({
     queryKey: ['management-config'],
     queryFn: () => api.getConfigScalars(),
-    enabled: open && (isClaude || isGoogleUltra),
+    enabled: open && canAdminister && (isClaude || isGoogleUltra),
     staleTime: 60000,
   });
   const claudeScope = React.useMemo(

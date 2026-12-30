@@ -1,4 +1,5 @@
 import React from 'react';
+import { useCan } from '../../../shared/access/role';
 import type { PricingMode, UpstreamModel } from '../../../shared/types/pricing';
 
 /**
@@ -36,6 +37,7 @@ interface EditorTarget {
 export const PricingEditorProvider: React.FC<{ routeKey?: string; children: React.ReactNode }> = ({ routeKey, children }) => {
   const [target, setTarget] = React.useState<EditorTarget | null>(null);
   const [isOpen, setIsOpen] = React.useState(false);
+  const canOperate = useCan('operate');
   const sessionRef = React.useRef(0);
   const lastRouteKeyRef = React.useRef(routeKey);
   React.useEffect(() => {
@@ -56,7 +58,7 @@ export const PricingEditorProvider: React.FC<{ routeKey?: string; children: Reac
     }
   }, [targetSession]);
   return (
-    <PricingEditorContext.Provider value={open}>
+    <PricingEditorContext.Provider value={canOperate ? open : null}>
       <OpenModelContext.Provider value={isOpen && target ? target.model : null}>
         {children}
       </OpenModelContext.Provider>
@@ -78,7 +80,7 @@ export const PricingEditorProvider: React.FC<{ routeKey?: string; children: Reac
 };
 
 /**
- * Opens the price editor, or null outside the console shell - a caller then renders no pricing
+ * Opens the price editor, or null outside the console shell and for a role that only reads - a caller then renders no pricing
  * action rather than one that does nothing.
  */
 export function useOpenPriceEditor(): OpenPriceEditor | null {

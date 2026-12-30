@@ -16,11 +16,13 @@ import {
   DEFAULT_NAV_ORDER,
   LOCKED_NAV_KEYS,
   applyNavOrder,
+  buildNavGroupSpecs,
   hiddenNavSet,
   hideNavKey,
   isHideableNavKey,
   moveNavEntry,
   navEntryLabel,
+  navGroupsFor,
   parseFoldedNavGroups,
   parseHiddenNavKeys,
   parseNavOrder,
@@ -32,6 +34,7 @@ import {
   type NavGroup,
   type NavOrder,
 } from '../../src/shared/types/sidebarNav.ts';
+import { can, canVisit, type Role } from '../../src/shared/access/role.ts';
 import { resolveApiDocsUrl } from '../../src/shared/types/config.ts';
 import { test } from 'vitest';
 
@@ -294,4 +297,45 @@ test('saved API Connections visibility and order accept the legacy route key', (
     parseNavOrder({ gateway: ['/routing', '/ai-providers', '/api-keys', '/api-connections'] }),
     { gateway: ['/routing', '/api-connections', '/api-keys'] },
   );
+});
+
+// A new page fails here until somebody decides who may open it.
+const ADMIN_PAGES = ['/agent', '/playground', '/logs', '/plugins', '/plugins/store', '/config'];
+const OPERATOR_PAGES = ['/omc-settings'];
+const SHARED_PAGES = [
+  '/dashboard', '/model-square', '/api-connections', '/oauth-management', '/api-keys', '/routing', '/usage/events',
+  '/audit', '/insights', '/trends', '/ranking', '/pricing', '/system',
+];
+
+test('the navigation of each role holds the pages it may open', () => {
+  const pagesOf = (role: Role) => navGroupsFor(role, buildNavGroupSpecs()).flatMap((group) => group.items.map((item) => item.key)).sort();
+  assert.deepEqual(pagesOf('admin'), [...ADMIN_PAGES, ...OPERATOR_PAGES, ...SHARED_PAGES].sort());
+  assert.deepEqual(pagesOf('operator'), [...OPERATOR_PAGES, ...SHARED_PAGES].sort());
+  assert.deepEqual(pagesOf('auditor'), [...SHARED_PAGES].sort());
+  assert.deepEqual(navGroupsFor('admin', buildNavGroupSpecs()), buildNavGroupSpecs(), 'an Admin keeps the whole rail');
+  assert.deepEqual(
+    navGroupsFor('auditor', buildNavGroupSpecs()).map((group) => group.key),
+    ['operate', 'gateway', 'records', 'observe', 'control'],
+    'a group without pages is left out',
+  );
+});
+
+test('a page nobody classified is for Admins', () => {
+  for (const path of ['/', '/ai-providers', '/auth-files', '/oauth', '/quota', '/usage/events/', '/model-square?model=x']) {
+    assert.equal(canVisit('auditor', path), true, path);
+  }
+  for (const path of ['/config', '/config?field=x', '/authorize/op-1', '/plugins/settings', '/plugin-store', '/plugin-pages/a/0', '/not-a-page', '/usage', 'constructor']) {
+    assert.equal(canVisit('auditor', path), false, path);
+    assert.equal(canVisit('operator', path), false, path);
+    assert.equal(canVisit('admin', path), true, path);
+  }
+  assert.equal(canVisit('operator', '/omc-settings#theme'), true);
+  assert.equal(canVisit('auditor', '/omc-settings'), false);
+});
+
+test('what each role may do', () => {
+  const abilitiesOf = (role: Role) => (['operate', 'administer', 'export-audit'] as const).filter((ability) => can(role, ability));
+  assert.deepEqual(abilitiesOf('admin'), ['operate', 'administer', 'export-audit']);
+  assert.deepEqual(abilitiesOf('operator'), ['operate']);
+  assert.deepEqual(abilitiesOf('auditor'), ['export-audit']);
 });

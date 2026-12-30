@@ -19,6 +19,7 @@ import { useIsPhoneViewport } from '../../shared/hooks/useIsPhoneViewport';
 import { useModelIconOverrides } from '../../shared/hooks/useModelIconOverrides';
 import { useProviderBranding } from '../../shared/hooks/useProviderBranding';
 import { useViewSearchParams, type ViewChangeOptions } from '../../shared/hooks/useViewSearchParams';
+import { useCan } from '../../shared/access/role';
 import { useT } from '../../shared/i18n';
 import { useIsRouteActive, useIsRoutePollingActive } from '../../shared/performance/routeContract';
 import { resolveModelIconOverride } from '../../shared/types/modelIcons';
@@ -292,6 +293,7 @@ export const ModelSquarePage: React.FC = () => {
   };
 
   // Pricing hands off to the shared editor; a name priced per connection chooses in the details first.
+  const canOperate = useCan('operate');
   const openEditor = useOpenPriceEditor();
   const ledgerRef = React.useRef(ledger);
   React.useLayoutEffect(() => { ledgerRef.current = ledger; }, [ledger]);
@@ -334,7 +336,7 @@ export const ModelSquarePage: React.FC = () => {
 
   const errorCode = directory.error instanceof ApiError ? (directory.error.data as { code?: string })?.code : undefined;
   const needsKey = errorCode === 'client_key_required' || errorCode === 'client_key_missing';
-  const refresh = <CatalogRefresh onReread={() => Promise.all([directory.refetch(), pricing.refetch(), requests.refetch()])} />;
+  const refresh = canOperate && <CatalogRefresh onReread={() => Promise.all([directory.refetch(), pricing.refetch(), requests.refetch()])} />;
   const hasList = listings.length > 0;
 
   return (
@@ -440,7 +442,7 @@ export const ModelSquarePage: React.FC = () => {
               pricing={pricing.data}
               siblings={siblings}
               onOpen={step}
-              onPickIcon={() => pickIcon(opened.identity)}
+              onPickIcon={canOperate ? () => pickIcon(opened.identity) : undefined}
               onSetPrice={priceFromDetails}
             />
           </div>

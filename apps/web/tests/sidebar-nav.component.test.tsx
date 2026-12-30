@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DirectionProvider } from '@base-ui/react/direction-provider';
 import { installOmcApi, type OmcApi } from './support/omcApi';
 import { renderWithOmc } from './support/render';
+import { setRole } from '../src/shared/access/role';
 import { AppLayout } from '../src/shared/components/common/AppLayout';
 import { HeaderNav } from '../src/shared/components/common/HeaderNav';
 import { useIsRouteActive, useIsRouteCommittedActive } from '../src/shared/performance/routeContract';
@@ -870,5 +871,60 @@ describe('search across the shell breakpoints', () => {
     } finally {
       restoreViewport();
     }
+  });
+});
+
+describe('the shell by role', () => {
+  const PageProbe = ({ name }: { name: string }) => <div data-testid="page">{name}</div>;
+  const mountAt = (route: string) => {
+    vi.spyOn(consoleRouteRegistry, 'scheduleIdlePrewarm').mockReturnValue(() => undefined);
+    vi.spyOn(consoleRouteRegistry, 'preloadChunk').mockResolvedValue(undefined);
+    api.on('GET', '/management/system/repository', () => ({ stargazers_count: 0 }));
+    api.on('GET', '/management/system/updates', () => ({ omc_version: { state: 'unchecked' }, cpa_version: { state: 'unchecked' } }));
+    return renderWithOmc(
+      <ThemeProvider>
+        <MemoryRouter initialEntries={[route]}>
+          <Routes>
+            <Route element={<AppLayout />}>
+              {['/dashboard', '/config', '/logs'].map((path) => <Route key={path} path={path} element={<PageProbe name={path} />} />)}
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </ThemeProvider>,
+    );
+  };
+  const refusal = "Your role can't open this page";
+  const pluginReads = () => api.requests.filter((request) => request.path === '/management/plugins').length;
+
+  // The first page is unmounted on departure and the second is kept in a hot slot.
+  it.each(['/config', '/logs'])('refuses %s to an Auditor, asks for no plugins and leads to the dashboard', async (route) => {
+    setRole('auditor', 'Ana');
+    const surface = mountAt(route);
+    expect(await screen.findByText(refusal)).toBeTruthy();
+    expect(screen.queryByTestId('page')).toBeNull();
+    const keys = [...surface.container.querySelectorAll('.app-menu [data-route-path]')].map((node) => node.getAttribute('data-route-path'));
+    expect(keys).toContain('/system');
+    expect(keys.filter((key) => ['/config', '/logs', '/omc-settings', '/plugins'].includes(key!))).toEqual([]);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Go to Dashboard' }));
+    await waitFor(() => expect(screen.getByTestId('page').textContent).toBe('/dashboard'));
+    expect(screen.queryByText(refusal)).toBeNull();
+    await waitFor(() => expect(surface.client.getQueryData(['health'])).toBeTruthy());
+    expect(pluginReads()).toBe(0);
+  });
+
+  it('opens every page to an Admin and names nobody for the management key', async () => {
+    const surface = mountAt('/config');
+    expect((await screen.findByTestId('page')).textContent).toBe('/config');
+    await waitFor(() => expect(pluginReads()).toBe(1));
+    expect(surface.container.querySelector('[data-testid="header-person"]')).toBeNull();
+  });
+
+  it('names the person and the role beside the sign-out button', async () => {
+    setRole('operator', 'Ana');
+    mountAt('/dashboard');
+    expect((await screen.findByTestId('header-person')).textContent).toBe('AnaOperator');
+    act(() => { setRole('auditor', ''); });
+    expect(screen.getByTestId('header-person').textContent).toBe('Auditor');
   });
 });

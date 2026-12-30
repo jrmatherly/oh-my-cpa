@@ -45,9 +45,10 @@ export interface PriceBookListProps {
   pendingAction: { model: string; action: AttentionAction } | null;
   /** The model whose unpriced requests are being priced. */
   pricingModel: string | null;
-  onOpen: (model: string) => void;
-  onAttention: (row: BookRow, action: AttentionAction) => void;
-  onPriceUnpriced: (model: string) => void;
+  /** Absent, like the two below, for a role that only reads the book. */
+  onOpen?: (model: string) => void;
+  onAttention?: (row: BookRow, action: AttentionAction) => void;
+  onPriceUnpriced?: (model: string) => void;
 }
 
 function modeLabel(t: TFunc, row: BookRow): string {
@@ -105,7 +106,7 @@ export const PriceBookList: React.FC<PriceBookListProps> = ({
       usage={row.usage}
       scope={{ key: 'model', value: row.model }}
       // A channel's own price prices that channel's requests, so it is enough to offer.
-      pricing={row.price || row.channelPrices.length > 0
+      pricing={onPriceUnpriced && (row.price || row.channelPrices.length > 0)
         ? { model: row.model, isPending: pricingModel === row.model, onConfirm: () => onPriceUnpriced(row.model) }
         : undefined}
     />
@@ -149,7 +150,7 @@ export const PriceBookList: React.FC<PriceBookListProps> = ({
     return (
       <span className={cn(styles['model-sub'], styles.attention)}>
         <span className={styles['attention-text']} data-tip={line} data-tip-overflow="">{line}</span>
-        {upstream && (
+        {upstream && onAttention && (
           <Tooltip card={ratesCard(t, adoptLabel(t, row), upstream)}>
             <Button
               variant="link"
@@ -165,7 +166,7 @@ export const PriceBookList: React.FC<PriceBookListProps> = ({
             </Button>
           </Tooltip>
         )}
-        {row.attention?.kind === 'candidate' && (
+        {row.attention?.kind === 'candidate' && onAttention && (
           <Button
             variant="link"
             size="sm"
@@ -239,7 +240,7 @@ export const PriceBookList: React.FC<PriceBookListProps> = ({
     );
   };
 
-  const openCue = (row: BookRow) => (
+  const openCue = (row: BookRow) => onOpen && (
     <div className="row-actions">
       <Tooltip title={t(row.price ? 'pricing.edit' : 'pricing.set_price')}>
         <Button
@@ -269,12 +270,12 @@ export const PriceBookList: React.FC<PriceBookListProps> = ({
       width: 200,
       render: (_: unknown, row: BookRow) => usageCell(row),
     },
-    { title: '', key: 'actions', align: 'right', width: 48, render: (_: unknown, row: BookRow) => openCue(row) },
+    ...(onOpen ? [{ title: '', key: 'actions', align: 'right' as const, width: 48, render: (_: unknown, row: BookRow) => openCue(row) }] : []),
   ];
 
-  const openFromClick = (row: BookRow) => (event: React.MouseEvent<HTMLElement>) => {
+  const openFromClick = (row: BookRow) => onOpen && ((event: React.MouseEvent<HTMLElement>) => {
     if (isRecordBodyClick(event)) onOpen(row.model);
-  };
+  });
 
   /**
    * A model on a phone: its name and state, the two rates most requests pay, and its spend. Cache
@@ -325,7 +326,7 @@ export const PriceBookList: React.FC<PriceBookListProps> = ({
           scroll: { x: 1080 },
           onRow: (row) => ({
             onClick: openFromClick(row),
-            className: cn(styles['book-row'], openModel === row.model && styles['row-open']),
+            className: cn(onOpen && styles['book-row'], openModel === row.model && styles['row-open']),
           }),
         }}
       />

@@ -4,6 +4,7 @@ import { useLocation } from 'react-router-dom';
 import { cn } from '@/shared/lib/utils';
 import { api } from '../../shared/api/client';
 import { DEFAULT_SWR_STALE_TIME_MS, QUERY_KEYS } from '../../shared/api/queryKeys';
+import { can, canVisit, useRole } from '../../shared/access/role';
 import { Kbd } from '../../shared/components/common/Kbd';
 import { MatchText } from '../../shared/components/common/MatchText';
 import { PaletteDialog } from '../../shared/components/common/PaletteDialog';
@@ -31,7 +32,7 @@ import type { ThemeModePreference } from '../../shared/theme/themePreference';
 import { ALL_CONFIG_FIELDS, CONFIG_SECTIONS } from '../../shared/types/configSchema';
 import { formatCredentialAccount } from '../../shared/types/credentialIdentity';
 import { buildModelSquareEntries } from '../../shared/types/modelSquare';
-import { OMC_SETTINGS_SECTIONS, omcSettingPath } from '../../shared/types/omcSettings';
+import { omcSettingPath, omcSettingsSectionsFor } from '../../shared/types/omcSettings';
 import { providerDisplayName } from '../../shared/types/providerMetadata';
 import { navEntryLabel, type NavGroup } from '../../shared/types/sidebarNav';
 import { suppressChunkReload } from '../../shared/utils/chunkRecovery';
@@ -102,6 +103,7 @@ function useEnglish(isWanted: boolean): TFunc | undefined {
 function useCommands({ isActive, navGroups, isGatewayReady, onNavigate, onRefresh, onToggleSidebar }: CommandSources & { isActive: boolean }): Command[] {
   const t = useT();
   const { setModePreference } = useTheme();
+  const role = useRole();
   const branding = useProviderBranding();
   const { pathname, search } = useLocation();
   const english = useEnglish(isActive);
@@ -133,7 +135,7 @@ function useCommands({ isActive, navGroups, isGatewayReady, onNavigate, onRefres
       isInPlace: entry.key === `${pathname}${search}`,
       run: () => onNavigate(entry.key),
     })));
-    for (const section of OMC_SETTINGS_SECTIONS) {
+    for (const section of canVisit(role, '/omc-settings') ? omcSettingsSectionsFor(role) : []) {
       for (const setting of section.settings) {
         commands.push({
           id: `preference:${setting.id}`,
@@ -148,7 +150,7 @@ function useCommands({ isActive, navGroups, isGatewayReady, onNavigate, onRefres
     }
     if (isGatewayReady) {
       const sections = new Map(CONFIG_SECTIONS.map((section) => [section.id, t(section.labelKey)]));
-      for (const field of ALL_CONFIG_FIELDS) {
+      for (const field of canVisit(role, '/config') ? ALL_CONFIG_FIELDS : []) {
         commands.push({
           id: `setting:${field.id}`,
           kind: 'setting',
@@ -209,9 +211,13 @@ function useCommands({ isActive, navGroups, isGatewayReady, onNavigate, onRefres
           run: () => onNavigate(`/model-square?model=${encodeURIComponent(identity)}`),
         });
       }
-      commands.push(
+      if (can(role, 'operate')) commands.push(
         { id: 'action:sign-in', kind: 'action', label: t('command.sign_in'), icon: <LoginOutlined />, keywords: 'oauth login sign in connect', run: () => onNavigate('/oauth-management?action=connect') },
+      );
+      if (can(role, 'administer')) commands.push(
         { id: 'action:connections', kind: 'action', label: t('command.add_connection'), icon: <CloudOutlined />, keywords: 'add api connection provider key', run: () => onNavigate('/api-connections?action=add') },
+      );
+      if (canVisit(role, '/agent')) commands.push(
         { id: 'action:connect-mcp', kind: 'action', label: t('agent.connect.title'), icon: <LinkOutlined />, keywords: 'mcp connect external agent claude codex gemini cursor', run: () => onNavigate('/agent?panel=connect') },
       );
     }
@@ -231,7 +237,7 @@ function useCommands({ isActive, navGroups, isGatewayReady, onNavigate, onRefres
       commands.push({ id: 'action:sidebar', kind: 'action', label: t('command.toggle_sidebar'), icon: <MenuFoldOutlined />, keywords: 'sidebar navigation collapse', isInPlace: true, run: onToggleSidebar });
     }
     return commands;
-  }, [branding, directory, english, isGatewayReady, modelEntries, navGroups, onNavigate, onRefresh, onToggleSidebar, pathname, search, setModePreference, t]);
+  }, [branding, directory, english, isGatewayReady, modelEntries, navGroups, onNavigate, onRefresh, onToggleSidebar, pathname, role, search, setModePreference, t]);
 }
 
 /**

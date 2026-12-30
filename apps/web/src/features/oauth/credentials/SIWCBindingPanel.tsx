@@ -9,6 +9,7 @@ import { CopyOutlined } from '../../../shared/components/icons';
 import { InfoHint } from '../../../shared/components/common/InfoHint';
 import { StatusLabel, type StatusTone } from '../../../shared/components/common/StatusLabel';
 import { formatGatewayTimestamp } from '../../../shared/utils/time';
+import { useCan } from '../../../shared/access/role';
 import { useT } from '../../../shared/i18n';
 import type { ManagementAuthFile } from '../../../shared/types/managementAuthFile';
 import { isSIWCPending, siwcTargetKey, type SIWCBindings, type SIWCSession } from '../../../shared/hooks/useSIWCBindings';
@@ -48,6 +49,7 @@ export function SIWCBindingPanel({ file, canEdit, bindings }: { file: Management
   const t = useT();
   const modal = useConfirmModal();
   const toast = useToast();
+  const canOperate = useCan('operate');
 
   const queryClient = useQueryClient();
   const session = bindings.sessions[siwcTargetKey(file)];
@@ -159,7 +161,7 @@ export function SIWCBindingPanel({ file, canEdit, bindings }: { file: Management
         </li>
       </ol>
     )}
-    {!isPending && (
+    {!isPending && canOperate && (
       <div className={styles['footer']}>
         <Button variant={summary.siwc_status === 'invalid' || !summary.siwc_bound ? 'primary' : 'secondary'} disabled={!isSupported || !canEdit || useMutationResult.isPending} onClick={start}>{t(summary.siwc_bound ? 'siwc.rebind' : 'siwc.bind')}</Button>
       </div>

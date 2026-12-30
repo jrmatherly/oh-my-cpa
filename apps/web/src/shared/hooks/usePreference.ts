@@ -11,6 +11,7 @@ import {
   recordProviderLayoutRevision,
 } from '../api/client';
 import { QUERY_KEYS } from '../api/queryKeys';
+import { can, currentRole } from '../access/role';
 import { useToast } from '../components/feedback';
 
 export interface Preference<T> {
@@ -36,6 +37,14 @@ export interface Preference<T> {
  */
 export interface PreferenceWrite {
   ok: boolean;
+}
+
+/**
+ * Saves a value, unless the role only reads: the server would refuse it, so the change stays in the
+ * query cache and lasts until the page is reloaded.
+ */
+async function sendPreference(key: string, value: unknown): Promise<void> {
+  if (can(currentRole(), 'operate')) await api.putPreference(key, value);
 }
 
 const writeQueues = new Map<string, Promise<void>>();
@@ -354,7 +363,7 @@ export function usePreference<T>(
     let ok = true;
     const nextPromise = previousPromise
       .catch(() => {})
-      .then(() => api.putPreference(key, next))
+      .then(() => sendPreference(key, next))
       .then(() => {
         confirmedValues.set(key, { value: next });
       })
@@ -483,7 +492,7 @@ export function useKeyedPreference<T>(
     let ok = true;
     const nextPromise = previousPromise
       .catch(() => {})
-      .then(() => api.putPreference(key, next))
+      .then(() => sendPreference(key, next))
       .then(() => {
         confirmedValues.set(key, { value: next });
       })

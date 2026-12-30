@@ -5,12 +5,14 @@ import { useT } from '../../i18n';
 import { useProgressTask } from '../../hooks/useProgressTask';
 import { progressTasks } from '../../utils/progressTasks';
 import { isDemoMode } from '../../types/demoMode';
+import { useRole, type Role } from '../../access/role';
 import {
   DEFAULT_FOLDED_NAV,
   NAV_FOLDED_PREFERENCE,
   NAV_HIDDEN_PREFERENCE,
   NAV_ORDER_PREFERENCE,
   buildNavGroupSpecs,
+  navGroupsFor,
   parseFoldedNavGroups,
   parseHiddenNavKeys,
   parseNavOrder,
@@ -29,8 +31,9 @@ import { ProgressBar } from './ProgressBar';
 
 function readCachedNavLayout(
   queryClient: React.ContextType<typeof QueryClientContext>,
+  role: Role,
 ): readonly NavGroupSpec[] {
-  const baseGroups = buildNavGroupSpecs();
+  const baseGroups = navGroupsFor(role, buildNavGroupSpecs());
   const prefs = queryClient?.getQueryData<Record<string, unknown>>(['preferences']);
   if (!prefs) return baseGroups;
   const hidden = new Set(parseHiddenNavKeys(prefs[NAV_HIDDEN_PREFERENCE]) ?? []);
@@ -101,6 +104,7 @@ export const ShellLoading: React.FC = () => {
   const t = useT();
   useProgressTask();
   const queryClient = React.useContext(QueryClientContext);
+  const role = useRole();
   const pathname = currentConsolePathname();
 
   // Standalone authorization pages mount outside the console shell.
@@ -130,7 +134,7 @@ export const ShellLoading: React.FC = () => {
   const isCollapsed = readCachedCollapsedState(queryClient);
   const siderWidth = isCollapsed ? SIDER_COLLAPSED_WIDTH : readCachedSiderWidth(queryClient);
   const isDemo = isDemoMode();
-  const navGroups = readCachedNavLayout(queryClient);
+  const navGroups = readCachedNavLayout(queryClient, role);
   const { groupKey: selectedGroupKey, itemKey: selectedKey } = resolveSelectedNavItem(navGroups, pathname);
   // The shell opens the current page's group on arrival, so the stand-in draws it open too.
   const storedFolds = readCachedFoldedGroups(queryClient);

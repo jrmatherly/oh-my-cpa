@@ -20,29 +20,25 @@ export interface ApiKeyRecord {
 }
 
 /**
- * Joins CPA's key list with the names and the window's traffic this console holds for each key.
+ * Joins CPA's key list with the window's traffic this console holds for each key.
  *
- * The join is by key text, so the metadata must come from the read that includes the keys; a
- * masked list would leave every name and every usage cell empty.
+ * Nothing is matched by the text of a key: only an Admin reads the keys, and the masks everybody
+ * else gets are alike for short keys.
  */
 export function buildKeyRecords(
-  apiKeys: readonly string[],
-  metadata: readonly ClientAPIKeyItem[] | undefined,
+  keys: readonly ClientAPIKeyItem[],
   usage: Readonly<Record<string, ClientKeyUsageItem>> | undefined,
 ): ApiKeyRecord[] {
-  const metaByKey = new Map<string, ClientAPIKeyItem>();
-  for (const item of metadata ?? []) metaByKey.set(item.key, item);
-  return apiKeys.map((key, index) => {
-    const entry = metaByKey.get(key);
-    const usageFingerprint = entry?.usage_fingerprint;
+  return keys.map((item) => {
+    const usageFingerprint = item.usage_fingerprint;
     return {
-      id: usageFingerprint ? `key-${usageFingerprint}` : `key-${index}`,
-      index,
-      key,
-      fingerprint: entry?.fingerprint || undefined,
+      id: usageFingerprint ? `key-${usageFingerprint}` : `key-${item.index}`,
+      index: item.index,
+      key: item.key,
+      fingerprint: item.fingerprint || undefined,
       usageFingerprint,
-      alias: entry?.alias || undefined,
-      aliasVersion: entry?.alias_version ?? 0,
+      alias: item.alias || undefined,
+      aliasVersion: item.alias_version,
       usage: usageFingerprint ? usage?.[usageFingerprint] : undefined,
     };
   });

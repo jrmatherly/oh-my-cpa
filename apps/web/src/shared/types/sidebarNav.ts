@@ -1,6 +1,7 @@
 import type { MessageKey } from '../i18n/catalog';
 import type React from 'react';
 import type { TFunc } from '../i18n';
+import { canVisit, type Role } from '../access/role';
 
 /**
  * The console rail as data, and the operator's choice of which entries it shows and in what order.
@@ -374,6 +375,13 @@ export function retainVisibleGroups(groups: readonly NavGroup[], hidden: Readonl
     if (items.length > 0) visible.push({ ...group, items });
   }
   return visible;
+}
+
+/** The groups with only the pages a role may open, without the groups that leaves empty. */
+export function navGroupsFor<Group extends { readonly items: readonly { readonly key: string }[] }>(role: Role, groups: readonly Group[]): Group[] {
+  return groups
+    .map((group) => ({ ...group, items: group.items.filter((item) => canVisit(role, item.key)) }))
+    .filter((group) => group.items.length > 0);
 }
 
 /** The stored preference key holding the rail groups the operator has folded. */

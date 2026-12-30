@@ -131,6 +131,7 @@ export function CredentialSwitch({ record, facts, actions, className }: {
   const t = useT();
   const { file } = record;
   const switchRef = React.useRef<HTMLButtonElement>(null);
+  if (actions.isReadOnly) return null;
   const isDisabled = facts.isFileBusy || file.runtime_only || !record.canSelectForFileBatch;
   return (
     <span
@@ -157,6 +158,7 @@ export function CredentialSwitch({ record, facts, actions, className }: {
 /** The configuration glyph: the credential's settings, one click from its row. */
 export function EditCredentialButton({ record, facts, actions }: { record: OAuthWorkspaceRecord; facts: CredentialFacts; actions: CredentialActions }) {
   const t = useT();
+  if (actions.isReadOnly) return null;
   return (
     <Tooltip title={t('omc.fleet_action_configure')}>
       <Button
@@ -179,6 +181,7 @@ export function EditCredentialButton({ record, facts, actions }: { record: OAuth
 /** The refresh glyph: the action an operator takes most, marked when a refresh is the fix. */
 export function RefreshQuotaButton({ record, facts, actions }: { record: OAuthWorkspaceRecord; facts: CredentialFacts; actions: CredentialActions }) {
   const t = useT();
+  if (actions.isReadOnly) return null;
   if (!record.canRefreshQuota) return <span className={styles['action-space']} aria-hidden="true" />;
   const label = facts.needsRefresh
     ? `${t('quota.btn_refresh_quota')}: ${record.file.name} (${t('omc.refresh_needed')})`
@@ -206,13 +209,17 @@ export function RefreshQuotaButton({ record, facts, actions }: { record: OAuthWo
 type ActionKey =
   | 'details' | 'refresh' | 'select' | 'edit' | 'models' | 'model-rules' | 'rename' | 'reauth' | 'clear-cooldown' | 'release-affinity' | 'redeem' | 'siwc' | 'download' | 'delete';
 
+/** What a role that only reads finds in the menu; a new action starts hidden from it. */
+const READ_ONLY_ACTIONS: ReadonlySet<ActionKey> = new Set(['details', 'models', 'siwc']);
+
 /**
  * Every action one credential can take, in one order, behind a row's or card's ellipsis. What
  * cannot be done now is offered disabled rather than hidden, so the menu does not change shape
- * between credentials.
+ * between credentials. What the role may never do is left out.
  */
-function actionList(record: OAuthWorkspaceRecord, facts: CredentialFacts, t: TFunc, hasRefresh: boolean) {
+function actionList(record: OAuthWorkspaceRecord, facts: CredentialFacts, actions: CredentialActions, t: TFunc, hasRefresh: boolean) {
   const { file } = record;
+  const { isReadOnly } = actions;
   const canFile = record.canSelectForFileBatch;
   return [
     { key: 'details' as const, icon: <ProfileOutlined />, label: t('common.details'), disabled: facts.isBusy },
@@ -229,10 +236,10 @@ function actionList(record: OAuthWorkspaceRecord, facts: CredentialFacts, t: TFu
     { key: 'clear-cooldown' as const, icon: <TimerResetOutlined />, label: t('quota.clear_cooldown'), disabled: facts.isBusy || !record.canClearCooldown, hidden: !record.canClearCooldown },
     { key: 'release-affinity' as const, icon: <DisconnectOutlined />, label: t('orch.release_affinity'), disabled: facts.isBusy || !record.canReleaseSessionAffinity, hidden: !record.canReleaseSessionAffinity },
     { key: 'redeem' as const, icon: <RollbackOutlined />, label: t('omc.fleet_action_redeem'), disabled: facts.isBusy || !record.canRedeemCredit, hidden: !record.canRedeemCredit },
-    { key: 'siwc' as const, icon: <LinkOutlined />, label: t('siwc.menu'), disabled: facts.isBusy, hidden: !facts.siwc },
-    { key: 'download' as const, icon: <DownloadOutlined />, label: t('af.download_credential'), disabled: facts.isBusy || file.runtime_only || !canFile },
+    { key: 'siwc' as const, icon: <LinkOutlined />, label: t('siwc.menu'), disabled: facts.isBusy, hidden: !facts.siwc || (isReadOnly && facts.siwc === 'bind') },
+    { key: 'download' as const, icon: <DownloadOutlined />, label: t('af.download_credential'), disabled: facts.isBusy || file.runtime_only || !canFile, hidden: !actions.onDownload },
     { key: 'delete' as const, icon: <DeleteOutlined />, label: t('af.delete_credential'), disabled: facts.isBusy || file.runtime_only || !canFile, danger: true },
-  ].filter((action) => !action.hidden);
+  ].filter((action) => !action.hidden && (!isReadOnly || READ_ONLY_ACTIONS.has(action.key)));
 }
 
 function useRunAction(record: OAuthWorkspaceRecord, actions: CredentialActions, onRename: () => void, onRedeem: () => void) {
@@ -252,7 +259,7 @@ function useRunAction(record: OAuthWorkspaceRecord, actions: CredentialActions, 
       case 'release-affinity': actions.onReleaseSessionAffinity?.(record); break;
       case 'redeem': onRedeem(); break;
       case 'siwc': actions.onOpenSIWC(record); break;
-      case 'download': actions.onDownload(record); break;
+      case 'download': actions.onDownload?.(record); break;
       case 'delete':
         modal.confirm({
           title: t('af.delete_one_title'),
@@ -278,8 +285,8 @@ export function CredentialMenu({ record, facts, actions, onRename, hasRefresh = 
   const t = useT();
   const [isRedeemOpen, setIsRedeemOpen] = React.useState(false);
   const run = useRunAction(record, actions, onRename, () => setIsRedeemOpen(true));
-  const list = actionList(record, facts, t, hasRefresh);
-  const splitIndex = list.findIndex((action) => action.key === 'download');
+  const list = actionList(record, facts, actions, t, hasRefresh);
+  const splitIndex = list.findIndex((action) => action.key === 'download' || action.key === 'delete');
   const groups = splitIndex > 0 ? [list.slice(0, splitIndex), list.slice(splitIndex)] : [list];
   const [isOpen, setIsOpen] = React.useState(false);
   return (

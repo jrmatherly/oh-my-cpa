@@ -4,8 +4,8 @@ import { Button } from '@/shared/components/ui/button';
 import { Checkbox } from '@/shared/components/ui/checkbox';
 import { PasswordInput } from '@/shared/components/ui/input';
 import { ArrowRightOutlined, LockOutlined, ReloadOutlined } from '../icons';
-import { api, ApiError, setUnauthorizedHandler } from '../../api/client';
-import { hasAuthenticatedBootstrap } from '../../api/bootstrap';
+import { api, ApiError, setUnauthorizedHandler, type AuthSession } from '../../api/client';
+import { admitSession, hasAuthenticatedBootstrap, readSpaBootstrap } from '../../api/bootstrap';
 import { armAuthenticatedQueryPersistence, clearPersistedQueryCache, hydrateShellQueryCache } from '../../api/queryPersistence';
 import { useQueryClient } from '@tanstack/react-query';
 import { useI18n, useT } from '../../i18n';
@@ -109,7 +109,8 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
     queryClient.removeQueries({ queryKey: ['usage-routing'] });
   }, [queryClient]);
 
-  const warmAuthenticatedBootstrap = React.useCallback(() => {
+  const warmAuthenticatedBootstrap = React.useCallback((session: Partial<AuthSession>) => {
+    admitSession(session);
     hydrateShellQueryCache(queryClient);
     armAuthenticatedQueryPersistence(queryClient);
     const pathname = currentConsolePathname();
@@ -188,7 +189,7 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
         }
         writeAuthShellHint(true);
         setError(undefined);
-        warmAuthenticatedBootstrap();
+        warmAuthenticatedBootstrap(session);
         setStatus('authenticated');
       } catch (err) {
         if (checkGenerationRef.current !== generation) return;
@@ -239,7 +240,7 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
     if (bootstrappedAuth) {
       // Server already verified the session cookie while rendering index.html and embedded
       // preferences/health/plugins synchronously; start landing route prefetch immediately.
-      warmAuthenticatedBootstrap();
+      warmAuthenticatedBootstrap(readSpaBootstrap()!);
     } else {
       void checkSession({ allowAutoRetry: true });
     }
@@ -276,7 +277,7 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
     setIsSubmitting(true);
     setError(undefined);
     try {
-      await api.login(values.password, isKeptSignedIn);
+      const session = await api.login(values.password, isKeptSignedIn);
       forgetGatewayCredential();
       // Rotate out any prior session epoch and clear/cancel earlier-session queries before
       // arming the freshly signed-in session so late prior-session responses can never persist.
@@ -285,7 +286,7 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
       queryClient.clear();
       writeAuthShellHint(true);
       setPassword('');
-      warmAuthenticatedBootstrap();
+      warmAuthenticatedBootstrap(session);
       enterConsole(() => setStatus('authenticated'));
       toast.success(t('auth.success'));
     } catch (err) {

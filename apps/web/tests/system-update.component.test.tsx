@@ -1,14 +1,17 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { expect, it, vi } from 'vitest';
-import { installOmcApi } from './support/omcApi';
+import { installOmcApi, json } from './support/omcApi';
 import { renderWithOmc } from './support/render';
 import { UpdateAction, UpdateProgress, UpdaterSetup, UPDATER_INSTALL_COMMAND } from '../src/features/system/SystemPage/UpdateControls';
+import { SystemPage } from '../src/features/system/SystemPage';
+import { setRole } from '../src/shared/access/role';
 import { UpdateSettings } from '../src/features/settings/components/UpdateSettings';
 import { UPDATER_QUERY_KEY, useConsoleUpdate, type UpdateOutcome } from '../src/features/system/SystemPage/useConsoleUpdate';
 import { UPDATE_STATUS_REFRESH_MS, usePendingUpdates } from '../src/shared/hooks/useUpdateNotice';
 import * as systemLive from '../src/shared/api/systemLive';
 import { deriveUpdateOffer } from '../src/features/system/SystemPage/versionPresentation';
-import type { SystemProductVersion } from '../src/shared/types/system';
+import type { SystemInfoResponse, SystemProductVersion } from '../src/shared/types/system';
 import { createSystemUpdaterFixture, SYSTEM_UPDATER_CONTRACT } from '../../../scripts/acceptance/system-updater-fixture.mjs';
 
 const VERSION: SystemProductVersion = {
@@ -241,4 +244,31 @@ it('toggles OMC and CPA auto-updates in OMC Settings and restores check interval
     auto_update_cpa: true,
   }));
   surface.unmount();
+});
+
+it('checks for a newer version on opening the System page as an Admin and not as an Operator', async () => {
+  const api = installOmcApi();
+  const info = {
+    omc_version: VERSION, cpa_version: { ...VERSION, product: 'cpa' }, update_check_on_page_load: true,
+    cpa: { status: 'connected', latency_ms: 1 }, runtime: { started_at_ms: 1000, alloc_mb: 1 },
+    database: { status: 'ok', files: { main_bytes: 1, wal_bytes: 0, shm_bytes: 0 } },
+  } as unknown as SystemInfoResponse;
+  api.on('GET', '/management/system', () => info);
+  api.serve(/^\/management\/system\/updater/, createSystemUpdaterFixture());
+  api.on('GET', '/management/system/database-backup-automation', () => json({ error: 'not part of this test' }, 503));
+  api.on('POST', '/management/system/check-updates', () => ({ omc_version: VERSION, cpa_version: info.cpa_version, served_from_cache: false }));
+  const checks = () => api.requests.filter((request) => request.path === '/management/system/check-updates').length;
+
+  setRole('operator');
+  const operator = renderWithOmc(<MemoryRouter><SystemPage /></MemoryRouter>);
+  await screen.findByTestId('sys-product-omc');
+  expect(checks()).toBe(0);
+  expect(screen.getAllByTestId('sys-dismiss-update')).toHaveLength(2);
+  expect(screen.queryByTestId('sys-card-maintenance')).toBeNull();
+  operator.unmount();
+
+  setRole('admin');
+  renderWithOmc(<MemoryRouter><SystemPage /></MemoryRouter>);
+  await screen.findByTestId('sys-card-maintenance');
+  await waitFor(() => expect(checks()).toBe(1));
 });

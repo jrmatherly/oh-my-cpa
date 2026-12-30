@@ -7,6 +7,7 @@ import { QuotaAutoPauseDrawer } from '../src/features/oauth/credentials/QuotaAut
 import { useOAuthWorkspaceActions, type OAuthWorkspaceActions } from '../src/features/oauth/useOAuthWorkspaceActions';
 import type { ManagementAuthFile } from '../src/shared/types/managementAuthFile';
 import { credentialFacts, type CredentialActions, type CredentialFix } from '../src/features/oauth/credentialFacts';
+import { setRole } from '../src/shared/access/role';
 import { makeT } from '../src/shared/i18n';
 import { buildOAuthWorkspaceProjection } from '../src/features/oauth/oauthWorkspaceLogic';
 import { installOmcApi, json } from './support/omcApi';
@@ -36,6 +37,21 @@ it('saves credential field changes without sending redacted proxy URLs', async (
   } finally {
     view.unmount();
   }
+});
+
+it('gives an Operator no proxy or header fields, and saves a priority without either', async () => {
+  setRole('operator');
+  const api = installOmcApi({ authFiles: [{ file: FILE, fields: { ...FIELDS, header_names: ['X-Route'] } }] });
+  renderWithOmc(<AuthFileDetailDrawer file={FILE} open canEdit initialSection="configuration" onClose={vi.fn()} onSaved={vi.fn()} />);
+  await waitFor(() => expect((screen.getByLabelText('Prefix') as HTMLInputElement).disabled).toBe(false));
+  expect(document.getElementById('af-field-proxy-url')).toBeNull();
+  expect(screen.queryByDisplayValue('X-Route')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Add request header' })).toBeNull();
+  fireEvent.change(screen.getByRole('spinbutton', { name: 'Priority' }), { target: { value: '7' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save fields' }));
+  await waitFor(() => expect(api.writes('/management/auth-files/fields')[0]?.body).toEqual({
+    name: FILE.name, auth_index: FILE.auth_index, priority: 7,
+  }));
 });
 
 it('preserves credential status when only its display name is saved', async () => {

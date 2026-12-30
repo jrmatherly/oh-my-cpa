@@ -57,6 +57,7 @@ import {
   MAX_CREDENTIAL_NAME_LENGTH,
 } from './authFileLogic';
 import styles from './AuthFileDetailDrawer.module.css';
+import { useCan } from '../../../shared/access/role';
 import { copyText } from '../../../shared/utils/clipboard';
 import { useConfirmModal, useToast } from '../../../shared/components/feedback';
 import { LoadFailure, Notice } from '../../../shared/components/feedback';
@@ -109,7 +110,8 @@ interface AuthFileDetailDrawerProps {
   open: boolean;
   onClose: () => void;
   onSaved: (file?: ManagementAuthFile) => void;
-  onDownload: (file: ManagementAuthFile) => void;
+  /** Absent for a role that may not read the file. */
+  onDownload?: (file: ManagementAuthFile) => void;
   onRecover?: () => void;
   quotaContent?: React.ReactNode;
   /** What the list says about this credential: its verdict and notices, in the same words. */
@@ -236,6 +238,9 @@ export const AuthFileDetailDrawer: React.FC<AuthFileDetailDrawerProps> = ({
   autoPauseSupported,
 }) => {
   const t = useT();
+  const canOperate = useCan('operate');
+  // Where a credential sends its requests, and which headers go with them, is an Admin's to set.
+  const canAdminister = useCan('administer');
   const modal = useConfirmModal();
   const toast = useToast();
   const queryClient = useQueryClient();
@@ -829,7 +834,7 @@ export const AuthFileDetailDrawer: React.FC<AuthFileDetailDrawerProps> = ({
       onClose={handleAttemptClose}
       // The configuration tab finishes with a save, so its footer is that save: it stays in reach
       // however far down the form an edit was made. The other tabs keep the credential's actions.
-      footer={file && activeSection === 'configuration' ? (
+      footer={!file || !canOperate ? undefined : activeSection === 'configuration' ? (
         <Button
           variant="primary"
           icon={<SaveOutlined />}
@@ -839,7 +844,7 @@ export const AuthFileDetailDrawer: React.FC<AuthFileDetailDrawerProps> = ({
         >
           {t('af.save_fields')}
         </Button>
-      ) : file ? (
+      ) : (
         <>
           <Button
             icon={<SyncOutlined />}
@@ -850,15 +855,15 @@ export const AuthFileDetailDrawer: React.FC<AuthFileDetailDrawerProps> = ({
           >
             {t('af.refresh')}
           </Button>
-          <Button
+          {onDownload && <Button
             icon={<DownloadOutlined />}
             disabled={file.runtime_only}
             onClick={() => onDownload(file)}
           >
             {t('af.download_credential')}
-          </Button>
+          </Button>}
         </>
-      ) : undefined}
+      )}
     >
       {file ? (
         <div className={styles['drawer-content']}>
@@ -1034,7 +1039,7 @@ export const AuthFileDetailDrawer: React.FC<AuthFileDetailDrawerProps> = ({
                             onChange={(val) => updateDraft({ weight: val ?? undefined })}
                           />
                         </Field>
-                        <Field
+                        {canAdminister && <Field
                           label={t('af.field_proxy_url')}
                           htmlFor="af-field-proxy-url"
                           hint={t('af.field_proxy_auth_hint')}
@@ -1047,7 +1052,7 @@ export const AuthFileDetailDrawer: React.FC<AuthFileDetailDrawerProps> = ({
                             value={draft.proxy_url ?? ''}
                             onChange={(e) => updateDraft({ proxy_url: e.target.value })}
                           />
-                        </Field>
+                        </Field>}
                         <Field
                           label={t('af.field_expired')}
                           htmlFor="af-field-expired"
@@ -1094,14 +1099,14 @@ export const AuthFileDetailDrawer: React.FC<AuthFileDetailDrawerProps> = ({
                       />
                     </section>
 
-                    <section className={styles['drawer-section']}>
+                    {canAdminister && <section className={styles['drawer-section']}>
                       <CredentialHeadersEditor
                         rows={draft.headers ?? []}
                         isDisabled={areFieldsDisabled}
                         error={showProblems ? headerError : undefined}
                         onChange={(headers) => updateDraft({ headers })}
                       />
-                    </section>
+                    </section>}
 
                     {isAutoPauseVisible && (
                       <div className={styles['drawer-section']} data-testid="credential-auto-pause-section">

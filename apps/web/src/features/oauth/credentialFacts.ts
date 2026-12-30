@@ -47,6 +47,8 @@ export type DetailSection = 'overview' | 'renewal' | 'configuration' | 'models' 
 
 /** Everything the workspace can do to one credential, wired once by the page for every view. */
 export interface CredentialActions {
+  /** The role may look at credentials and not act on them, so the views leave every action out. */
+  isReadOnly?: boolean;
   isBusy: (record: OAuthWorkspaceRecord) => boolean;
   /**
    * Whether a write to the credential's file is under way - a delete, a batch refresh. Only that
@@ -60,7 +62,8 @@ export interface CredentialActions {
   /** Picks one credential, or with `isRange` the run from the last one picked to it. */
   onPick: (record: OAuthWorkspaceRecord, isRange: boolean) => void;
   onToggle: (record: OAuthWorkspaceRecord) => void;
-  onDownload: (record: OAuthWorkspaceRecord) => void;
+  /** Absent for a role that may not read a credential file. */
+  onDownload?: (record: OAuthWorkspaceRecord) => void;
   onDelete: (record: OAuthWorkspaceRecord) => void;
   onOpen: (record: OAuthWorkspaceRecord, section: DetailSection) => void;
   /** Saves the credential's own name; resolves false when it was not saved. */
@@ -159,6 +162,7 @@ interface NoticeContext {
   siwc?: SIWCBadgeState;
   warmup?: CredentialWarmup;
   canManageWarmup: boolean;
+  isReadOnly?: boolean;
   /** Banked resets the credential is known to hold. */
   credits: number;
   nowMS: number;
@@ -282,7 +286,7 @@ const NOTICES: readonly NoticeEntry[] = [
   {
     id: 'siwc-rebind',
     name: (t) => t('siwc.status_line', { state: t(SIWC_BADGE_LABEL_KEYS.rebind) }),
-    read: ({ siwc, t }) => (siwc !== 'rebind' ? null : { details: [t('siwc.invalid_hint')], fix: 'siwc' }),
+    read: ({ siwc, isReadOnly, t }) => (siwc !== 'rebind' ? null : { details: [t('siwc.invalid_hint')], fix: isReadOnly ? undefined : 'siwc' }),
   },
   {
     id: 'refresh-failed',
@@ -401,7 +405,7 @@ type VerdictReading = Pick<CredentialVerdict, 'cause' | 'details' | 'facts' | 'f
 
 /** What stands behind each state: the few words under it, the sentences that explain it, and its fix. */
 function verdictReading(context: NoticeContext): VerdictReading {
-  const { record, status, failure, nowMS, t } = context;
+  const { record, status, failure, isReadOnly, nowMS, t } = context;
   const { file, quota } = record;
   const recovers = (atMS: number | undefined) => {
     const countdown = atMS ? formatCountdown(atMS, nowMS, t) : null;
@@ -410,8 +414,8 @@ function verdictReading(context: NoticeContext): VerdictReading {
   const observedAgo = quota?.observed_at_ms ? formatObservedAgo(quota.observed_at_ms, nowMS, t) : null;
   const readings: Partial<Record<MessageKey, () => VerdictReading>> = {
     'recovery.account_restricted': () => ({ cause: null, details: [t(renewalDetail(file))] }),
-    'recovery.sign_in_required': () => ({ cause: null, details: [t(renewalDetail(file)), ...(failure ? [failure] : [])], fix: 'signin' }),
-    'omc.status_reauth': () => ({ cause: null, details: failure ? [failure] : [], fix: 'signin' }),
+    'recovery.sign_in_required': () => ({ cause: null, details: [t(renewalDetail(file)), ...(failure ? [failure] : [])], fix: isReadOnly ? undefined : 'signin' }),
+    'omc.status_reauth': () => ({ cause: null, details: failure ? [failure] : [], fix: isReadOnly ? undefined : 'signin' }),
     'auto_pause.status_paused': () => ({
       cause: recovers(quota?.auto_pause?.recover_at_ms),
       details: [describeAutoPause(quota!.auto_pause!, nowMS, t)],
@@ -485,6 +489,7 @@ function noticeContext(record: OAuthWorkspaceRecord, actions: NoticeSources, now
     siwc: actions.siwcBadge(record),
     warmup: actions.warmup?.(record),
     canManageWarmup: Boolean(actions.onManageWarmup),
+    isReadOnly: actions.isReadOnly,
     credits: (quota?.reset_credits?.available_count ?? 0) > 0
       ? (quota?.reset_credits?.available_count ?? 0)
       : claudeResetGrantTotalLeft(quota?.reset_grants, nowMS),
@@ -508,7 +513,7 @@ function collectNotices(context: NoticeContext): { notices: CredentialNotice[]; 
 }
 
 /** What the notices read beyond the record itself. */
-type NoticeSources = Pick<CredentialActions, 'siwcBadge' | 'warmup' | 'onManageWarmup'>;
+type NoticeSources = Pick<CredentialActions, 'isReadOnly' | 'siwcBadge' | 'warmup' | 'onManageWarmup'>;
 
 /** A figure named like a bar's bucket ("Total credits") only restates the bar's own words. */
 function metricsBesideReadings(metrics: QuotaMetric[], lines: readonly QuotaLine[]): QuotaMetric[] {
@@ -559,7 +564,7 @@ export function credentialFacts(record: OAuthWorkspaceRecord, actions: Credentia
     siwc,
     warmup,
     credits,
-    canRename: !file.runtime_only && record.hasUniqueFileName,
+    canRename: !actions.isReadOnly && !file.runtime_only && record.hasUniqueFileName,
     isBusy: actions.isBusy(record),
     isFileBusy: actions.isFileBusy?.(record) ?? actions.isBusy(record),
     isTogglingStatus: actions.isTogglingStatus?.(record) ?? false,

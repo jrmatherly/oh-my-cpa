@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/oh-my-cpa/oh-my-cpa/internal/access"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/auth"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/config"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/cpa/discovery"
@@ -157,12 +158,12 @@ func TestRouterSeparatesSPAFromAPIAndRedirectsBasePath(t *testing.T) {
 	if cache := sessionResponse.Header.Get("Cache-Control"); cache != "no-store" {
 		t.Fatalf("session cache-control = %q", cache)
 	}
-	var sessionPayload map[string]bool
+	var sessionPayload AuthSessionResponseDTO
 	if err := json.NewDecoder(sessionResponse.Body).Decode(&sessionPayload); err != nil {
 		t.Fatal(err)
 	}
 	sessionResponse.Body.Close()
-	if !sessionPayload["authenticated"] {
+	if !sessionPayload.Authenticated {
 		t.Fatalf("session payload = %#v", sessionPayload)
 	}
 
@@ -550,5 +551,48 @@ func TestSPABootstrapDeadlineAndNormalCompletion(t *testing.T) {
 	}
 	if snap.Repository != nil {
 		t.Fatalf("late worker mutated returned bootstrap snapshot: %+v", snap.Repository)
+	}
+}
+
+func TestSessionNamesTheRole(t *testing.T) {
+	t.Parallel()
+	handler := peopleHandler(t)
+	router := handler.Router()
+	wantBody := func(name string, recorder *httptest.ResponseRecorder, want string) {
+		t.Helper()
+		if got := strings.TrimSpace(recorder.Body.String()); recorder.Code != http.StatusOK || got != want {
+			t.Errorf("%s = %d %s, want %s", name, recorder.Code, got, want)
+		}
+	}
+
+	const keySession = `{"authenticated":true,"role":"admin","identity":"management-key"}`
+	login := serveWith(router, nil, http.MethodPost, "/api/auth/login", `{"password":"demo-fixture-management-key"}`)
+	wantBody("the sign-in with the management key", login, keySession)
+	if len(login.Result().Cookies()) == 0 {
+		t.Fatal("the sign-in set no cookie")
+	}
+	key := login.Result().Cookies()[0]
+	id, auditor := signInAs(t, handler, access.RoleAuditor)
+	personSession := `{"authenticated":true,"role":"auditor","name":"Ana","identity":"` + id + `"}`
+
+	session := func(cookie *http.Cookie) *httptest.ResponseRecorder {
+		return serveWith(router, cookie, http.MethodGet, "/api/auth/session", "")
+	}
+	wantBody("the session of the management key", session(key), keySession)
+	wantBody("the session of a person", session(auditor), personSession)
+	wantBody("the session of nobody", session(nil), `{"authenticated":false}`)
+	wantBody("the sign-out", serveWith(router, auditor, http.MethodPost, "/api/auth/logout", ""), `{"authenticated":false}`)
+
+	for want, cookie := range map[string]*http.Cookie{keySession: key, personSession: auditor} {
+		body := serveWith(router, cookie, http.MethodGet, "/dashboard", "").Body.String()
+		if !strings.Contains(body, "__OMCPA_BOOTSTRAP__ = "+strings.TrimSuffix(want, "}")+",") {
+			t.Errorf("the page does not start with %s:\n%s", want, body)
+		}
+		if strings.Contains(body, "@example.test") {
+			t.Error("the page holds an email")
+		}
+	}
+	if body := serveWith(router, nil, http.MethodGet, "/dashboard", "").Body.String(); strings.Contains(body, "__OMCPA_BOOTSTRAP__ =") {
+		t.Error("the page of nobody has a snapshot")
 	}
 }

@@ -1,4 +1,5 @@
 import React from 'react';
+import { useCan } from '../../shared/access/role';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Select } from '@/shared/components/ui/select';
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@/shared/components/ui/popover';
@@ -73,6 +74,7 @@ export const PricingPage: React.FC = () => {
   const t = useT();
   const toast = useToast();
   const queryClient = useQueryClient();
+  const canOperate = useCan('operate');
   const openEditor = useOpenPriceEditor();
   const openModel = useOpenPriceModel();
   const branding = useProviderBranding();
@@ -272,7 +274,7 @@ export const PricingPage: React.FC = () => {
             : []),
         ]}
       />
-      <label className={styles['sync-schedule']}>
+      {canOperate && <label className={styles['sync-schedule']}>
         <span>{t('pricing.sync.auto_label')}</span>
         <Select
           size="sm"
@@ -293,8 +295,8 @@ export const PricingPage: React.FC = () => {
             }));
           })()}
         />
-      </label>
-      <Button
+      </label>}
+      {canOperate && <Button
         block
         icon={<SyncOutlined spin={Boolean(data?.sync.running)} />}
         loading={syncMutation.isPending}
@@ -302,7 +304,7 @@ export const PricingPage: React.FC = () => {
         onClick={() => syncMutation.mutate()}
       >
         {t('pricing.sync_now')}
-      </Button>
+      </Button>}
       {data?.sync.state.last_error && (
         <Notice
           tone="error"
@@ -384,7 +386,7 @@ export const PricingPage: React.FC = () => {
                   aria-label={t('pricing.channel_filter.label')}
                   options={[{ value: '', label: t('pricing.channel_filter.all') }, ...channelOptions]}
                 />
-                {activeFilter === 'unbilled' && billable.length > 0 && (
+                {canOperate && activeFilter === 'unbilled' && billable.length > 0 && (
                   <ConfirmAction
                     title={t('pricing.reprice_all.confirm')}
                     description={t('pricing.reprice_all.confirm_note')}
@@ -439,9 +441,9 @@ export const PricingPage: React.FC = () => {
               ? { model: attentionMutation.variables.row.model, action: attentionMutation.variables.action }
               : null}
             pricingModel={repriceMutation.isPending ? repriceMutation.variables ?? null : null}
-            onOpen={(model) => openEditor?.(model)}
-            onAttention={(row, action) => attentionMutation.mutate({ row, action })}
-            onPriceUnpriced={(model) => repriceMutation.mutate(model)}
+            onOpen={openEditor ?? undefined}
+            onAttention={canOperate ? (row, action) => attentionMutation.mutate({ row, action }) : undefined}
+            onPriceUnpriced={canOperate ? (model) => repriceMutation.mutate(model) : undefined}
           />
         </section>
       ) : (

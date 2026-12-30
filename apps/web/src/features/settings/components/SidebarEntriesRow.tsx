@@ -4,9 +4,10 @@ import { Button } from '@/shared/components/ui/button';
 import { useQuery } from '@tanstack/react-query';
 
 import { api } from '../../../shared/api/client';
+import { can, useRole } from '../../../shared/access/role';
 import { useT } from '../../../shared/i18n';
 import { useNavLayout } from '../../../shared/hooks/useNavLayout';
-import { isHideableNavKey, navEntryLabel, type NavDropSide, type NavGroup } from '../../../shared/types/sidebarNav';
+import { isHideableNavKey, navEntryLabel, navGroupsFor, type NavDropSide, type NavGroup } from '../../../shared/types/sidebarNav';
 import { DownOutlined, UpOutlined } from '../../../shared/components/icons';
 import { ReorderHandle, RowReorder, useReorderList, useReorderRow } from '../../../shared/components/common/RowReorder';
 import { collectPluginPages } from '../../plugins/components/pluginPages';
@@ -44,13 +45,14 @@ export const SidebarEntriesRow: React.FC = () => {
   // is made, and the list cannot disagree with the rail about what a plugin page is.
   const { data: health } = useQuery({ queryKey: ['health'], queryFn: api.getHealth });
   const isCpaManageable = health !== undefined && health.cpa_management_api !== 'unsupported' && health.cpa_management_api !== 'disabled';
+  const role = useRole();
   const { data: pluginList } = useQuery({
     queryKey: ['management-plugins'],
     queryFn: api.getPlugins,
-    enabled: isCpaManageable,
+    enabled: isCpaManageable && can(role, 'administer'),
     staleTime: 60_000,
   });
-  const navGroups = React.useMemo(() => buildNavGroups(collectPluginPages(pluginList?.plugins)), [pluginList]);
+  const navGroups = React.useMemo(() => navGroupsFor(role, buildNavGroups(collectPluginPages(pluginList?.plugins))), [pluginList, role]);
   const { hidden, isHidden, loaded, order, orderedGroups, toggle, showAll, move, step, resetOrder } = useNavLayout(navGroups);
   // The stored document can name a key the current model does not draw - a plugin page whose
   // plugin stopped, for one - and such a key is not an entry the operator took out of the rail.

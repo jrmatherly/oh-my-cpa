@@ -10,7 +10,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-25-company-access-design.md`, phase 4 (sections "People", "Sign-in" and "Roles"). The work list is "Left for phase 4" in `docs/superpowers/plans/completed/2026-12-26-audit-actor-and-roles.md`.
 
-**Status:** pull request A (Tasks 1 to 4) was built on 2026-12-29, and the rest is not built. The plan was proposed on 2026-12-27 and reviewed against the code the same day. D1 to D6 were researched again later that day, and the owner accepted the answers below. Two fresh reviews then checked the tasks against the code, and their confirmed findings are in the text.
+**Status:** pull requests A (Tasks 1 to 4) and B (Tasks 5 and 6) were built on 2026-12-29, and the rest is not built. The plan was proposed on 2026-12-27 and reviewed against the code the same day. D1 to D6 were researched again later that day, and the owner accepted the answers below. Two fresh reviews then checked the tasks against the code, and their confirmed findings are in the text.
 
 ## Order
 
@@ -347,7 +347,7 @@ The role is one value in this module, read in React with `useSyncExternalStore`.
 | `/`, `/ai-providers`, `/auth-files`, `/oauth`, `/quota` | all three. They only lead to another page |
 | `/dashboard`, `/model-square`, `/api-connections`, `/oauth-management`, `/api-keys`, `/routing`, `/usage/events`, `/audit`, `/insights`, `/trends`, `/ranking`, `/pricing`, `/system` | all three |
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
   - In `sidebar-nav.test.ts`: the navigation of each role holds exactly the pages above. A group without pages is left out. Every key of `STATIC_NAV_GROUP_SPECS` and `PLUGIN_STATIC_NAV_ITEMS` is named in the test, so a new page must be classified. An Auditor who opens `/` or `/quota` may, and `/config` may not.
   - In `client-contracts.contract.test.ts`: `getSession` returns the new fields.
@@ -356,7 +356,7 @@ The role is one value in this module, read in React with `useSyncExternalStore`.
   - In `preferences.component.test.tsx`: an Auditor changes the theme. No `PUT` is sent. After a new mount the Auditor's theme is still there. When an Admin then signs in, it is not sent either.
   - In Go, `TestSessionNamesTheRole`: the management key gives `admin` and `management-key`, a person gives their role, name and ID, and nobody signed in gives only `authenticated: false`.
 
-- [ ] **Step 2: Run them and see them fail**
+- [x] **Step 2: Run them and see them fail**
 
 ```bash
 pnpm exec vitest run --config apps/web/vitest.config.ts apps/web/tests/logic/sidebar-nav.test.ts apps/web/tests/logic/query-persistence.test.ts apps/web/tests/preferences.component.test.tsx apps/web/tests/client-contracts.contract.test.ts
@@ -366,7 +366,7 @@ pnpm exec vitest run --config apps/web/vitest.config.ts apps/web/tests/logic/sid
 go test -short ./internal/api -run 'SessionNamesTheRole'
 ```
 
-- [ ] **Step 3: Implement.**
+- [x] **Step 3: Implement.**
   - **Another identity.** `claimBrowser` keeps the last identity as `omc:identity`. When it is missing or differs, it clears the stored query cache and calls `clearReloadRecoveryState`, because an installed app would otherwise open the last page of the other person. Then, or when the role is not Admin, it removes the mirrored key. Call it at two places, each before the stored cache is read: in `App.tsx` right after `hydrateBootstrapCache` returns true, and at the top of `warmAuthenticatedBootstrap` in `AuthGate`, for a page without a snapshot. `AuthGate` alone would be too late, because `App.tsx` reads the stored cache when its module loads. Call `setRole` at the same two places. `warmAuthenticatedBootstrap` has three callers: a page with a snapshot takes the role from the snapshot, a session check from its reply, and a sign-in from the login reply. Nothing has to wait: clearing removes the stored epoch at once, and IndexedDB entries of an old epoch are refused.
   - **A page the role may not open** shows an `EmptyState` with the title "Your role can't open this page" and a button to the dashboard, and requests no data. Put this check around the outlet in `AppLayout` and around `/authorize/:id`, which is outside of it. The code of a page may still be loaded, because it is public. Its data may not: `warmRouteIntent` and `prefetchLandingRouteData` skip the data of a page that `canVisit` refuses. Otherwise a bookmark of `/config` sends three requests that answer 403.
   - **Navigation.** One function filters the groups by role. `AppLayout`, `ShellLoading` and `SidebarEntriesRow` (`features/settings/components/`) all build the navigation and use it.
@@ -374,8 +374,8 @@ go test -short ./internal/api -run 'SessionNamesTheRole'
   - **The theme of an Auditor** stays in the browser. `ThemeServerSync` neither sends nor takes over a theme, and leaves nothing marked as unsent.
   - **`AppLayout`** asks for plugins only as an Admin.
   - **The header** shows the name and the role beside the sign-out button, except for the management key. That explains missing controls on a shared browser.
-- [ ] **Step 4: Run** `pnpm test:fast`. Expected: pass.
-- [ ] **Step 5: Commit** when approved: `refactor(web): follow the role in navigation and stored data`
+- [x] **Step 4: Run** `pnpm test:fast`. Expected: pass.
+- [x] **Step 5: Commit** when approved: `refactor(web): follow the role in navigation and stored data`
 
 ---
 
@@ -400,7 +400,7 @@ A control that a role cannot use is left out and not disabled. A form that is on
 | Request records | viewing and downloading the request log, its `logs/status` query, "Enable request log" | collect now, set a price |
 | Ranking | joining, settings, sync, reset, withdraw | |
 | System | backups (do not mount the card), restore, diagnostics, maintenance, check and apply updates, links to the GitHub token | dismissing an update |
-| OMC settings | outbound proxy, GitHub token, data retention, update checks, automatic updates, the plugin source switch | the rest of the page |
+| OMC settings | outbound proxy, GitHub token, data retention, and all of Updates & plugins: the server keeps the plugin check interval in the same Admin-only preference as the update checks | the rest of the page |
 | Dashboard | | editing the board, refresh quota, connect, set a price |
 | Trends | | refresh quota |
 | Audit trail | the export needs `export-audit` (Admin, Auditor) | |
@@ -426,11 +426,11 @@ These points make the work smaller, or prevent a mistake:
 - Each OMC setting is a row in `OMC_SETTINGS_SECTIONS` (`shared/types/omcSettings.ts`), which the page and the search of `CommandPalette.tsx` both read. Leave a setting out for a role in both, and leave out a section without settings, such as Network for an Operator.
 - On API keys, `buildKeyRecords` joins by the text of the key. Masks of short keys are all alike, so names and usage would land on the wrong rows. Join by `index`, which the reply has. `ApiKeysPage.tsx` looks keys up by their text in five more places, for example when it saves a name, and they need the fingerprint instead. No test covers `buildKeyRecords` yet. Add a case with two equal masks to `mask-key.test.ts`.
 
-- [ ] **Step 1: Write the failing acceptance step.** `sweepAs(role)` opens every page that `canVisit` allows, with the suite's `auditRoutes` and `attachPageListeners`, which already fail on an unexpected 403. `/insights` and `/ranking` are missing from the suite's route list and need entries. A short list in the sweep names one selector for each control above that shows without a click. Each must be **there as Admin** and absent for a role that lacks it, so a selector that no longer matches fails too. Also open `/config` as an Auditor, which must show the refusal and send nothing that answers 403. Open the Claude sign-in panel, a request's diagnostics and the command palette. The sweep runs in the smoke suite, because pull requests run only that.
+- [x] **Step 1: Write the failing acceptance step.** `sweepAs(role)` opens every page that `canVisit` allows, with the suite's `auditRoutes` and `attachPageListeners`, which already fail on an unexpected 403. `/insights` and `/ranking` are missing from the suite's route list and need entries. A short list in the sweep names one selector for each control above that shows without a click. Each must be **there as Admin** and absent for a role that lacks it, so a selector that no longer matches fails too. Also open `/config` as an Auditor, which must show the refusal and send nothing that answers 403. Open the Claude sign-in panel, a request's diagnostics and the command palette. The sweep runs in the smoke suite, because pull requests run only that.
 
   Until Task 8 exists, the seeder (`scripts/fixture/seed-usage`) stores a person and prints a cookie that `IssuePerson` made. It gets the role, the management key and the base path as flags, and it runs before the console starts. Its flag `-people` already means caller keys, so call the new one `-session-role`.
-- [ ] **Step 2: Test the update check.** In `system-update.component.test.tsx`: with `update_check_on_page_load`, an Operator's page sends no check, and an Admin's sends one. The acceptance suite turns this setting off, so it cannot notice a mistake here.
-- [ ] **Step 3: Run both and see them fail**
+- [x] **Step 2: Test the update check.** In `system-update.component.test.tsx`: with `update_check_on_page_load`, an Operator's page sends no check, and an Admin's sends one. The acceptance suite turns this setting off, so it cannot notice a mistake here.
+- [x] **Step 3: Run both and see them fail**
 
 ```bash
 pnpm exec vitest run --config apps/web/vitest.config.ts apps/web/tests/system-update.component.test.tsx apps/web/tests/logic/mask-key.test.ts
@@ -440,10 +440,10 @@ pnpm exec vitest run --config apps/web/vitest.config.ts apps/web/tests/system-up
 pnpm build && pnpm verify:browser:smoke
 ```
 
-- [ ] **Step 4: Extend the draft test**: as an Operator, the credential drawer has no proxy or header fields, and saving a new priority sends neither.
-- [ ] **Step 5: Implement the tables.**
-- [ ] **Step 6: Run the checks for pull request B**: `pnpm verify`, which includes the frontend tests and the demo check, and `pnpm verify:build && pnpm verify:browser`, which includes the bundle budget. Look at each page as an Auditor at 1366px and 390px.
-- [ ] **Step 7: Add the deviation rows, and commit** when approved: `refactor(web): show each role the controls it can use`
+- [x] **Step 4: Extend the draft test**: as an Operator, the credential drawer has no proxy or header fields, and saving a new priority sends neither.
+- [x] **Step 5: Implement the tables.**
+- [x] **Step 6: Run the checks for pull request B**: `pnpm verify`, which includes the frontend tests and the demo check, and `pnpm verify:build && pnpm verify:browser`, which includes the bundle budget. Look at each page as an Auditor at 1366px and 390px.
+- [x] **Step 7: Add the deviation rows, and commit** when approved: `refactor(web): show each role the controls it can use`
 
 ---
 

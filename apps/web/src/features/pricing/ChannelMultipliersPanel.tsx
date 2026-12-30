@@ -5,12 +5,14 @@ import { NumberInput } from '../../shared/components/common/NumberInput';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { CheckOutlined, RightOutlined, UndoOutlined } from '../../shared/components/icons';
 import { api } from '../../shared/api/client';
+import { useCan } from '../../shared/access/role';
 import { useT } from '../../shared/i18n';
 import { ResponsiveList } from '../../shared/components/common/ResponsiveList';
 import { ProviderBrandIcon } from '../../shared/components/LobeIcon';
 import type { ProviderBrandSources } from '../../shared/types/brandMark';
 import type { ModelPrice, PricingChannel, PricingProvider } from '../../shared/types/pricing';
 import { multiplierDelta } from '../../shared/types/pricingBook';
+import { formatMultiplier } from '../../shared/types/pricingDisplay';
 import { channelIdentity } from './components/pricingIdentity';
 import { PRICING_QUERY_KEYS } from './components/pricingQueries';
 import { pricingErrorText } from './components/pricingErrors';
@@ -108,6 +110,7 @@ const ChannelEditor: React.FC<{ channel: PricingChannel; label: string }> = ({ c
   const t = useT();
   const toast = useToast();
   const queryClient = useQueryClient();
+  const canOperate = useCan('operate');
   const [multiplier, setMultiplier] = React.useState<number>(channel.multiplier);
   const [note, setNote] = React.useState(channel.note);
   React.useEffect(() => {
@@ -116,6 +119,7 @@ const ChannelEditor: React.FC<{ channel: PricingChannel; label: string }> = ({ c
   }, [channel.multiplier, channel.note]);
   const isDirty = multiplier !== channel.multiplier || note !== channel.note || (!channel.is_configured && multiplier !== 1);
   const delta = multiplierDelta(multiplier);
+  const deltaText = delta === null ? '' : `${delta > 0 ? '+' : '−'}${Math.abs(delta)}%`;
   const refresh = () => void queryClient.invalidateQueries({ queryKey: PRICING_QUERY_KEYS.book });
   const save = useMutation({
     mutationFn: () => api.updatePricingChannel(channel.channel, { multiplier, note }),
@@ -133,6 +137,15 @@ const ChannelEditor: React.FC<{ channel: PricingChannel; label: string }> = ({ c
     },
     onError: (error) => toast.error(t('pricing.delete_failed', { msg: pricingErrorText(t, error) })),
   });
+  if (!canOperate) {
+    return (
+      <div className={styles['channel-editor']}>
+        <span data-testid="pricing-channel-multiplier">{formatMultiplier(channel.multiplier)}</span>
+        <span className={styles['multiplier-delta']}>{deltaText}</span>
+        <span className={styles['model-sub']}>{channel.note}</span>
+      </div>
+    );
+  }
   return (
     <div className={styles['channel-editor']}>
       <NumberInput
@@ -148,7 +161,7 @@ const ChannelEditor: React.FC<{ channel: PricingChannel; label: string }> = ({ c
       />
       {/* The multiplier read as a discount or a markup, live as it is typed; list price reads as nothing. */}
       <span className={styles['multiplier-delta']} aria-live="polite" data-testid="pricing-channel-delta">
-        {delta === null ? '' : `${delta > 0 ? '+' : '−'}${Math.abs(delta)}%`}
+        {deltaText}
       </span>
       <Input
         value={note}

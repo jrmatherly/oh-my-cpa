@@ -1,6 +1,8 @@
 import type { QueryClient } from '@tanstack/react-query';
-import { registerBootstrapPreferences } from './client';
+import { registerBootstrapPreferences, type AuthSession } from './client';
 import { QUERY_KEYS } from './queryKeys';
+import { claimBrowser } from './queryPersistence';
+import { setRole } from '../access/role';
 import { parseTimeZone, primeTimeZone } from '../utils/time';
 import { writeAuthShellHint } from '../utils/reloadRecovery';
 import type { HealthStatus } from '../types/resource';
@@ -11,8 +13,7 @@ import type { IdentityDirectoryResponse } from '../types/identityDirectory';
 import type { ManagementAuthFilesResponse } from '../types/managementAuthFile';
 import type { QuotaOverviewResponse } from '../types/quota';
 
-export interface SpaBootstrapPayload {
-  authenticated?: boolean;
+export interface SpaBootstrapPayload extends Partial<AuthSession> {
   preferences?: {
     preferences?: Record<string, unknown>;
     time_zone?: { server_timezone?: string };
@@ -68,6 +69,7 @@ export function hasAuthenticatedBootstrap(): boolean {
 export function hydrateBootstrapCache(queryClient: QueryClient): boolean {
   const bootstrap = readSpaBootstrap();
   if (!bootstrap?.authenticated) return false;
+  admitSession(bootstrap);
 
   const seededAt = Date.now();
   writeAuthShellHint(true);
@@ -118,6 +120,17 @@ export function hydrateBootstrapCache(queryClient: QueryClient): boolean {
   }
 
   return true;
+}
+
+const MANAGEMENT_KEY = 'management-key';
+
+/**
+ * Opens the console for the caller a session check, a sign-in or the page snapshot named. Call it
+ * before anything stored in the browser is read.
+ */
+export function admitSession({ role = 'admin', name = '', identity = MANAGEMENT_KEY }: Partial<AuthSession>): void {
+  setRole(role, identity === MANAGEMENT_KEY ? undefined : name);
+  claimBrowser(identity, role);
 }
 
 /** Test-only reset helper for unit tests that inject synthetic bootstrap payloads. */

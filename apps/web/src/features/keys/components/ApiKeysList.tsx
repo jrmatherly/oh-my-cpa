@@ -4,6 +4,7 @@ import { Button } from '@/shared/components/ui/button';
 import type { ColumnsType } from '@/shared/components/common/DataTable';
 import { DeleteOutlined, EditOutlined, EyeInvisibleOutlined, EyeOutlined, HistoryOutlined, KeyOutlined } from '../../../shared/components/icons';
 import { useT } from '../../../shared/i18n';
+import { useCan } from '../../../shared/access/role';
 import { maskKeyText } from '../../../shared/utils/maskKey';
 import { formatTimeAgo } from '../../../shared/utils/format';
 import { formatTokens } from '../../../shared/types/tokenDisplay';
@@ -43,9 +44,9 @@ export interface ApiKeysListProps {
   isBusy?: boolean;
   /** The demonstration refuses every write, so the controls that write say so. */
   isReadOnly?: boolean;
-  /** Opens the row's editor: one panel for its name and its secret. */
-  onEdit: (index: number) => void;
-  onDelete: (record: ApiKeyRecord) => void;
+  /** Opens the row's editor: one panel for its name and its secret. Absent for a role that only reads, like `onDelete`. */
+  onEdit?: (index: number) => void;
+  onDelete?: (record: ApiKeyRecord) => void;
   onViewRequests: (record: ApiKeyRecord) => void;
 }
 
@@ -74,6 +75,7 @@ export const ApiKeysList: React.FC<ApiKeysListProps> = ({
   const { style: tokenStyle } = useTokenDisplayStyle();
   const nowMS = useVisibleNow();
   const isPhone = useIsPhoneViewport();
+  const canReadKeys = useCan('administer');
 
   const nameOf = (record: ApiKeyRecord) => record.alias ?? maskKeyText(record.key);
 
@@ -81,7 +83,7 @@ export const ApiKeysList: React.FC<ApiKeysListProps> = ({
   // A deleted row's reveal goes with it: before the names load, rows are keyed by position, so a
   // kept id would reveal the key that moves into the deleted one's place.
   const deleteRecord = (record: ApiKeyRecord) => {
-    onDelete(record);
+    onDelete?.(record);
     setRevealedIDs((prev) => {
       if (!prev.has(record.id)) return prev;
       const next = new Set(prev);
@@ -105,18 +107,22 @@ export const ApiKeysList: React.FC<ApiKeysListProps> = ({
     return (
       <span className={styles['secret-line']}>
         <span className={cn(className, 'glyph-label is-clipped')}>{isRevealed ? record.key : maskKeyText(record.key)}</span>
-        <Tooltip title={toggleLabel}>
-          <Button
-            variant="ghost"
-            size="sm"
-            className={styles['secret-action']}
-            icon={isRevealed ? <EyeInvisibleOutlined /> : <EyeOutlined />}
-            aria-label={`${toggleLabel}: ${nameOf(record)}`}
-            aria-pressed={isRevealed}
-            onClick={() => toggleRevealed(record.id)}
-          />
-        </Tooltip>
-        <CopyButton className={styles['secret-action']} text={record.key} label={t('cfg.api_keys_copy')} />
+        {canReadKeys && (
+          <>
+            <Tooltip title={toggleLabel}>
+              <Button
+                variant="ghost"
+                size="sm"
+                className={styles['secret-action']}
+                icon={isRevealed ? <EyeInvisibleOutlined /> : <EyeOutlined />}
+                aria-label={`${toggleLabel}: ${nameOf(record)}`}
+                aria-pressed={isRevealed}
+                onClick={() => toggleRevealed(record.id)}
+              />
+            </Tooltip>
+            <CopyButton className={styles['secret-action']} text={record.key} label={t('cfg.api_keys_copy')} />
+          </>
+        )}
       </span>
     );
   };
@@ -191,7 +197,7 @@ export const ApiKeysList: React.FC<ApiKeysListProps> = ({
           aria-label={`${t('keys.view_requests')}: ${nameOf(record)}`}
         />
       </Tooltip>
-      <Tooltip title={isReadOnly ? t('demo.blocked') : t('cfg.api_keys_edit')}>
+      {onEdit && <Tooltip title={isReadOnly ? t('demo.blocked') : t('cfg.api_keys_edit')}>
         <Button
           size="sm"
           variant="ghost" className="row-action-btn"
@@ -200,8 +206,8 @@ export const ApiKeysList: React.FC<ApiKeysListProps> = ({
           onClick={() => onEdit(record.index)}
           aria-label={`${t('cfg.api_keys_edit')}: ${nameOf(record)}`}
         />
-      </Tooltip>
-      <ConfirmAction
+      </Tooltip>}
+      {onDelete && <ConfirmAction
         title={t('cfg.api_keys_delete_confirm')}
         description={(
           <>
@@ -223,7 +229,7 @@ export const ApiKeysList: React.FC<ApiKeysListProps> = ({
           disabled={isReadOnly || isBusy}
           aria-label={`${t('cfg.api_keys_delete')}: ${nameOf(record)}`}
         />
-      </ConfirmAction>
+      </ConfirmAction>}
     </div>
   );
 

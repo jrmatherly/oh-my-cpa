@@ -4,6 +4,7 @@ import { cn } from '@/shared/lib/utils';
 import { Button } from '@/shared/components/ui/button';
 import { CopyButton } from '../../shared/components/common/CopyButton';
 import { Fold } from '../../shared/components/common/Fold';
+import { BrandTile } from '../../shared/components/common/BrandTile';
 import { IconTileButton } from '../../shared/components/common/IconTileButton';
 import { InfoHint } from '../../shared/components/common/InfoHint';
 import { MetaLine } from '../../shared/components/common/MetaLine';
@@ -36,7 +37,8 @@ export interface ModelDetailsProps {
   /** The other names the same model is called by. */
   siblings: readonly ModelListing[];
   onOpen: (identity: string) => void;
-  onPickIcon: () => void;
+  /** Absent for a role that may not change the icon. */
+  onPickIcon?: () => void;
   onSetPrice?: (target: ModelPricingTarget) => void;
 }
 
@@ -54,9 +56,13 @@ export const ModelDetails: React.FC<ModelDetailsProps> = ({ listing, ledger, ico
   return (
     <div className={styles.details}>
       <header className={styles.identity}>
-        <IconTileButton size="lg" label={t('models.change_icon_for', { model: identity })} data-testid="model-profile-icon" onClick={onPickIcon}>
-          <ModelGlyph iconId={iconId} isMixed={isMixed} size={28} />
-        </IconTileButton>
+        {onPickIcon ? (
+          <IconTileButton size="lg" label={t('models.change_icon_for', { model: identity })} data-testid="model-profile-icon" onClick={onPickIcon}>
+            <ModelGlyph iconId={iconId} isMixed={isMixed} size={28} />
+          </IconTileButton>
+        ) : (
+          <BrandTile size={48} aria-hidden><ModelGlyph iconId={iconId} isMixed={isMixed} size={28} /></BrandTile>
+        )}
         <div>
           <strong>{sole ? modelDisplayName(sole) : isMixed ? t('models.routes_to', { count: entry.profiles.length }) : maker}</strong>
           <MetaLine>

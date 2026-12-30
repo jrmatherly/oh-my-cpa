@@ -18,6 +18,7 @@ import { GlyphBadge } from '../../../shared/components/common/GlyphBadge';
 import { BoxOutlined, DeleteOutlined, EditOutlined, ExternalLinkOutlined, KeyOutlined, MoreOutlined, PictureOutlined, ReloadOutlined, RenameOutlined, TagOutlined } from '../../../shared/components/icons';
 import type { ColumnsType } from '@/shared/components/common/DataTable';
 
+import { useCan } from '../../../shared/access/role';
 import { useT } from '../../../shared/i18n';
 import { LobeIcon, ProviderMark } from '../../../shared/components/LobeIcon';
 import { safeExternalURL } from '../../../shared/utils/externalUrl';
@@ -126,8 +127,6 @@ const COLUMN_BASE_WIDTHS = {
   actions: 88,
 } as const;
 type ApiConnectionColumnKey = keyof typeof COLUMN_BASE_WIDTHS;
-const COLUMN_BASE_TOTAL = Object.values(COLUMN_BASE_WIDTHS).reduce((sum, width) => sum + width, 0);
-const COLUMN_COUNT = Object.keys(COLUMN_BASE_WIDTHS).length;
 // The table's own border, which its columns do not get.
 const TABLE_FRAME = 2;
 
@@ -175,7 +174,12 @@ export function ApiConnectionTable({
   const isPhone = useIsPhoneViewport();
   const modal = useConfirmModal();
   const [listRef, listWidth] = useElementWidth<HTMLDivElement>();
-  const columnSurplus = Math.max(0, Math.floor((listWidth - TABLE_FRAME - COLUMN_BASE_TOTAL) / COLUMN_COUNT));
+  const canOperate = useCan('operate');
+  const canAdminister = useCan('administer');
+  const isColumnShown = (key: ApiConnectionColumnKey) => (key === 'switch' ? canOperate : key !== 'actions' || canAdminister);
+  const shownWidths = (Object.keys(COLUMN_BASE_WIDTHS) as ApiConnectionColumnKey[]).filter(isColumnShown).map((key) => COLUMN_BASE_WIDTHS[key]);
+  const columnBaseTotal = shownWidths.reduce((sum, width) => sum + width, 0);
+  const columnSurplus = Math.max(0, Math.floor((listWidth - TABLE_FRAME - columnBaseTotal) / shownWidths.length));
   const columnWidth = (key: ApiConnectionColumnKey) => COLUMN_BASE_WIDTHS[key] + columnSurplus;
   const reorder = useReorderList(apiConnections, apiConnectionKey, (key, target, side) => onMove?.(key, target, side));
   // One row's name is edited at a time, like a credential's on the OAuth page. The editor's name
@@ -250,7 +254,7 @@ export function ApiConnectionTable({
 
   // Column order mirrors the CPAMC provider table so operators moving between
   // the two consoles find the same facts in the same sequence; traffic is OMC's own.
-  const apiConnectionColumns: ColumnsType<ProviderItem> = [
+  const allColumns: ColumnsType<ProviderItem> = [
     // 1. icon + display name
     {
       title: t('pro.col_connection'),
@@ -282,17 +286,19 @@ export function ApiConnectionTable({
             {!isPhone && <RowContextHandle name={record.name} />}
             <div
               className={styles['api-connection-mark']}
-              data-tip={t('pro.change_icon')}
-              role="button"
-              tabIndex={0}
-              aria-label={`${t('pro.change_icon')}: ${record.name}`}
-              onClick={() => openIconPicker(record)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter' || event.key === ' ') {
-                  event.preventDefault();
-                  openIconPicker(record);
-                }
-              }}
+              {...(canOperate && {
+                'data-tip': t('pro.change_icon'),
+                role: 'button',
+                tabIndex: 0,
+                'aria-label': `${t('pro.change_icon')}: ${record.name}`,
+                onClick: () => openIconPicker(record),
+                onKeyDown: (event: React.KeyboardEvent) => {
+                  if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault();
+                    openIconPicker(record);
+                  }
+                },
+              })}
             >
               <ProviderMark provider={record} sources={{ providerIcons, pluginLogos }} size={22} />
             </div>
@@ -332,7 +338,7 @@ export function ApiConnectionTable({
                   isVisible={officialProvider?.id === 'deepseek'}
                   revision={tagMotionRevision(record.id)}
                 />
-                {renamingID !== record.id && (
+                {canOperate && renamingID !== record.id && (
                   <RenameButton label={record.name} onClick={() => setRenamingID(record.id)} data-testid="api-connection-rename" />
                 )}
               </div>
@@ -597,6 +603,7 @@ export function ApiConnectionTable({
       ),
     },
   ];
+  const apiConnectionColumns = allColumns.filter((column) => isColumnShown(column.key as ApiConnectionColumnKey));
 
   /*
    * A connection on a phone, read the way an operator checks one there: is it on, is it healthy,
@@ -724,6 +731,8 @@ export function ApiConnectionTable({
               data-testid="api-connection-name-input"
             />
           </div>
+        ) : !canAdminister ? (
+          <div className={styles['phone-card-main']}>{facts}</div>
         ) : (
           <button
             type="button"
@@ -735,9 +744,9 @@ export function ApiConnectionTable({
             {facts}
           </button>
         )}
-        <div className={styles['phone-card-switch']}>{cell('switch')}</div>
+        {canOperate && <div className={styles['phone-card-switch']}>{cell('switch')}</div>}
         <div className={styles['phone-card-tools']}>
-          <DropdownMenu>
+          {(canOperate || website) && <DropdownMenu>
             <DropdownMenuTrigger
               render={
                 <Button variant="ghost" size="sm" className="row-action-btn" icon={<MoreOutlined />} aria-label={`${t('keys.actions_more')}: ${record.name}`} />
@@ -745,15 +754,21 @@ export function ApiConnectionTable({
             />
             <DropdownMenuContent placement="bottomRight">
               <DropdownMenuGroup>
-                <DropdownMenuItem icon={<EditOutlined />} onClick={() => handleOpenEdit(record)}>
-                  {t('common.edit')}
-                </DropdownMenuItem>
-                <DropdownMenuItem icon={<RenameOutlined />} onClick={() => setRenamingID(record.id)}>
-                  {t('af.rename')}
-                </DropdownMenuItem>
-                <DropdownMenuItem icon={<PictureOutlined />} onClick={() => openIconPicker(record)}>
-                  {t('pro.change_icon')}
-                </DropdownMenuItem>
+                {canAdminister && (
+                  <DropdownMenuItem icon={<EditOutlined />} onClick={() => handleOpenEdit(record)}>
+                    {t('common.edit')}
+                  </DropdownMenuItem>
+                )}
+                {canOperate && (
+                  <>
+                    <DropdownMenuItem icon={<RenameOutlined />} onClick={() => setRenamingID(record.id)}>
+                      {t('af.rename')}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem icon={<PictureOutlined />} onClick={() => openIconPicker(record)}>
+                      {t('pro.change_icon')}
+                    </DropdownMenuItem>
+                  </>
+                )}
                 {onRefreshBalance && isEnabled && officialProvider?.supportsBalance && (
                   <DropdownMenuItem
                     icon={<ReloadOutlined spin={isRefreshingBalance} />}
@@ -774,14 +789,18 @@ export function ApiConnectionTable({
                   </DropdownMenuLinkItem>
                 )}
               </DropdownMenuGroup>
-              <DropdownMenuSeparator />
-              <DropdownMenuGroup>
-                <DropdownMenuItem icon={<DeleteOutlined />} danger onClick={confirmDelete}>
-                  {t('common.delete')}
-                </DropdownMenuItem>
-              </DropdownMenuGroup>
+              {canAdminister && (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuGroup>
+                    <DropdownMenuItem icon={<DeleteOutlined />} danger onClick={confirmDelete}>
+                      {t('common.delete')}
+                    </DropdownMenuItem>
+                  </DropdownMenuGroup>
+                </>
+              )}
             </DropdownMenuContent>
-          </DropdownMenu>
+          </DropdownMenu>}
           <RowContextHandle name={record.name} variant="inline" />
         </div>
       </article>

@@ -22,6 +22,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs from '../../shared/utils/time';
 import { api, apiErrorCode, describeError } from '../../shared/api/client';
 import { useIsRoutePollingActive } from '../../shared/performance/routeContract';
+import { useCan } from '../../shared/access/role';
 import { useT } from '../../shared/i18n';
 import type { MessageKey } from '../../shared/i18n/catalog';
 import type {
@@ -93,13 +94,15 @@ interface ProductBlockProps {
   isDismissed: boolean;
   /** False until the stored dismissals are known, when a press would write over them. */
   canChangeDismissal: boolean;
-  onDismiss: () => void;
+  /** Absent for a role that only reads. */
+  onDismiss?: () => void;
   onRestore: () => void;
   /** What the updater allows for this product; `none` draws nothing. */
   updateOffer: UpdateOffer;
   isSubmittingUpdate: boolean;
   onUpdate: () => void;
-  onConfigureGitHubToken: () => void;
+  /** Absent for a role that may not set the token. */
+  onConfigureGitHubToken?: () => void;
 }
 
 const ProductBlock: React.FC<ProductBlockProps> = ({
@@ -123,7 +126,7 @@ const ProductBlock: React.FC<ProductBlockProps> = ({
   const isUpdating = updateOffer.kind === 'running';
   // Offered for a known newer release only: there is nothing to dismiss about a build that
   // is current, ahead, or not comparable, nor about the one being installed right now.
-  const canDismiss = version.state === 'update_available' && version.latest_version !== '' && !isUpdating;
+  const canDismiss = onDismiss !== undefined && version.state === 'update_available' && version.latest_version !== '' && !isUpdating;
   const running = version.running_version || t('sys.version_unknown');
   const latest = version.latest_version;
   // The arrow is the verdict: a newer release reads as the move from the running build to it.
@@ -226,7 +229,7 @@ const ProductBlock: React.FC<ProductBlockProps> = ({
                 time: version.attempted_at_ms ? dayjs(version.attempted_at_ms).format('YYYY-MM-DD HH:mm:ss') : '—',
                 msg: version.check_error,
               })}{version.checked_at_ms && <div>{t('sys.last_successful_check', { time: dayjs(version.checked_at_ms).format('YYYY-MM-DD HH:mm:ss') })}</div>}</>}
-              action={isGitHubTokenError(version.check_error) ? (
+              action={onConfigureGitHubToken && isGitHubTokenError(version.check_error) ? (
                 <Button size="sm" onClick={onConfigureGitHubToken}>{t('sys.configure_github_token')}</Button>
               ) : undefined}
             />
@@ -243,6 +246,8 @@ export const SystemPage: React.FC = () => {
   const navigate = useNavigate();
   const toast = useToast();
   const queryClient = useQueryClient();
+  const canOperate = useCan('operate');
+  const canAdminister = useCan('administer');
   const { dismissals, isLoaded: areDismissalsLoaded, dismiss, restore } = useUpdateDismissals();
   // The write's own failure is reported by the preference hook; this speaks only for a
   // dismissal that was actually stored.
@@ -276,6 +281,11 @@ export const SystemPage: React.FC = () => {
     }
     void queryClient.invalidateQueries({ queryKey: ['management-system-info'] });
     void queryClient.invalidateQueries({ queryKey: UPDATE_STATUS_QUERY_KEY });
+  };
+  // Somebody who cannot start an update still sees one that is running.
+  const offerFor = (version: SystemProductVersion, product: ReleaseProduct): UpdateOffer => {
+    const offer = deriveUpdateOffer(version, updater, product);
+    return canAdminister || offer.kind === 'running' ? offer : { kind: 'none' };
   };
   const { updater, latest: latestUpdater, isUpdaterError, submittingProduct, apply: applyUpdate } = useConsoleUpdate({ onFinished: handleUpdateFinished });
   // The health row states the sidecar's last answer, not the progress the version card keeps drawing
@@ -589,7 +599,7 @@ export const SystemPage: React.FC = () => {
   useEffect(() => {
     if (!sysInfo || hasMountedCheckRef.current) return;
     hasMountedCheckRef.current = true;
-    if (sysInfo.update_check_on_page_load) {
+    if (canAdminister && sysInfo.update_check_on_page_load) {
       void handleCheckUpdates(false);
     }
   }, [sysInfo]);
@@ -693,7 +703,7 @@ export const SystemPage: React.FC = () => {
                   away from its own effect. On a phone the button keeps the title's line and
                   sheds its label rather than pushing it onto a row of its own: a title has to
                   stay readable in every language, and the accessible name keeps the meaning. */}
-              <Button
+              {canAdminister && <Button
                 variant="ghost"
                 size="sm"
                 className={styles['check-updates-action']}
@@ -705,7 +715,7 @@ export const SystemPage: React.FC = () => {
                 onClick={() => void handleCheckUpdates()}
               >
                 <span className={styles['phone-shed-label']}>{checkUpdatesLabel}</span>
-              </Button>
+              </Button>}
             </div>
           }
         >
@@ -730,12 +740,12 @@ export const SystemPage: React.FC = () => {
                     onOpenChangelog={() => setExpandedProduct('omc')}
                     isDismissed={isUpdateDismissed(sysInfo.omc_version, dismissals)}
                     canChangeDismissal={areDismissalsLoaded}
-                    onDismiss={() => void changeDismissal(sysInfo.omc_version, true)}
+                    onDismiss={canOperate ? () => void changeDismissal(sysInfo.omc_version, true) : undefined}
                     onRestore={() => void changeDismissal(sysInfo.omc_version, false)}
-                    updateOffer={deriveUpdateOffer(sysInfo.omc_version, updater, 'omc')}
+                    updateOffer={offerFor(sysInfo.omc_version, 'omc')}
                     isSubmittingUpdate={submittingProduct === 'omc'}
                     onUpdate={() => void handleApplyUpdate('omc')}
-                    onConfigureGitHubToken={() => navigate(GITHUB_TOKEN_SETTINGS_PATH)}
+                    onConfigureGitHubToken={canAdminister ? () => navigate(GITHUB_TOKEN_SETTINGS_PATH) : undefined}
                   />
                   <ProductBlock
                     productTitle={t('sys.cpa_version')}
@@ -744,16 +754,16 @@ export const SystemPage: React.FC = () => {
                     onOpenChangelog={() => setExpandedProduct('cpa')}
                     isDismissed={isUpdateDismissed(sysInfo.cpa_version, dismissals)}
                     canChangeDismissal={areDismissalsLoaded}
-                    onDismiss={() => void changeDismissal(sysInfo.cpa_version, true)}
+                    onDismiss={canOperate ? () => void changeDismissal(sysInfo.cpa_version, true) : undefined}
                     onRestore={() => void changeDismissal(sysInfo.cpa_version, false)}
-                    updateOffer={deriveUpdateOffer(sysInfo.cpa_version, updater, 'cpa')}
+                    updateOffer={offerFor(sysInfo.cpa_version, 'cpa')}
                     isSubmittingUpdate={submittingProduct === 'cpa'}
                     onUpdate={() => void handleApplyUpdate('cpa')}
-                    onConfigureGitHubToken={() => navigate(GITHUB_TOKEN_SETTINGS_PATH)}
+                    onConfigureGitHubToken={canAdminister ? () => navigate(GITHUB_TOKEN_SETTINGS_PATH) : undefined}
                   />
                 </div>
               </div>
-              <UpdaterSetup updater={updater} />
+              {canAdminister && <UpdaterSetup updater={updater} />}
             </>
           )}
         </Panel>
@@ -848,7 +858,7 @@ export const SystemPage: React.FC = () => {
             {sysInfo && (
               <>
                 <StorageFootprint database={sysInfo.database} />
-                <DatabaseBackups />
+                {canAdminister && <DatabaseBackups />}
               </>
             )}
           </Panel>
@@ -856,7 +866,7 @@ export const SystemPage: React.FC = () => {
 
         {/* Maintenance is a set of actions rather than readings, so it takes the full width and lays
             its actions side by side instead of stacking them in a narrow column. */}
-        <Panel
+        {canAdminister && <Panel
           className={`${styles['system-card']} ${styles['detail-card']}`}
           data-testid="sys-card-maintenance"
           title={(
@@ -949,7 +959,7 @@ export const SystemPage: React.FC = () => {
               onDismiss={() => setDismissedOutcomeJobID(displayedOutcome.job_id)}
             />
           )}
-        </Panel>
+        </Panel>}
       </div>
 
       {/* The change log drawer. Its title names the product it belongs to, because the two

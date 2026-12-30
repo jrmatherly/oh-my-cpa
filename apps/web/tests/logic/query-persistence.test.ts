@@ -1,11 +1,14 @@
 import { QueryClient } from '@tanstack/react-query';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   MAX_PERSISTED_QUERY_AGE_MS,
   SWR_SESSION_EPOCH_KEY,
   SWR_SHELL_STORAGE_KEY,
   armAuthenticatedQueryPersistence,
+  claimBrowser,
   clearPersistedQueryCache,
+  currentPersistenceNamespace,
+  hydrateIndexedDBQueryCache,
   hydrateShellQueryCache,
   isPersistableQueryData,
   isPersistableQueryKey,
@@ -13,8 +16,12 @@ import {
   markResponseNoStore,
   readStoredSessionEpoch,
   sanitizeShellEntryData,
+  serializePersistedQueryId,
   writeShellEntry,
+  type PersistedQueryEntry,
 } from '../../src/shared/api/queryPersistence';
+import type { Role } from '../../src/shared/access/role';
+import { AUTH_SHELL_HINT_KEY, STANDALONE_ROUTE_STORAGE_KEY } from '../../src/shared/utils/reloadRecovery';
 import { resolveOAuthSkeletonLayout } from '../../src/shared/types/oauth';
 import { removeLocalPreferenceValue, writeLocalPreferenceValue } from '../../src/shared/hooks/useLocalPreference';
 
@@ -269,5 +276,148 @@ describe('queryPersistence allowlist, session epoch, and shell hydration', () =>
     expect(resolveOAuthSkeletonLayout({ oauth_management_view_v1: { layout: 'list' } }, '')).toBe('cards');
     // Explicit URL query parameter still takes top priority.
     expect(resolveOAuthSkeletonLayout({ oauth_management_view_v1: { layout: 'list' } }, '?layout=list')).toBe('list');
+  });
+});
+
+/** As much of IndexedDB as the query store uses, over a plain map. */
+function createMemoryIndexedDB(records: Map<string, PersistedQueryEntry>) {
+  const request = (result: unknown) => {
+    const pending: { result: unknown; onsuccess?: () => void } = { result };
+    queueMicrotask(() => pending.onsuccess?.());
+    return pending;
+  };
+  const store = {
+    getAll: () => request([...records.values()]),
+    put: (entry: PersistedQueryEntry) => { records.set(entry.id, entry); },
+    delete: (id: string) => { records.delete(id); },
+    clear: () => { records.clear(); },
+  };
+  const db = {
+    transaction: () => {
+      const tx: { objectStore: () => typeof store; oncomplete?: () => void } = { objectStore: () => store };
+      setTimeout(() => tx.oncomplete?.(), 0);
+      return tx;
+    },
+  };
+  return { open: () => request(db) };
+}
+
+// The module listens for storage events once, on the first window it meets.
+const storageListeners: ((event: Partial<StorageEvent>) => void)[] = [];
+
+describe('claiming a shared browser', () => {
+  const MIRRORED_KEY = 'cli-proxy-auth';
+  let localStorage: Storage;
+  let sessionStorage: Storage;
+  let records: Map<string, PersistedQueryEntry>;
+  const reload = vi.fn();
+
+  beforeEach(() => {
+    localStorage = createMemoryStorage();
+    sessionStorage = createMemoryStorage();
+    records = new Map();
+    reload.mockClear();
+    vi.stubGlobal('window', {
+      localStorage,
+      sessionStorage,
+      indexedDB: createMemoryIndexedDB(records),
+      location: { reload },
+      addEventListener: (type: string, listener: (event: Partial<StorageEvent>) => void) => {
+        if (type === 'storage') storageListeners.push(listener);
+      },
+    });
+  });
+
+  /** What a session leaves behind when nobody signs out. */
+  async function leaveStoredQueries() {
+    // The first claim of a browser clears IndexedDB in the background.
+    await new Promise((resolve) => { setTimeout(resolve, 5); });
+    const namespace = currentPersistenceNamespace();
+    const sessionEpoch = 'epoch-before';
+    const updatedAt = Date.now() - 1_000;
+    localStorage.setItem(SWR_SESSION_EPOCH_KEY, sessionEpoch);
+    localStorage.setItem(SWR_SHELL_STORAGE_KEY, JSON.stringify({
+      namespace, sessionEpoch, entries: { health: { queryKey: ['health'], data: { status: 'theirs' }, updatedAt } },
+    }));
+    const queryKey = ['management-auth-files'];
+    const id = serializePersistedQueryId(namespace, queryKey);
+    records.set(id, { id, namespace, sessionEpoch, queryKey, data: { files: ['theirs'] }, updatedAt });
+  }
+
+  /** Starts the console the way both entry points do, and returns what reached the cache. */
+  async function startAs(identity: string, role: Role) {
+    const client = new QueryClient();
+    claimBrowser(identity, role);
+    hydrateShellQueryCache(client);
+    armAuthenticatedQueryPersistence(client, { allowInTest: true });
+    await hydrateIndexedDBQueryCache(client);
+    return [client.getQueryData(['health']), client.getQueryData(['management-auth-files'])];
+  }
+
+  const THEIRS = [{ status: 'theirs' }, { files: ['theirs'] }];
+
+  it('keeps the stored queries of the same identity', async () => {
+    claimBrowser('management-key', 'admin');
+    await leaveStoredQueries();
+    expect(await startAs('management-key', 'admin')).toEqual(THEIRS);
+  });
+
+  it.each<[string, () => void, string, Role]>([
+    ['another person', () => claimBrowser('management-key', 'admin'), 'p-1', 'auditor'],
+    ['the same person with a lower role', () => claimBrowser('p-1', 'admin'), 'p-1', 'auditor'],
+    ['a browser that never stored an identity', () => undefined, 'management-key', 'admin'],
+  ])('drops the stored queries for %s', async (_case, before, identity, role) => {
+    before();
+    await leaveStoredQueries();
+    expect(await startAs(identity, role)).toEqual([undefined, undefined]);
+    expect(records.size).toBe(0);
+    expect(localStorage.getItem(SWR_SHELL_STORAGE_KEY)).toBeNull();
+  });
+
+  it('forgets the last page of another identity and still knows the shell is signed in', () => {
+    claimBrowser('management-key', 'admin');
+    localStorage.setItem(STANDALONE_ROUTE_STORAGE_KEY, '{"path":"/config"}');
+    claimBrowser('management-key', 'admin');
+    expect(localStorage.getItem(STANDALONE_ROUTE_STORAGE_KEY)).not.toBeNull();
+    claimBrowser('p-1', 'auditor');
+    expect(localStorage.getItem(STANDALONE_ROUTE_STORAGE_KEY)).toBeNull();
+    expect(sessionStorage.getItem(AUTH_SHELL_HINT_KEY)).toBe('1');
+  });
+
+  it('withdraws the mirrored management key from everybody but the Admin who left it', () => {
+    claimBrowser('management-key', 'admin');
+    localStorage.setItem(MIRRORED_KEY, 'key');
+    claimBrowser('management-key', 'admin');
+    expect(localStorage.getItem(MIRRORED_KEY)).toBe('key');
+    claimBrowser('p-admin', 'admin');
+    expect(localStorage.getItem(MIRRORED_KEY)).toBeNull();
+
+    claimBrowser('p-1', 'auditor');
+    localStorage.setItem(MIRRORED_KEY, 'key');
+    claimBrowser('p-1', 'auditor');
+    expect(localStorage.getItem(MIRRORED_KEY)).toBeNull();
+  });
+
+  it('withdraws the browser-local filters that belong to Admin pages', () => {
+    const stored = (key: string) => localStorage.getItem(`omc:pref:${key}`);
+    for (const key of ['log_filters', 'service_log_filters', 'agent_target', 'omc_sidebar_width']) writeLocalPreferenceValue(key, 260);
+    claimBrowser('management-key', 'admin');
+    expect(stored('log_filters')).toBe('260');
+    claimBrowser('p-1', 'operator');
+    expect(['log_filters', 'service_log_filters', 'agent_target'].map(stored)).toEqual([null, null, null]);
+    expect(stored('omc_sidebar_width')).toBe('260');
+  });
+
+  it('reloads a tab once another tab signs somebody else in', () => {
+    claimBrowser('management-key', 'admin');
+    const key = 'omc:identity';
+    const mine = localStorage.getItem(key);
+    const send = (event: Partial<StorageEvent>) => storageListeners.forEach((listener) => listener(event));
+    send({ key, newValue: mine });
+    send({ key: `${key}/another-console`, newValue: 'auditor:p-1' });
+    send({ key, newValue: null });
+    expect(reload).not.toHaveBeenCalled();
+    send({ key, newValue: 'auditor:p-1' });
+    expect(reload).toHaveBeenCalledOnce();
   });
 });

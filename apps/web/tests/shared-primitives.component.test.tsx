@@ -4,6 +4,9 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryRouter, RouterProvider, useRouteError } from 'react-router-dom';
 import { DeferredMount } from '../src/shared/components/common/DeferredMount';
+import { setRole, useRole, type Role } from '../src/shared/access/role';
+import { resetSpaBootstrapForTest } from '../src/shared/api/bootstrap';
+import { claimBrowser } from '../src/shared/api/queryPersistence';
 import { AuthGate } from '../src/shared/components/common/AuthGate';
 import { RouteErrorPage } from '../src/shared/components/common/RouteErrorPage';
 import * as chunkRecovery from '../src/shared/utils/chunkRecovery';
@@ -18,6 +21,7 @@ import { AppDrawer } from '../src/shared/components/common/AppDrawer';
 import { recordPager } from '../src/shared/components/common/DrawerPager';
 import { recordProps } from '../src/shared/keyboard/useRecordKeys';
 import { buildNavGroups } from '../src/shared/components/common/navigation';
+import { navGroupsFor } from '../src/shared/types/sidebarNav';
 import { CommandLauncher } from '../src/features/command/CommandLauncher';
 import { DataTable } from '../src/shared/components/common/DataTable';
 import { ConfirmAction } from '../src/shared/components/common/ConfirmAction';
@@ -119,6 +123,26 @@ describe('CommandLauncher', () => {
     fireEvent.keyDown(field, { key: 'Enter' });
     expect(onNavigate).toHaveBeenCalledExactlyOnceWith('/config?field=requestRetry');
     await waitFor(() => expect(screen.queryByRole('combobox', { name: 'Search and commands' })).toBeNull());
+  });
+
+  it('offers a role no command that leads to a page it cannot open', async () => {
+    installOmcApi();
+    const commandsOf = async (role: Role) => {
+      setRole(role);
+      const view = renderWithOmc(<ThemeProvider><CommandLauncher navGroups={navGroupsFor(role, navGroups)} isGatewayReady onNavigate={vi.fn()} onRefresh={vi.fn()} /></ThemeProvider>, { route: '/' });
+      fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+      const field = await screen.findByRole('combobox', { name: 'Search and commands' });
+      const isFound = (query: string, label: string) => {
+        fireEvent.change(field, { target: { value: query } });
+        return screen.queryAllByRole('option').some((option) => option.textContent?.includes(label));
+      };
+      const found = [isFound('Audit Trail', 'Audit Trail'), isFound('request-retry', 'request-retry'), isFound('Sidebar entries', 'Sidebar entries'), isFound('connect mcp', 'Connect an external agent')];
+      view.unmount();
+      return found;
+    };
+    expect(await commandsOf('admin')).toEqual([true, true, true, true]);
+    expect(await commandsOf('operator')).toEqual([true, false, true, false]);
+    expect(await commandsOf('auditor')).toEqual([true, false, false, false]);
   });
 
   it('leads to a model by the name people say, whatever it is called by', async () => {
@@ -2157,6 +2181,35 @@ describe('AuthGate mobile session continuity', () => {
       fetchSpy.mockRestore();
       prefsSpy.mockRestore();
       clearReloadRecoveryState();
+    }
+  });
+
+  it.each(['session check', 'sign-in', 'page snapshot'] as const)('takes the role of the next person and drops what an Admin left (%s)', async (way) => {
+    installOmcApi();
+    const auditor = { authenticated: true, role: 'auditor', name: 'Ana', identity: 'p-1' } as const;
+    claimBrowser('management-key', 'admin');
+    window.localStorage.setItem('cli-proxy-auth', 'mirrored');
+    saveStandaloneRoute('/config', { isStandalone: () => true });
+    vi.spyOn(api, 'getSession').mockResolvedValue(way === 'session check' ? auditor : { authenticated: false });
+    vi.spyOn(api, 'login').mockResolvedValue(auditor);
+    resetSpaBootstrapForTest();
+    if (way === 'page snapshot') window.__OMCPA_BOOTSTRAP__ = auditor;
+    try {
+      const Console = () => <div data-testid="protected-console">{useRole()}</div>;
+      renderWithOmc(<ThemeProvider><AuthGate><Console /></AuthGate></ThemeProvider>);
+      if (way === 'sign-in') {
+        const keyInput = await screen.findByLabelText('Management key');
+        window.localStorage.setItem('cli-proxy-auth', 'mirrored');
+        fireEvent.change(keyInput, { target: { value: 'a-key' } });
+        fireEvent.submit(keyInput.closest('form')!);
+      }
+      await waitFor(() => expect(screen.getByTestId('protected-console').textContent).toBe('auditor'));
+      expect(window.localStorage.getItem('cli-proxy-auth')).toBeNull();
+      expect(consumeStandaloneRoute({ isStandalone: () => true })).toBeNull();
+      expect(window.localStorage.getItem('omc:identity')).toContain('p-1');
+      expect(readAuthShellHint()).toBe(true);
+    } finally {
+      resetSpaBootstrapForTest();
     }
   });
 

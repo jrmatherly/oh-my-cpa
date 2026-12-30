@@ -11,6 +11,7 @@ import {
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { getAppConfig } from './shared/types/config';
 import { AuthGate } from './shared/components/common/AuthGate';
+import { RoleGate } from './shared/components/common/RoleGate';
 import { RouteErrorPage } from './shared/components/common/RouteErrorPage';
 import { DemoNotice } from './shared/components/common/DemoNotice';
 import { ConfirmDialogHost, Toaster } from './shared/components/feedback';
@@ -193,7 +194,7 @@ const AppRoutes: React.FC = () => {
       ],
     }, {
       // The authorization screen stands outside the console's shell: see AuthorizePage.
-      element: <React.Suspense fallback={<ShellLoading />}><Outlet /></React.Suspense>,
+      element: <React.Suspense fallback={<ShellLoading />}><RoleGate><Outlet /></RoleGate></React.Suspense>,
       errorElement: <RouteErrorPage />,
       children: [
         { path: 'authorize/:id', element: <AuthorizePage /> },
