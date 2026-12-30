@@ -114,6 +114,24 @@ describe('sidebar layout panel', () => {
     expect(rowOrder(dialog)).toEqual(MODEL_ORDER);
     expect(screen.getByRole('switch', { name: 'Agent' }).getAttribute('aria-checked')).toBe('false');
   });
+
+  it('keeps what only an Admin sees when an Operator resets the sidebar', async () => {
+    setRole('operator');
+    api.state.preferences.omc_nav_hidden = ['/plugins', '/ranking'];
+    api.state.preferences.omc_nav_order = { control: ['/system', '/config', '/omc-settings'], extensions: ['/plugins/store', '/plugins'] };
+    mount();
+    const dialog = await openPanel();
+    fireEvent.click(await readyButton('Show all'));
+    fireEvent.click(await readyButton('Reset order'));
+    await waitFor(() => expect(api.preferenceWrites()).toEqual([
+      { key: 'omc_nav_hidden', value: ['/plugins'] },
+      { key: 'omc_nav_order', value: { control: ['/omc-settings', '/config', '/system'], extensions: ['/plugins/store', '/plugins'] } },
+    ]));
+    expect(rowOrder(dialog).slice(-2)).toEqual(['OMC Settings', 'System Information']);
+    for (const name of ['Show all', 'Reset order']) {
+      await waitFor(() => expect((screen.getByRole('button', { name }) as HTMLButtonElement).disabled).toBe(true));
+    }
+  });
 });
 
 describe('desktop sidebar preference', () => {

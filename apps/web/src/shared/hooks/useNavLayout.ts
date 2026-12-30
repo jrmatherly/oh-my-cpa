@@ -1,16 +1,19 @@
 import React from 'react';
 import { usePreference } from './usePreference';
+import { useRole } from '../access/role';
 import {
   DEFAULT_HIDDEN_NAV,
   DEFAULT_NAV_ORDER,
   NAV_HIDDEN_PREFERENCE,
   NAV_ORDER_PREFERENCE,
   applyNavOrder,
+  hiddenBeyondRole,
   hiddenNavSet,
   hideNavKey,
   moveNavEntry,
   parseHiddenNavKeys,
   parseNavOrder,
+  resetNavOrder,
   retainVisibleGroups,
   showNavKey,
   stepNavEntry,
@@ -28,10 +31,8 @@ export interface NavLayout {
   /** True only when both reads succeeded: a write built on a fallback would erase the stored value. */
   loaded: boolean;
   toggle: (key: string, visible: boolean) => void;
-  /** Put every entry back. */
+  /** Put back every entry this role can see. */
   showAll: () => void;
-  /** Each group's entries in the operator's order, as stored. */
-  order: NavOrder;
   /** The model in the operator's order, hidden entries included: what the settings panel lists. */
   orderedGroups: NavGroup[];
   /** The model the rail draws: ordered, then filtered by the hidden set. */
@@ -40,7 +41,9 @@ export interface NavLayout {
   move: (key: string, targetKey: string, side: NavDropSide) => Promise<unknown> | undefined;
   /** Move one entry a place earlier or later inside its group. */
   step: (key: string, direction: -1 | 1) => void;
-  /** Back to the model's own order. */
+  /** Whether a reset would change anything this role can see. */
+  hasCustomOrder: boolean;
+  /** Back to the model's own order, for the entries this role can see. */
   resetOrder: () => void;
 }
 
@@ -66,6 +69,7 @@ export interface NavLayout {
  * and writing it would replace the operator's real setting with a default.
  */
 export function useNavLayout(navGroups: readonly NavGroup[]): NavLayout {
+  const role = useRole();
   const { value: hidden, loaded: isHiddenLoaded, set: setHidden } = usePreference<readonly string[]>(
     NAV_HIDDEN_PREFERENCE,
     DEFAULT_HIDDEN_NAV,
@@ -93,9 +97,10 @@ export function useNavLayout(navGroups: readonly NavGroup[]): NavLayout {
   );
 
   const showAll = React.useCallback(() => {
-    if (!isHiddenLoaded || hidden.length === 0) return;
-    void setHidden([]);
-  }, [hidden, isHiddenLoaded, setHidden]);
+    const remaining = hiddenBeyondRole(role, hidden);
+    if (!isHiddenLoaded || remaining.length === hidden.length) return;
+    void setHidden(remaining);
+  }, [hidden, isHiddenLoaded, role, setHidden]);
 
   const move = React.useCallback(
     (key: string, targetKey: string, side: NavDropSide) => {
@@ -116,10 +121,11 @@ export function useNavLayout(navGroups: readonly NavGroup[]): NavLayout {
     [isOrderLoaded, navGroups, order, setOrder],
   );
 
+  const orderAfterReset = React.useMemo(() => resetNavOrder(role, navGroups, order), [navGroups, order, role]);
+  const hasCustomOrder = orderAfterReset !== order;
   const resetOrder = React.useCallback(() => {
-    if (!isOrderLoaded || Object.keys(order).length === 0) return;
-    void setOrder(DEFAULT_NAV_ORDER);
-  }, [isOrderLoaded, order, setOrder]);
+    if (isOrderLoaded && hasCustomOrder) void setOrder(orderAfterReset);
+  }, [hasCustomOrder, isOrderLoaded, orderAfterReset, setOrder]);
 
   return {
     hidden,
@@ -128,11 +134,11 @@ export function useNavLayout(navGroups: readonly NavGroup[]): NavLayout {
     loaded: isHiddenLoaded && isOrderLoaded,
     toggle,
     showAll,
-    order,
     orderedGroups,
     visibleGroups,
     move,
     step,
+    hasCustomOrder,
     resetOrder,
   };
 }

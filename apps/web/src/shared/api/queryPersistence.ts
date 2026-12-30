@@ -260,6 +260,8 @@ let isPersistenceArmed = false;
 let activeSessionEpoch: string | null = null;
 let sessionGeneration = 0;
 let claimedOwner: string | null = null;
+/** Set once somebody else took the browser and this tab is about to reload. */
+let isTakenOver = false;
 let hasHydratedIdbThisSession = false;
 let isStorageListenerInstalled = false;
 let pendingIdbWrites = new Map<string, PersistedQueryEntry>();
@@ -284,6 +286,12 @@ function disarmLocalPersistenceState(): void {
 function ensureSwrStorageListener(): void {
   if (isStorageListenerInstalled || typeof window === 'undefined') return;
   isStorageListenerInstalled = true;
+  // A page with unsaved work asks before it unloads, and whoever answers is not the person who did
+  // that work. Browsers call these listeners in the order they were added, so this one has to be
+  // there before any page is.
+  window.addEventListener('beforeunload', (event) => {
+    if (isTakenOver) event.stopImmediatePropagation();
+  });
   window.addEventListener('storage', (event: StorageEvent) => {
     if (event.key === null || event.key === SWR_SESSION_EPOCH_KEY) {
       if (event.newValue === null || event.newValue !== activeSessionEpoch) {
@@ -293,6 +301,7 @@ function ensureSwrStorageListener(): void {
     // Another tab opened the console as somebody else or with another role, and the cookie is
     // shared: what this tab still shows and holds in memory belongs to the one before.
     if (event.key === identityStorageKey() && event.newValue && claimedOwner && event.newValue !== claimedOwner) {
+      isTakenOver = true;
       window.location.reload();
     }
   });
@@ -763,6 +772,7 @@ export function claimBrowser(identity: string, role: Role): void {
 
 registerTestResetter(() => {
   claimedOwner = null;
+  isTakenOver = false;
   disarmLocalPersistenceState();
   dbPromise = null;
 });

@@ -222,6 +222,9 @@ func TestRepliesFollowTheRole(t *testing.T) {
 		if strings.Contains(body, pluginFieldWord) != (role == access.RoleAdmin) {
 			t.Errorf("the incomplete directory of the %s: %s", role, body)
 		}
+		if !strings.Contains(body, `"metadata":{"name":"Logger"}`) {
+			t.Errorf("the %s does not get the plugin's name: %s", role, body)
+		}
 	}
 
 	events, err := handler.repo.ListAuditEvents(t.Context(), 100)

@@ -112,6 +112,10 @@ func identityPluginsFor(role access.Role, plugins []PluginItemDTO) []PluginItemD
 	}
 	reduced := make([]PluginItemDTO, 0, len(plugins))
 	for _, plugin := range plugins {
+		var metadata *PluginMetadataDTO
+		if plugin.Metadata != nil && plugin.Metadata.Name != "" {
+			metadata = &PluginMetadataDTO{Name: plugin.Metadata.Name}
+		}
 		reduced = append(reduced, PluginItemDTO{
 			ID:                   plugin.ID,
 			Configured:           plugin.Configured,
@@ -127,6 +131,7 @@ func identityPluginsFor(role access.Role, plugins []PluginItemDTO) []PluginItemD
 			Logo:                 plugin.Logo,
 			Pages:                []PluginPageDTO{},
 			ConfigFields:         []PluginConfigFieldDTO{},
+			Metadata:             metadata,
 		})
 	}
 	return reduced

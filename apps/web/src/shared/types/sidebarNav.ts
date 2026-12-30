@@ -336,6 +336,35 @@ export function stepNavEntry(
 }
 
 /**
+ * The order after a role resets it, or the same document when that changes nothing.
+ *
+ * The document belongs to the whole install, so entries the role cannot see keep their places and
+ * the ones it can see return to the model's order around them.
+ */
+export function resetNavOrder(role: Role, groups: readonly NavGroup[], order: NavOrder): NavOrder {
+  const next: Record<string, readonly string[]> = {};
+  let hasChanged = false;
+  for (const [groupKey, stored] of Object.entries(order)) {
+    if (stored.every((key) => canVisit(role, key))) {
+      hasChanged = true;
+      continue;
+    }
+    const drawn = groups.find((group) => group.key === groupKey)?.items.map((entry) => entry.key) ?? [];
+    const sequence = [...stored, ...drawn.filter((key) => !stored.includes(key))];
+    const isInModelOrder = sequence.filter((key) => drawn.includes(key)).every((key, index) => key === drawn[index]);
+    let position = 0;
+    next[groupKey] = isInModelOrder ? stored : sequence.map((key) => (drawn.includes(key) ? drawn[position++] : key));
+    hasChanged ||= !isInModelOrder;
+  }
+  return hasChanged ? next : order;
+}
+
+/** The hidden entries that stay hidden when a role shows all: the ones it cannot see. */
+export function hiddenBeyondRole(role: Role, keys: readonly string[]): string[] {
+  return keys.filter((key) => !canVisit(role, key));
+}
+
+/**
  * The hidden set as the lookup a filter wants. The stored document is what `hideNavKey` keeps
  * sorted, so that two documents naming the same keys compare equal; this is only the shape the
  * rail's filter reads.
