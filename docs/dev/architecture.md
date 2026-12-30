@@ -12,7 +12,7 @@ Browser → embedded React SPA → OMC HTTP/session boundary
                                    ├─ operations → CPA management/gateway
                                    ├─ repository → SQLite WAL
                                    ├─ Agent → capability executor → operations
-                                   └─ updater client → isolated Docker updater
+                                   └─ updater → isolated Docker updater, or in process on a native install
 CPA usage stream/queue → collector → sanitized inbox → usage/cost facts
 External MCP clients → MCP adapter → the same capability executor
 ```
@@ -264,12 +264,15 @@ redaction after a query is not a substitute for denying sensitive columns.
 ### Console updates
 
 The console never opens the Docker socket, and in a container it is read-only and
-unprivileged. Only the updater sidecar has Docker authority. Its authenticated API accepts a product name, the signed manifest and the selected
+unprivileged. In a container deployment only the updater sidecar has Docker authority. Its authenticated API accepts a product name, the signed manifest and the selected
 outbound route; the updater chooses the image and container.
 OMC replacements verify the signed manifest using the
 compiled-in public key and pull its digest; a missing/invalid key never falls back
 to trust. CPA replacements pull the running container's configured tag because OMC
 cannot sign upstream releases. Version/digest pins are never upgraded.
+A native console runs `NativeService` in its own process. It replaces the OMC executable
+from an archive that the signed manifest names, and a local CPA executable from an
+archive checked against upstream's `checksums.txt`.
 
 The OMC outbound policy is encrypted separately from preferences and synchronized to
 CPA's request proxy with the ordinary audited, revision-checked configuration write.

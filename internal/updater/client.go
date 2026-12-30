@@ -106,7 +106,10 @@ func (c *Client) call(parent context.Context, timeout time.Duration, method, pat
 		}
 		return refusal
 	}
-	return json.Unmarshal(raw, into)
+	if err := json.Unmarshal(raw, into); err != nil {
+		return fmt.Errorf("%w: unreadable reply: %v", ErrUnreachable, err)
+	}
+	return nil
 }
 
 // Status reads the updater's view of the deployment and its most recent job.

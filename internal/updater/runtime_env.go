@@ -14,10 +14,7 @@ func IsContainerised() bool {
 	if _, err := os.Stat("/run/.containerenv"); err == nil {
 		return true
 	}
-	if strings.TrimSpace(os.Getenv("KUBERNETES_SERVICE_HOST")) != "" {
-		return true
-	}
-	return false
+	return strings.TrimSpace(os.Getenv("KUBERNETES_SERVICE_HOST")) != ""
 }
 
 // IsDevExecutable reports whether the current process is running from an ephemeral

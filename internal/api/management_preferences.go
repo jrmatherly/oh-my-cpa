@@ -454,7 +454,7 @@ func (h *Handler) putPreference(writer http.ResponseWriter, request *http.Reques
 	// These make the server act by itself, on credentials or by installing updates, so the trail
 	// says who set them.
 	isAudited := key == repository.PreferenceQuotaAutoPause || key == repository.PreferenceQuotaAutoRefresh ||
-		key == repository.PreferenceUpdateCheck
+		key == repository.PreferenceUpdateCheck || key == repository.PreferenceUpdateDismissals
 	if isAudited {
 		if err := h.recordAudit(request, "preference.update", "preference", key, "attempt", auditDetails); err != nil {
 			writeError(writer, http.StatusInternalServerError, "audit log failure; preference not saved")

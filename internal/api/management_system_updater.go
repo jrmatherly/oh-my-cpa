@@ -36,7 +36,8 @@ const (
 	// updaterNotInstalled is a containerised console with no sidecar answering: the
 	// state the install command fixes.
 	updaterNotInstalled = "not_installed"
-	// updaterNotContainerised is a native install, which has no containers to replace.
+	// updaterNotContainerised is a native install whose external updater (OMCPA_UPDATER_URL) did
+	// not answer. One without that setting updates itself and is ready.
 	updaterNotContainerised = "not_containerised"
 	updaterDisabled         = "disabled"
 	// updaterRejected is a sidecar that answered but did not accept this console's
@@ -311,6 +312,9 @@ func (h *Handler) postSystemUpdaterApply(writer http.ResponseWriter, request *ht
 		}
 		update.TargetVersion = status.LatestVersion
 		details["target_version"] = status.LatestVersion
+	} else if status, err := h.releaseStatus(ctx, release.ProductCPA, h.observedCPAVersion(ctx)); err == nil && status.LatestVersion != "" {
+		// A container follows its tag; the version is on record so that automatic updates know it was tried.
+		details["target_version"] = status.LatestVersion
 	}
 
 	if err := h.recordAudit(request, "system.update.apply", "deployment", body.Product, "admitted", details); err != nil {
@@ -341,8 +345,11 @@ func (h *Handler) postSystemUpdaterApply(writer http.ResponseWriter, request *ht
 			end(http.StatusConflict, "rejected", unavailable.Reason, security.RedactText(err.Error()))
 		case errors.Is(err, updater.ErrSignature):
 			end(http.StatusForbidden, "rejected", "invalid_signature", security.RedactText(err.Error()))
-		default:
+		case isNoUpdaterAnswer(err):
 			end(http.StatusBadGateway, "failure", "updater_unreachable", "the updater did not answer")
+		default:
+			h.logger.Warn("the updater refused the update", "product", body.Product, "error", security.RedactText(err.Error()))
+			end(http.StatusConflict, "rejected", "refused", security.RedactText(err.Error()))
 		}
 		return
 	}
@@ -512,7 +519,11 @@ func (h *Handler) TryAutoUpdate(ctx context.Context) {
 		return
 	}
 
-	dismissals := h.loadUpdateDismissals(ctx)
+	dismissals, err := h.loadUpdateDismissals(ctx)
+	if err != nil {
+		h.logger.Warn("automatic update skipped: the skipped versions could not be read", "error", err)
+		return
+	}
 	targetsByProduct := make(map[string]SystemUpdaterProductDTO, len(dto.Products))
 	for _, product := range dto.Products {
 		targetsByProduct[product.Product] = product
@@ -612,8 +623,7 @@ func (h *Handler) TryAutoUpdate(ctx context.Context) {
 
 		job, err := h.updater.Update(ctx, update)
 		if err != nil {
-			code := "updater_unreachable"
-			result := "failure"
+			code, result := "refused", "rejected"
 			var refused *updater.RefusedError
 			var unavailable *updater.UnavailableError
 			switch {
@@ -625,13 +635,15 @@ func (h *Handler) TryAutoUpdate(ctx context.Context) {
 				code, result = unavailable.Reason, "rejected"
 			case errors.Is(err, updater.ErrSignature):
 				code, result = "invalid_signature", "rejected"
+			case isNoUpdaterAnswer(err):
+				code, result = "updater_unreachable", "failure"
 			}
 			h.recordAuditWithoutRequest("system.update.completed", "deployment", candidate.product, result, map[string]any{
 				"trigger":        "auto",
 				"target_version": targetVersion,
 				"reason":         code,
 			})
-			h.logger.Warn("automatic update rejected by updater", "product", candidate.product, "version", targetVersion, "reason", code)
+			h.logger.Warn("automatic update rejected by updater", "product", candidate.product, "version", targetVersion, "reason", code, "error", security.RedactText(err.Error()))
 			return
 		}
 		h.logger.Info("automatic update admitted", "product", candidate.product, "target_version", targetVersion, "job_id", job.ID)
@@ -645,16 +657,20 @@ func (h *Handler) TryAutoUpdate(ctx context.Context) {
 	}
 }
 
-func (h *Handler) loadUpdateDismissals(ctx context.Context) map[string]string {
+// isNoUpdaterAnswer tells an updater that said nothing, which may still have taken the update, from
+// one that refused.
+func isNoUpdaterAnswer(err error) bool {
+	return errors.Is(err, updater.ErrUnreachable) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
+}
+
+func (h *Handler) loadUpdateDismissals(ctx context.Context) (map[string]string, error) {
 	raw, isStored, err := h.repo.GetPreference(ctx, repository.PreferenceUpdateDismissals)
 	if err != nil || !isStored || strings.TrimSpace(raw) == "" {
-		return nil
+		return nil, err
 	}
 	var dismissals map[string]string
-	if json.Unmarshal([]byte(raw), &dismissals) != nil {
-		return nil
-	}
-	return dismissals
+	err = json.Unmarshal([]byte(raw), &dismissals)
+	return dismissals, err
 }
 
 func (h *Handler) markAutoUpdateTried(product, version string) {
@@ -680,19 +696,31 @@ func (h *Handler) hasAutoUpdateAttemptedOrFailed(ctx context.Context, product, t
 	}
 	// Paginate audit history so retry protection still holds even after many newer
 	// apply events have been recorded across process restarts.
-	query := repository.AuditQuery{Search: "system.update.apply", Limit: repository.AuditPageMax}
+	query := repository.AuditQuery{Search: "system.update.", Limit: repository.AuditPageMax}
+	hasFailed := false
 	for {
 		page, err := h.repo.QueryAuditEvents(ctx, query)
 		if err != nil {
-			return false
+			h.logger.Warn("automatic update skipped: earlier attempts could not be read", "product", product, "error", err)
+			return true
 		}
 		for _, event := range page.Events {
-			if event.Action != "system.update.apply" || event.TargetID != product || event.Result != "admitted" {
+			if event.TargetID != product {
 				continue
 			}
-			if event.Details["trigger"] == "auto" && event.Details["target_version"] == targetVersion {
+			// Newest first, so an outcome is read before the admission it belongs to.
+			if event.Action == "system.update.completed" {
+				hasFailed = event.Details["stage"] == updater.StageFailed || event.Details["stage"] == updater.StageRolledBack
+				continue
+			}
+			if event.Action != "system.update.apply" || event.Result != "admitted" {
+				continue
+			}
+			// An automatic attempt is never repeated, and one by hand only if it did not fail.
+			if event.Details["target_version"] == targetVersion && (event.Details["trigger"] == "auto" || hasFailed) {
 				return true
 			}
+			hasFailed = false
 		}
 		if page.Next == nil {
 			return false

@@ -86,11 +86,14 @@ type NativeOptions struct {
 // upgrades with health verification and automatic rollback, and on non-containerised
 // hosts can also manage a local Docker CPA container when no native CPA binary is found.
 type NativeService struct {
-	options   NativeOptions
-	admitMu   sync.Mutex
-	mu        sync.Mutex
-	job       *Job
-	busy      bool
+	options    NativeOptions
+	admitMu    sync.Mutex
+	mu         sync.Mutex
+	job        *Job
+	busy       bool
+	isDraining bool
+	// isCPADown is set from the moment CPA may be stopped until it, or its predecessor, was started.
+	isCPADown bool
 	now       func() time.Time
 	jobs      sync.WaitGroup
 	dockerCPA *localDockerCPABackend
@@ -132,9 +135,78 @@ func NewNativeService(options NativeOptions) *NativeService {
 		svc.dockerCPA = newLocalDockerCPABackend(options, svc.now)
 	}
 	if persisted := ReadNativeJob(options.StateDir); persisted != nil {
+		svc.failInterruptedJob(persisted)
 		svc.job = persisted
 	}
 	return svc
+}
+
+// failInterruptedJob ends a job that the previous process left unfinished, because nothing else
+// will: the page keeps its buttons off and automatic updates wait while a job runs. A console
+// update that was handed over belongs to the detached helper or the new console, so it gets the
+// time those have before it counts as lost.
+func (s *NativeService) failInterruptedJob(job *Job) {
+	if job.Product == ProductOMC && s.options.InProcessOMC && job.Stage != StagePulling && !s.isOverdue(job) {
+		return
+	}
+	s.endLostJob(job)
+}
+
+// isOverdue reports whether a job has run longer than any helper works on one.
+func (s *NativeService) isOverdue(job *Job) bool {
+	age := time.Duration(s.now().UnixMilli()-job.StartedAtMS) * time.Millisecond
+	return age > s.options.Timing.HealthTimeout+30*time.Minute
+}
+
+func (s *NativeService) endLostJob(job *Job) {
+	if job.IsFinished() || (job.Product == ProductCPA && !s.options.ManageCPA) || (job.Product == ProductOMC && !s.options.ManageOMC) {
+		return
+	}
+	job.Error = fmt.Sprintf("the update was interrupted at stage %q; check that the product is running", job.Stage)
+	job.Stage = StageFailed
+	job.ToVersion = job.FromVersion
+	job.FinishedAtMS = s.now().UnixMilli()
+	if err := WriteNativeJob(s.options.StateDir, *job); err != nil {
+		s.options.Logger.Warn("could not record the interrupted update", "product", job.Product, "error", err)
+	}
+}
+
+// Drain keeps the process alive while CPA is stopped for its replacement, which would otherwise
+// stay stopped, and lets no other replacement begin. It gives up when ctx ends.
+func (s *NativeService) Drain(ctx context.Context) {
+	ticker := time.NewTicker(50 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		s.mu.Lock()
+		s.isDraining = true
+		isWaiting := s.busy && s.isCPADown
+		s.mu.Unlock()
+		if !isWaiting {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+// beginReplacement reports whether CPA may be stopped now, and marks it as down in one step.
+func (s *NativeService) beginReplacement() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.isDraining {
+		return false
+	}
+	s.isCPADown = true
+	return true
+}
+
+func (s *NativeService) markCPAStarted() {
+	s.mu.Lock()
+	s.isCPADown = false
+	s.mu.Unlock()
 }
 
 func (s *NativeService) isDirWritableCached(dir string, forceRefresh bool) bool {
@@ -192,6 +264,11 @@ func (s *NativeService) LastJob() *Job {
 	}
 	if nativeJob == nil && memCopy != nil {
 		nativeJob = memCopy
+	}
+	if nativeJob != nil && !s.busy && !nativeJob.IsFinished() && s.isOverdue(nativeJob) {
+		s.endLostJob(nativeJob)
+		ended := *nativeJob
+		s.job = &ended
 	}
 	s.mu.Unlock()
 
@@ -354,7 +431,9 @@ func (s *NativeService) Update(ctx context.Context, request UpdateRequest) (Job,
 	s.mu.Lock()
 	nativeBusy := s.busy
 	s.mu.Unlock()
-	if nativeBusy || (s.dockerCPA != nil && s.dockerCPA.IsBusy()) {
+	// A detached helper still works on a console update after this process is done with it.
+	last := s.LastJob()
+	if nativeBusy || (last != nil && !last.IsFinished()) || (s.dockerCPA != nil && s.dockerCPA.IsBusy()) {
 		return Job{}, ErrBusy
 	}
 

@@ -449,6 +449,8 @@ func TestARefusalAfterAdmissionIsThatAdmissionsOutcome(t *testing.T) {
 	}{
 		{"refused", &updater.RefusedError{Status: http.StatusConflict, Code: "busy", Message: "an update is already running"}, http.StatusConflict, "rejected", "busy"},
 		{"unreachable", updater.ErrUnreachable, http.StatusBadGateway, "failure", "updater_unreachable"},
+		{"caller gone", context.Canceled, http.StatusBadGateway, "failure", "updater_unreachable"},
+		{"in-process refusal", errors.New("configure OMCPA_CPA_MANAGEMENT_KEY"), http.StatusConflict, "rejected", "refused"},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -617,6 +619,58 @@ func TestTryAutoUpdateHonorsTogglesDismissalsOrderAndAntiLoop(t *testing.T) {
 		fixture.handler.TryAutoUpdate(ctx)
 		if fixture.sidecar.updateCount() != 0 {
 			t.Fatalf("dismissed version must not be auto-installed")
+		}
+	})
+
+	t.Run("skipped versions that cannot be read stop the sweep", func(t *testing.T) {
+		fixture := newUpdaterFixture(t)
+		if err := fixture.repo.PutPreference(ctx, repository.PreferenceUpdateCheck, `{"interval_minutes":60,"plugin_interval_minutes":60,"auto_update_omc":true,"auto_update_cpa":false}`); err != nil {
+			t.Fatal(err)
+		}
+		if err := fixture.repo.PutPreference(ctx, repository.PreferenceUpdateDismissals, `["v9.9.9"]`); err != nil {
+			t.Fatal(err)
+		}
+		fixture.handler.TryAutoUpdate(ctx)
+		if fixture.sidecar.updateCount() != 0 {
+			t.Fatal("a version was installed while the skipped ones could not be read")
+		}
+	})
+
+	t.Run("a version that failed by hand is not installed again", func(t *testing.T) {
+		for _, product := range []string{updater.ProductOMC, updater.ProductCPA} {
+			fixture := newUpdaterFixture(t)
+			fixture.sidecar.status.Products = []updater.Target{
+				{Product: updater.ProductOMC, Mode: updater.ModeContainer, Action: updater.ActionAvailable},
+				{Product: updater.ProductCPA, Mode: updater.ModeContainer, Action: updater.ActionAvailable},
+			}
+			if status, body := fixture.apply(t, product); status != http.StatusAccepted {
+				t.Fatalf("apply %s: %d %v", product, status, body)
+			}
+			fixture.sidecar.finish(updater.StageRolledBack, "simulated failure")
+			fixture.handler.updateWatchers.Wait()
+			if err := fixture.repo.PutPreference(ctx, repository.PreferenceUpdateCheck, fmt.Sprintf(`{"interval_minutes":60,"plugin_interval_minutes":60,"auto_update_omc":%v,"auto_update_cpa":%v}`, product == updater.ProductOMC, product == updater.ProductCPA)); err != nil {
+				t.Fatal(err)
+			}
+			fixture.handler.TryAutoUpdate(ctx)
+			if count := fixture.sidecar.updateCount(); count != 1 {
+				t.Errorf("%s was updated %d times, want the one by hand", product, count)
+			}
+		}
+	})
+
+	t.Run("a version that was only looked at by hand is still installed", func(t *testing.T) {
+		fixture := newUpdaterFixture(t)
+		if status, body := fixture.apply(t, updater.ProductOMC); status != http.StatusAccepted {
+			t.Fatalf("apply: %d %v", status, body)
+		}
+		fixture.sidecar.finish(updater.StageAlreadyCurrent, "")
+		fixture.handler.updateWatchers.Wait()
+		if err := fixture.repo.PutPreference(ctx, repository.PreferenceUpdateCheck, `{"interval_minutes":60,"plugin_interval_minutes":60,"auto_update_omc":true,"auto_update_cpa":false}`); err != nil {
+			t.Fatal(err)
+		}
+		fixture.handler.TryAutoUpdate(ctx)
+		if count := fixture.sidecar.updateCount(); count != 2 {
+			t.Fatalf("%d updates, want the automatic one after the one by hand", count)
 		}
 	})
 

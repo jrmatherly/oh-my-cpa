@@ -179,7 +179,9 @@ func executeNativeApplyPlan(ctx context.Context, planPath string) error {
 	if !plan.PreSwapped {
 		if err := swapExecutable(plan.ExePath, plan.StagedPath, plan.BackupPath); err != nil {
 			// Old process already exited; try starting it back up so the console isn't left down.
-			_, _, _ = startDetachedNativeProcess(plan.ExePath, plan.Args, plan.WorkDir, buildChildEnv(plan), filepath.Join(plan.StateDir, "service.log"))
+			if _, _, startErr := startDetachedNativeProcess(plan.ExePath, plan.Args, plan.WorkDir, buildChildEnv(plan), filepath.Join(plan.StateDir, "service.log")); startErr != nil {
+				err = fmt.Errorf("%w; restart previous executable: %v", err, startErr)
+			}
 			writeStage(StageFailed, plan.FromVersion, err.Error())
 			return err
 		}

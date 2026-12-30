@@ -58,6 +58,10 @@ func resolveSupervision(pid int, isSelf bool, overrideMode, serviceName, restart
 		return SupervisionInfo{Mode: SupervisionDirect}
 	}
 	if mode == SupervisionSupervisor {
+		if runtime.GOOS == "linux" && serviceName != "" {
+			// The restart goes through systemctl, which needs the unit and its scope.
+			return detectOSSupervision(pid, isSelf, serviceName)
+		}
 		exitCode := 0
 		if runtime.GOOS == "windows" {
 			exitCode = 1

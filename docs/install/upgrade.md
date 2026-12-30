@@ -29,12 +29,15 @@ to scheduled automatic updates for OMC and CPA under **OMC Settings → Updates 
 - **Hybrid or remote deployments** (Docker OMC + host/remote native CPA, native OMC +
   Docker CPA, or remote CPA on another host): run an updater on the CPA host and point
   OMC at it via `OMCPA_CPA_UPDATER_URL` and `OMCPA_CPA_UPDATER_TOKEN` (so
-  `OMCPA_MASTER_KEY` never leaves the OMC host). Both commands bind `127.0.0.1:8090` by
+  `OMCPA_MASTER_KEY` never leaves the OMC host). A Docker console also needs its own
+  `oh-my-cpa-updater` running. Both commands bind `127.0.0.1:8090` by
   default; for cross-host access, forward it over an encrypted tunnel (SSH / WireGuard /
   Tailscale) or put it behind a TLS reverse proxy and bind an internal address. Never
   send updater bearer tokens over plaintext HTTP on an untrusted network:
-  - Native CPA host: set `OMCPA_UPDATER_TOKEN` (or `OMCPA_MASTER_KEY`) and optionally
-    `OMCPA_UPDATER_LISTEN_ADDR`, then run `oh-my-cpa updater serve --mode native`; set
+  - Native CPA host: set `OMCPA_UPDATER_TOKEN` (or `OMCPA_MASTER_KEY`), and
+    `OMCPA_CPA_MANAGEMENT_KEY` so that the updater can read CPA's version. Set
+    `OMCPA_CPA_BASE_URL` if CPA is not on `http://127.0.0.1:8317`, and optionally
+    `OMCPA_UPDATER_LISTEN_ADDR`. Then run `oh-my-cpa updater serve --mode native`; set
     the same token in OMC's `OMCPA_CPA_UPDATER_TOKEN`.
   - Docker CPA host: run `docker run --rm --pull always -u 0 -v /var/run/docker.sock:/var/run/docker.sock ghcr.io/jrmatherly/oh-my-cpa:latest updater install --cpa-only`
     (pass `--publish <ip:port>` when binding beyond loopback and optional `--token <secret>`);
@@ -50,7 +53,8 @@ When the action is not offered, the page says why. The usual cases:
 | --- | --- |
 | The image is pinned to a version tag or digest, for example `OMCPA_IMAGE=ghcr.io/jrmatherly/oh-my-cpa:vX.Y.Z` | Change the pin and redeploy. The console leaves a pinned image alone, because the next `docker compose up` would put the pinned version back over a database that has already been migrated |
 | CPA runs outside this Docker host or on another machine without `OMCPA_CPA_UPDATER_URL` | Run `oh-my-cpa updater serve --mode native` (or `updater install --cpa-only`) on the CPA host and set `OMCPA_CPA_UPDATER_URL`, or update CPA where it runs |
-| The build carries no release signing key, as a build from source does | Update by hand, below |
+| The native build is a development, branch or source build | Install a release executable. Oh My CPA does not replace such a build, but it can still update CLIProxyAPI |
+| The build carries no release signing key | Update by hand, below |
 | The native executable directory is not writable or the supervising service has `Restart=no` | Grant write permission or delegate updates via `OMCPA_UPDATER_URL` / `OMCPA_UPDATER_RESTART_COMMAND` |
 
 

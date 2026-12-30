@@ -311,3 +311,16 @@ func TestRunReportsMetricsAddressConflict(t *testing.T) {
 		t.Errorf("no metrics address must open no port, got %v, %v", server, err)
 	}
 }
+
+// Fork: only the updater container holds the Docker socket. Upstream sets this option on a native
+// console, so a merge can bring it back without a conflict.
+func TestTheConsoleNeverAsksForTheDockerSocket(t *testing.T) {
+	t.Parallel()
+	source, err := os.ReadFile("app.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(source), "AllowLocalDockerCPA") {
+		t.Fatal("app.go lets the native updater open the Docker socket")
+	}
+}

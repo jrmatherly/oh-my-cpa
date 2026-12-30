@@ -71,6 +71,8 @@ type App struct {
 	// nativeUpdaterStateDir is non-empty on non-demo native deployments so startup
 	// can confirm supervisor-managed binary swaps and clean up stale backups.
 	nativeUpdaterStateDir string
+	// nativeUpdater is the in-process updater, nil where updates go to another process.
+	nativeUpdater *updater.NativeService
 }
 
 // RuntimeOptions supplies process-level invocation details from cmd/oh-my-cpa for
@@ -279,6 +281,7 @@ func newApp(ctx context.Context, cfg config.Config, logger *slog.Logger, rt Runt
 		return nil, err
 	}
 
+	var nativeUpdater *updater.NativeService
 	var rankingService *ranking.Service
 	if !cfg.IsDemoMode && cfg.RankingEnabled {
 		hasUsagePipeline := pipeline != nil && pipeline.Runner() != nil
@@ -396,7 +399,7 @@ func newApp(ctx context.Context, cfg config.Config, logger *slog.Logger, rt Runt
 				if cfg.Updater.CPAArgs != "" {
 					cpaArgs = updater.SplitArgString(cfg.Updater.CPAArgs)
 				}
-				primary = updater.NewNativeService(updater.NativeOptions{
+				nativeUpdater = updater.NewNativeService(updater.NativeOptions{
 					Logger:             logger,
 					Timing:             timing,
 					StateDir:           nativeStateDir,
@@ -431,6 +434,7 @@ func newApp(ctx context.Context, cfg config.Config, logger *slog.Logger, rt Runt
 					HTTPTransport:      outboundTransport,
 					UpdaterVersion:     cfg.Version,
 				})
+				primary = nativeUpdater
 			}
 
 			var manager api.UpdateManager = primary
@@ -550,6 +554,7 @@ func newApp(ctx context.Context, cfg config.Config, logger *slog.Logger, rt Runt
 		maintenance:           maintenanceService,
 		databaseBackups:       databaseBackups,
 		nativeUpdaterStateDir: filepath.Join(dataDir, "updater"),
+		nativeUpdater:         nativeUpdater,
 	}, nil
 }
 
@@ -852,6 +857,11 @@ func (a *App) Run(ctx context.Context) error {
 	// and the pipeline joined first: a request or a final ingest flush must not
 	// find the store gone.
 	stop()
+	if a.nativeUpdater != nil {
+		drainContext, cancelDrain := context.WithTimeout(context.Background(), 30*time.Second)
+		a.nativeUpdater.Drain(drainContext)
+		cancelDrain()
+	}
 	shutdownContext, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	a.handler.CloseBrowserRuns()

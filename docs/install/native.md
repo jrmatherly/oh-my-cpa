@@ -78,11 +78,12 @@ CLIProxyAPI binary:
   (status and target version) via a detached helper and roll back automatically on
   failure. Under an OS supervisor (`systemd`, `launchd`, NSSM, WinSW), the new process
   confirms completion once its listener binds (with Layer 1 self-rollback on handled
-  startup errors after configuration loads); an independent detached monitor also enforces
-  `OMCPA_UPDATER_HEALTH_TIMEOUT` against `/api/healthz` where the supervisor preserves
-  detached helpers (under `systemd`'s default `KillMode=control-group`, set
-  `KillMode=process` on the unit or delegate updates to `oh-my-cpa updater serve --mode native`
-  if you also want independent pre-configuration hang/crash rollback).
+  startup errors after configuration loads); an independent detached monitor also restores
+  the previous version when the new one has not bound its listener within
+  `OMCPA_UPDATER_HEALTH_TIMEOUT`, where the supervisor preserves detached helpers (under
+  `systemd`, OMC first tries `systemd-run`; where that is refused, set `KillMode=process` on
+  the unit or delegate updates to `oh-my-cpa updater serve --mode native`). A version that
+  binds and then fails is not rolled back.
 - **CLIProxyAPI**: automatically discovers a local `cli-proxy-api` / `cli-proxy-api.exe`
   listening on `OMCPA_CPA_BASE_URL` (or uses `OMCPA_CPA_BINARY_PATH`), verifies the
   release archive against upstream `checksums.txt`, runs `-check-config` when a CPA
@@ -93,14 +94,16 @@ CLIProxyAPI binary:
   (such as a system `systemd` unit), restarting it requires service-restart privileges
   or an explicit `OMCPA_CPA_RESTART_COMMAND` (or delegating via `oh-my-cpa updater serve --mode native`
   with service access and `OMCPA_CPA_UPDATER_URL`).
-- **Automatic updates**: in **OMC Settings → Updates & plugins**, operators can
+- **Automatic updates**: in **OMC Settings → Updates & plugins**, an Admin can
   optionally enable **Auto-update Oh My CPA** and **Auto-update CLIProxyAPI** to apply
   verified updates automatically after scheduled version checks.
 
 For service-managed installs (`systemd`, `launchd`, NSSM, WinSW, Windows Services),
 OMC detects supervision automatically and swaps the binary cleanly before restarting;
 if `systemd` uses `Restart=no` (or `on-abnormal` / `on-abort` / `on-watchdog`), configure
-`OMCPA_UPDATER_RESTART_COMMAND`. If the binary directory is owned by root (a restart
+`OMCPA_UPDATER_RESTART_COMMAND` and set `KillMode=process` on the unit. With the default
+`KillMode=control-group`, `systemctl restart` also ends the helper that applies the update,
+and the update is undone. If the binary directory is owned by root (a restart
 command alone cannot write into a root-owned directory), run a standalone updater with
 write access (`oh-my-cpa updater serve --mode native`) and point OMC at it via
 `OMCPA_UPDATER_URL`: set `OMCPA_UPDATER_OMC_BINARY` (required for the standalone updater

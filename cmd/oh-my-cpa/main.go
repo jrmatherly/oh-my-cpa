@@ -159,7 +159,9 @@ func main() {
 	runErr := running.Run(runCtx)
 	_ = running.Close()
 	if runErr != nil && !errors.Is(runErr, context.Canceled) {
-		if nativeStateDir != "" && updater.RollbackPendingNativeVerify(nativeStateDir, runErr) {
+		// A process that ended itself for an update has already put the new binary in place, and a
+		// slow shutdown says nothing about that one.
+		if nativeStateDir != "" && !shutdownRequested.Load() && updater.RollbackPendingNativeVerify(nativeStateDir, runErr) {
 			logger.Error("native upgrade failed during startup; rolled back to previous executable", "error", runErr)
 		} else {
 			logger.Error("server stopped with error", "error", runErr)

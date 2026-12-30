@@ -288,6 +288,9 @@ func serveNative(ctx context.Context, version string, stderr io.Writer) int {
 		logger.Error("native updater stopped", "error", err)
 		return 1
 	}
+	drainCtx, cancelDrain := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancelDrain()
+	service.Drain(drainCtx)
 	return 0
 }
 

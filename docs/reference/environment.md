@@ -119,7 +119,7 @@ background fallback intervals and shared rate-limit cooldown.
 | `OMCPA_UPDATE_CHECK_ON_PAGE_LOAD` | `true` | The check the System Information page makes when opened |
 | `OMCPA_OMC_REPO` / `OMCPA_CPA_REPO` | `jrmatherly/oh-my-cpa` / `router-for-me/CLIProxyAPI` | `owner/name` the checks read, for a fork |
 | `OMCPA_DEMO_MODE` | `false` | Serve the console from the built-in fixture; see [Demo mode](#demo-mode) |
-| `OMCPA_UPDATER_ENABLED` | `true` | `false` disables console updates (both container and native) and hides update actions. Set it on Kubernetes, where no updater can run and the console would otherwise look for one; see [Console updates](../operate/updates.md#console-updates) |
+| `OMCPA_UPDATER_ENABLED` | `true`; on Kubernetes `false`, unless `OMCPA_UPDATER_URL` is set | `false` disables console updates (both container and native) and hides update actions; see [Console updates](../operate/updates.md#console-updates) |
 | `OMCPA_UPDATER_URL` | `http://oh-my-cpa-updater:8090` | Where a containerized console looks for its updater sidecar, or an explicit external native updater URL on a native install |
 | `OMCPA_UPDATER_TOKEN` | derived from `OMCPA_MASTER_KEY` | Optional explicit bearer token for `OMCPA_UPDATER_URL` or standalone `updater serve` |
 | `OMCPA_CPA_UPDATER_URL` | empty | Optional dedicated updater URL for CLIProxyAPI (for Docker OMC + host/remote native CPA, or native OMC + Docker/remote CPA) |
@@ -152,7 +152,7 @@ none of them; see [Updates](../operate/updates.md#console-updates).
 | `OMCPA_UPDATER_RESTART_COMMAND` | empty | Optional shell command to restart native OMC after swapping its binary |
 | `OMCPA_CPA_BINARY_PATH` | auto-detected on local port | Explicit path to the native `cli-proxy-api` / `cli-proxy-api.exe` executable |
 | `OMCPA_CPA_WORK_DIR` | auto-detected | Working directory for restarting a direct native CPA process |
-| `OMCPA_CPA_ARGS` | auto-detected | Extra command-line arguments for restarting a direct native CPA process |
+| `OMCPA_CPA_ARGS` | auto-detected | All command-line arguments for restarting a direct native CPA process. They replace the detected ones, so include `-config` if CPA uses it |
 | `OMCPA_CPA_RELEASE_VARIANT` | `auto` | Upstream CPA Linux build variant: `auto` (ELF `PT_INTERP` probe), `default`, or `no-plugin` |
 | `OMCPA_CPA_RESTART_MODE` | `auto` | Native CPA restart strategy: `auto`, `direct`, or `supervisor` |
 | `OMCPA_CPA_SERVICE_NAME` | auto-detected | Native CPA service name when managed by an OS service manager |

@@ -394,7 +394,7 @@ func TestQuotaPoliciesAreAudited(t *testing.T) {
 		return serveWith(router, operator, http.MethodPut, "/api/v1/preferences/"+key, body)
 	}
 	const pause, refresh = `{"weekly_max_used_percent":90}`, `{"interval_minutes":60,"refresh_on_reset":true}`
-	for key, body := range map[string]string{repository.PreferenceQuotaAutoPause: pause, repository.PreferenceQuotaAutoRefresh: refresh} {
+	for key, body := range map[string]string{repository.PreferenceQuotaAutoPause: pause, repository.PreferenceQuotaAutoRefresh: refresh, repository.PreferenceUpdateDismissals: `{"omc":"v9.9.9"}`} {
 		if recorder := put(key, body); recorder.Code != http.StatusOK {
 			t.Fatalf("%s: %d %s", key, recorder.Code, recorder.Body)
 		}

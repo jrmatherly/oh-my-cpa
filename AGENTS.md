@@ -85,7 +85,7 @@ and operator procedures.
   - CPA configuration writes serialize, check revisions, name changed paths, and save a restorable encrypted pre-write backup before mutating upstream state.
   - Availability probes authenticate without popping usage records.
   - One replica per SQLite data directory. Migrations are strictly forward-only; never edit applied migration files. Price versions and audit logs are append-only.
-  - Only the updater container holds the Docker socket; the console stays socket-free, read-only and unprivileged. OMC updates verify Ed25519-signed manifests and pull by digest.
+  - Only the updater container holds the Docker socket; the console stays socket-free, and in a container read-only and unprivileged. OMC updates verify Ed25519-signed manifests, then pull the image by digest or, on a native install, check the archive's SHA-256.
   - The production SPA is embedded into the Go binary (`internal/web`). Both root (`/`) and configured `OMCPA_BASE_PATH` must work.
 - **Public site (`omc.junze.dev`)**:
   - `apps/site/`: Cloudflare Workers Assets configuration (`oh-my-cpa-site`) assembling `/` (`landing/render.mjs`, static HTML), `/docs/` (Fumadocs static export synced from canonical `docs/`, with per-page Markdown and `llms.txt`), `/api-reference/` (standalone Scalar UI + `swagger.json`), `/demo/` (`stageDemo({ basePath: '/demo' })`), `/og/` social cards (`pnpm site:social-cards`), `sitemap.xml` and `robots.txt`.

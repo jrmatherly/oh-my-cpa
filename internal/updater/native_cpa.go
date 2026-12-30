@@ -165,6 +165,11 @@ func (s *NativeService) resolveCPATarget(ctx context.Context, forceWriteCheck bo
 		target.Reason = ReasonCPAPermissionDenied
 		return target
 	}
+	if disc.Supervision.Mode == SupervisionDirect && disc.PID == 0 && isLocalCPAPortListening(s.options.CPABaseURL) {
+		// CPA runs, but not as a process this one can stop, such as another user's.
+		target.Reason = ReasonCPAPermissionDenied
+		return target
+	}
 	target.Action = ActionAvailable
 	return target
 }
@@ -305,7 +310,17 @@ func (s *NativeService) runNativeCPA(
 	}
 
 	// Re-discover CPA right before mutating in case its PID changed while downloading.
-	if live := s.discoverCPA(ctx); live.Found && sameExecutablePath(live.ExePath, disc.ExePath) {
+	live := s.discoverCPA(ctx)
+	isSameCPA := live.Found && sameExecutablePath(live.ExePath, disc.ExePath)
+	if !isSameCPA || live.PID == 0 {
+		if disc.PID > 0 && disc.Supervision.Mode == SupervisionDirect {
+			fail(errors.New("CPA stopped or changed during the download; start it and try again"))
+			return
+		}
+		// The old PID may belong to another process by now.
+		disc.PID = 0
+	}
+	if isSameCPA {
 		disc.PID = live.PID
 		if len(live.Args) > 0 {
 			disc.Args = live.Args
@@ -330,6 +345,10 @@ func (s *NativeService) runNativeCPA(
 		cpaTimeout = 90 * time.Second
 	}
 
+	if !s.beginReplacement() {
+		fail(errors.New("the updater is shutting down"))
+		return
+	}
 	s.setStage(StageStopping, nil)
 
 	var newCmd *exec.Cmd
@@ -379,7 +398,9 @@ func (s *NativeService) runNativeCPA(
 			}
 		}
 		if err := swapExecutable(disc.ExePath, stagedPath, backupPath); err != nil {
-			_, _, _ = startDetachedNativeProcess(disc.ExePath, disc.Args, disc.WorkDir, disc.Env, filepath.Join(s.options.StateDir, "cpa-service.log"))
+			if _, _, startErr := startDetachedNativeProcess(disc.ExePath, disc.Args, disc.WorkDir, disc.Env, filepath.Join(s.options.StateDir, "cpa-service.log")); startErr != nil {
+				err = fmt.Errorf("%w; restart previous CPA: %v", err, startErr)
+			}
 			fail(err)
 			return
 		}
@@ -398,9 +419,14 @@ func (s *NativeService) runNativeCPA(
 		}
 	}
 
+	s.markCPAStarted()
 	s.setStage(StageVerifying, nil)
 	observedVersion, healthErr := s.waitForCPAHealth(ctx, cpaTimeout, exited, targetVersion)
 	if healthErr != nil {
+		if !s.beginReplacement() {
+			fail(fmt.Errorf("%w; the updater is shutting down, so the previous CPA was not restored", healthErr))
+			return
+		}
 		if newCmd != nil && newCmd.Process != nil {
 			killCtx, cancelKill := context.WithTimeout(ctx, 15*time.Second)
 			_ = terminateProcess(killCtx, newCmd.Process.Pid, 5*time.Second)
@@ -469,6 +495,7 @@ func (s *NativeService) rollbackNativeCPA(ctx context.Context, disc CPADiscovery
 		})
 		return
 	}
+	s.markCPAStarted()
 	if _, err := s.waitForCPAHealth(ctx, 60*time.Second, restoredExited, expectedVersion); err != nil {
 		combined := fmt.Errorf("%w; previous CPA did not become healthy after rollback: %v", cause, err)
 		s.setStage(StageFailed, func(j *Job) {

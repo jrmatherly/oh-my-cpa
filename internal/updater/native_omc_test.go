@@ -481,6 +481,12 @@ func TestNativeOMCRejectsUnsignedOrMissingNativeManifest(t *testing.T) {
 		t.Fatalf("expected ReasonManifestMissingNative, got %v", err)
 	}
 
+	// A signed manifest of an older release must not take the console back.
+	older, olderSig := keys.manifest("v0.9.0", OMC_REPOSITORY, TEST_DIGEST)
+	if _, err := svc.Update(context.Background(), UpdateRequest{Product: ProductOMC, Manifest: string(older), Signature: olderSig}); err == nil || !strings.Contains(err.Error(), "older than the running") {
+		t.Fatalf("an older release answered %v", err)
+	}
+
 	// Bad signature must fail closed with ErrSignature.
 	_, err = svc.Update(context.Background(), UpdateRequest{
 		Product:   ProductOMC,

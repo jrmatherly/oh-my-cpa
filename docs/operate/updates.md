@@ -1,7 +1,7 @@
 # Updates
 
-The console tells you when Oh My CPA or your gateway has a new release, and on a
-container deployment with an updater it applies the update for you. The operator steps
+The console tells you when Oh My CPA or your gateway has a new release. On a
+container deployment with an updater, and on a native install, it can apply the update for you. The operator steps
 are in [Upgrading](../install/upgrade.md); this page explains how the checks and the
 updater behave.
 
@@ -65,7 +65,7 @@ and links to the source while the notes themselves are unavailable.
 On both container deployments with an updater and native executable deployments (Windows,
 Linux, macOS and FreeBSD), the System Information page offers **Update now** beside a
 product that has a newer release. Under **OMC Settings → Updates & plugins**,
-operators can also enable opt-in **Auto-update Oh My CPA** and **Auto-update CLIProxyAPI**
+an Admin can also enable opt-in **Auto-update Oh My CPA** and **Auto-update CLIProxyAPI**
 so scheduled version checks automatically apply newer releases (respecting version
 dismissals, applying at most one product per sweep with CPA before OMC, and refusing to
 retry a version that already failed or rolled back). [Upgrading](../install/upgrade.md)
@@ -79,12 +79,13 @@ in standalone native mode it defaults to loopback `127.0.0.1:8090`. Native OMC i
 automatically discovering a local native CLIProxyAPI process on the configured address
 (development and branch builds keep OMC self-updates disabled while allowing CPA updates).
 The console never opens the Docker socket, so CLIProxyAPI in a container beside a native
-console needs `updater install --cpa-only`; see [Upgrading](../install/upgrade.md). Any deployment can also route
-CLIProxyAPI updates independently through `OMCPA_CPA_UPDATER_URL` (with an optional
+console needs `updater install --cpa-only`; see [Upgrading](../install/upgrade.md). A native console, or a
+container console whose own updater answers, can also route CLIProxyAPI updates through `OMCPA_CPA_UPDATER_URL` (with an optional
 `OMCPA_CPA_UPDATER_TOKEN` so `OMCPA_MASTER_KEY` never leaves the OMC host).
+On Kubernetes the updater is off unless `OMCPA_UPDATER_URL` is set or `OMCPA_UPDATER_ENABLED` is `true`.
 Its settings are listed under [Updater](../reference/environment.md#updater).
 
-Security boundary:
+Security boundary of the Docker sidecar:
 
 - The updater holds the Docker socket, which is control of Docker on that host. The
   console does not, and stays read-only and unprivileged. Anyone who can already run
@@ -104,6 +105,12 @@ Security boundary:
 - Oh My CPA is replaced only by the image a release's signed manifest names, and never
   by an older version. CLIProxyAPI is an upstream image this project cannot sign: its
   update pulls the tag the container already uses.
+- An updater with `OMCPA_UPDATER_TOKEN`, which includes every `--cpa-only` one, keeps that
+  token in its environment. A standalone native updater that derives its token from
+  `OMCPA_MASTER_KEY` must be restarted with a new key.
+- A native install replaces Oh My CPA only with the archive whose SHA-256 the signed
+  manifest names. If the console stops during a native update, the next start records the
+  update as interrupted.
 - A build without the release public key reports `signature_unavailable` and offers no
   console update for Oh My CPA.
 

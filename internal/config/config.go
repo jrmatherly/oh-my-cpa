@@ -249,12 +249,14 @@ func validateUpdaterHTTPURL(envName, address string) error {
 }
 
 func loadUpdaterConfig() (UpdaterConfig, error) {
-	enabled, err := parseBoolEnv("OMCPA_UPDATER_ENABLED", true)
+	rawURL := strings.TrimSpace(os.Getenv("OMCPA_UPDATER_URL"))
+	urlExplicit := rawURL != ""
+	// Kubernetes has no Docker host to install the updater on, so the console would only look for one.
+	isKubernetes := strings.TrimSpace(os.Getenv("KUBERNETES_SERVICE_HOST")) != ""
+	enabled, err := parseBoolEnv("OMCPA_UPDATER_ENABLED", urlExplicit || !isKubernetes)
 	if err != nil {
 		return UpdaterConfig{}, err
 	}
-	rawURL := strings.TrimSpace(os.Getenv("OMCPA_UPDATER_URL"))
-	urlExplicit := rawURL != ""
 	address := DefaultUpdaterURL
 	if urlExplicit {
 		address = rawURL
