@@ -1,6 +1,6 @@
 # Company access: people, roles and load
 
-**Status:** proposed on 2026-12-25 and reviewed against the code the same day. The owner's decisions below are settled. Phases 1 to 3 are done, by the plans `docs/superpowers/plans/completed/2026-12-25-console-load.md`, `docs/superpowers/plans/completed/2026-12-26-audit-actor-and-roles.md` and `docs/superpowers/plans/completed/2026-12-26-gateway-identity-trial.md`. Phase 3 was a trial, and its plugin was not kept as code. Phase 4 is built, by the plan `docs/superpowers/plans/2026-12-27-company-sign-in.md`. Phases 5 to 7 are not built.
+**Status:** proposed on 2026-12-25 and reviewed against the code the same day. The owner's decisions below are settled. Phases 1 to 4 are done, by the plans `docs/superpowers/plans/completed/2026-12-25-console-load.md`, `docs/superpowers/plans/completed/2026-12-26-audit-actor-and-roles.md`, `docs/superpowers/plans/completed/2026-12-26-gateway-identity-trial.md` and `docs/superpowers/plans/completed/2026-12-27-company-sign-in.md`. Phase 3 was a trial, and its plugin was not kept as code. Phases 5 to 7 are not built.
 
 ## Goal
 

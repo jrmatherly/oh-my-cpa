@@ -318,4 +318,4 @@ pattern := chi.RouteContext(request.Context()).Routes.Find(chi.NewRouteContext()
 
 ## Left for phase 4
 
-Nothing. The plan `docs/superpowers/plans/2026-12-27-company-sign-in.md` covered every item that stood here.
+Nothing. The plan `docs/superpowers/plans/completed/2026-12-27-company-sign-in.md` covered every item that stood here.

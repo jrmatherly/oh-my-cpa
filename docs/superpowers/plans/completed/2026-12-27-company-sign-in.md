@@ -10,7 +10,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-25-company-access-design.md`, phase 4 (sections "People", "Sign-in" and "Roles"). The work list is "Left for phase 4" in `docs/superpowers/plans/completed/2026-12-26-audit-actor-and-roles.md`.
 
-**Status:** pull requests A (Tasks 1 to 4) and B (Tasks 5 and 6) were built on 2026-12-29, and C (Tasks 7 to 10) on 2026-12-30. A check in the real Safari is left. The plan was proposed on 2026-12-27 and reviewed against the code the same day. D1 to D6 were researched again later that day, and the owner accepted the answers below. Two fresh reviews then checked the tasks against the code, and their confirmed findings are in the text.
+**Status:** pull requests A (Tasks 1 to 4) and B (Tasks 5 and 6) were built on 2026-12-29, and C (Tasks 7 to 10) on 2026-12-30. All three are merged. The plan was proposed on 2026-12-27 and reviewed against the code the same day. D1 to D6 were researched again later that day, and the owner accepted the answers below. Two fresh reviews then checked the tasks against the code, and their confirmed findings are in the text.
 
 ## Order
 
@@ -629,7 +629,7 @@ go test -short ./internal/api -run 'People'
 
 - [x] **Step 1: Add the acceptance run.** `fake-oidc.mjs` signs tokens with Node's own `crypto` and offers one button for each person: an Admin, an Operator, an Auditor and one without a role. The suite opens the console on `127.0.0.1`, so the provider listens on `localhost`: that makes them two sites, as in real use. The suite needs a value for `OMCPA_PUBLIC_URL`, which is empty today, and the provider's address in `allowedOrigins`. Company sign-in is then on for the whole suite, so only the component test covers the page without it. For each role, sign in with the button and call `sweepAs(role)`. The person without a role sees their groups on the sign-in page. This replaces the signed cookie from Task 6, and the seeder's flag goes with it.
 - [x] **Step 2: Test it against a real provider.** Run Dex, whose image is on the owner's Mac, with its `mockCallback` connector and the containers named `omcoidc-*`. That connector sends the group `authors`. Set `OMCPA_OIDC_SCOPES` to include `groups`. Sign in, and check the role and the audit entry.
-- [ ] **Step 3: Test Firefox and Safari by hand** with the provider of Step 1 (Firefox 153 and WebKit 27.2 passed by script on 2026-12-30, the real Safari is left): sign in, reload, sign out, sign in as somebody else. The first page after a sign-in must not show the sign-in form.
+- [x] **Step 3: Test Firefox and Safari** with the provider of Step 1 (Firefox 153, WebKit 27.2 and Safari 27.3.1 passed by script on 2026-12-30): sign in, reload, sign out, sign in as somebody else. The first page after a sign-in must not show the sign-in form.
 - [x] **Step 4: Write the guide**: the settings, the redirect address to register, a table of what each role may do, and these points:
   - Entra ID sends object IDs of groups. Above 200 groups it sends none, so limit the claim to the groups assigned to the application, or use app roles with `OMCPA_OIDC_GROUPS_CLAIM=roles`.
   - Group changes count from the next sign-in, 12 hours at the latest. Disabling a person counts at once for new requests. A live connection that is already open ends at its next event, or within 5 minutes.
@@ -640,7 +640,7 @@ go test -short ./internal/api -run 'People'
   - Which personal data is stored, and what deleting a person leaves behind.
   - Restoring an older backup restores its people too, so somebody who was disabled since then is enabled again.
   The native archive ships a fixed list of guides. Add this one to both lists in `scripts/release/`, or a link to it is dead there. Also add it to the table of guides in `docs/operations.md`, and add the provider to that file's table of outbound requests.
-- [ ] **Step 5: Correct the older documents.** `architecture.md` says that the management key is the only sign-in and that nobody is refused. The spec needs the row key and its new status. Empty "Left for phase 4". Nothing in it stays open. Move this plan to `completed/` once Step 3 is done, and correct its path in the spec and in the phase 2 plan.
+- [x] **Step 5: Correct the older documents.** `architecture.md` says that the management key is the only sign-in and that nobody is refused. The spec needs the row key and its new status. Empty "Left for phase 4". Nothing in it stays open. Move this plan to `completed/` once Step 3 is done, and correct its path in the spec and in the phase 2 plan.
 - [x] **Step 6: Run the checks for pull request C**
 
 ```bash
