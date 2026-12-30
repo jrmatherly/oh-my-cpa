@@ -20,7 +20,7 @@ func (h *Handler) actorOf(request *http.Request) (access.Actor, bool) {
 	return h.people.Actor(session.PersonID, session.StartedAt)
 }
 
-// signedInAs tells the browser who it belongs to. A person's email, subject and groups stay here.
+// signedInAs tells the browser who it belongs to. A person's email and subject stay here.
 func signedInAs(actor access.Actor) AuthSessionResponseDTO {
 	return AuthSessionResponseDTO{
 		Authenticated: true,

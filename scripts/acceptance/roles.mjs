@@ -9,7 +9,7 @@ const EVERYBODY = ['admin', 'operator', 'auditor'];
 
 /** `[route, settled selector, roles, mayShowProviderKeys]`. The roles repeat the server's rules on purpose. */
 const ROUTES = [
-  ['/dashboard', '.dashboard-page:has(.heatmap-panel .heatmap-stage):has([data-testid="dashboard-credential-quota"]):has(.dashboard-providers-section .provider-list-panel) .tile-head', EVERYBODY],
+  ['/dashboard', '.dashboard-page:has(.heatmap-panel .heatmap-stage):has([data-testid="dashboard-credential-quota"] .quota-row):has(.dashboard-providers-section .provider-list-panel) .tile-head', EVERYBODY],
   ['/trends', '[data-testid="trends-page"]:has([data-testid="trends-quota"]:not([aria-busy])):has([data-testid="trends-mover"]) [data-testid="trends-lane-other_failures"]', EVERYBODY],
   ['/agent', '[data-testid="agent-page"]', ADMIN],
   ['/playground', '[data-testid="playground-empty"]', ADMIN],
@@ -32,14 +32,14 @@ const ROUTES = [
   ['/omc-settings', '.omc-settings-page .terminal-title', OPERATORS],
   ['/omc-settings#data', '#omc-setting-pricing-sync', OPERATORS],
   ['/system', '.system-page [data-testid="sys-card-storage"]', EVERYBODY],
-  // Retired paths still land on the page that replaced them, whatever the role.
+  // Retired paths redirect every role alike, so only Admin opens them here.
   ['/ai-providers', '.api-connections-page', ADMIN, true],
   ['/oauth', '.oauth-management-page', ADMIN],
   ['/quota', '.oauth-management-page', ADMIN],
   ['/auth-files', '.oauth-management-page', ADMIN],
 ];
 
-/** One selector for each control that shows without a click, and the roles that may use it. */
+/** Controls that show without a click, one selector each, and the roles that may use them. */
 const CONTROLS = {
   '/dashboard': [
     ['[data-testid="dashboard-layout-arrange"]', OPERATORS],

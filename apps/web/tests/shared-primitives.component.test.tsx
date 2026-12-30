@@ -5,8 +5,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryRouter, RouterProvider, useRouteError } from 'react-router-dom';
 import { DeferredMount } from '../src/shared/components/common/DeferredMount';
 import { setRole, useRole, type Role } from '../src/shared/access/role';
-import { resetSpaBootstrapForTest } from '../src/shared/api/bootstrap';
-import { claimBrowser } from '../src/shared/api/queryPersistence';
+import { QueryClient } from '@tanstack/react-query';
+import { hydrateBootstrapCache, resetSpaBootstrapForTest } from '../src/shared/api/bootstrap';
+import { consoleRouteRegistry } from '../src/routePreload';
+import { claimBrowser, currentPersistenceNamespace, hydrateShellQueryCache, SWR_SESSION_EPOCH_KEY, SWR_SHELL_STORAGE_KEY } from '../src/shared/api/queryPersistence';
 import { AuthGate } from '../src/shared/components/common/AuthGate';
 import { RouteErrorPage } from '../src/shared/components/common/RouteErrorPage';
 import * as chunkRecovery from '../src/shared/utils/chunkRecovery';
@@ -2189,14 +2191,27 @@ describe('AuthGate mobile session continuity', () => {
     const auditor = { authenticated: true, role: 'auditor', name: 'Ana', identity: 'p-1' } as const;
     claimBrowser('management-key', 'admin');
     window.localStorage.setItem('cli-proxy-auth', 'mirrored');
+    // The dashboard's own reads are not part of this test.
+    vi.spyOn(consoleRouteRegistry, 'warmIntent').mockImplementation(() => undefined);
+    window.localStorage.setItem(SWR_SESSION_EPOCH_KEY, 'epoch-before');
+    window.localStorage.setItem(SWR_SHELL_STORAGE_KEY, JSON.stringify({
+      namespace: currentPersistenceNamespace(), sessionEpoch: 'epoch-before',
+      entries: { health: { queryKey: ['health'], data: { status: 'theirs' }, updatedAt: Date.now() - 1_000 } },
+    }));
     saveStandaloneRoute('/config', { isStandalone: () => true });
     vi.spyOn(api, 'getSession').mockResolvedValue(way === 'session check' ? auditor : { authenticated: false });
     vi.spyOn(api, 'login').mockResolvedValue(auditor);
     resetSpaBootstrapForTest();
     if (way === 'page snapshot') window.__OMCPA_BOOTSTRAP__ = auditor;
     try {
+      if (way === 'page snapshot') {
+        const startup = new QueryClient();
+        hydrateBootstrapCache(startup);
+        hydrateShellQueryCache(startup);
+        expect(startup.getQueryData(['health'])).toBeUndefined();
+      }
       const Console = () => <div data-testid="protected-console">{useRole()}</div>;
-      renderWithOmc(<ThemeProvider><AuthGate><Console /></AuthGate></ThemeProvider>);
+      const { client } = renderWithOmc(<ThemeProvider><AuthGate><Console /></AuthGate></ThemeProvider>);
       if (way === 'sign-in') {
         const keyInput = await screen.findByLabelText('Management key');
         window.localStorage.setItem('cli-proxy-auth', 'mirrored');
@@ -2207,6 +2222,7 @@ describe('AuthGate mobile session continuity', () => {
       expect(window.localStorage.getItem('cli-proxy-auth')).toBeNull();
       expect(consumeStandaloneRoute({ isStandalone: () => true })).toBeNull();
       expect(window.localStorage.getItem('omc:identity')).toContain('p-1');
+      expect(client.getQueryData(['health'])).not.toEqual({ status: 'theirs' });
       expect(readAuthShellHint()).toBe(true);
     } finally {
       resetSpaBootstrapForTest();

@@ -55,7 +55,7 @@ interface EditorState {
   originalFingerprint: string;
   /** Last server-confirmed alias when the editor opened (or after a successful save). */
   confirmedAlias: string;
-  /** The key was added a moment ago and only its name failed to save: this is the last look at it. */
+  /** The key was added a moment ago and only its name failed to save. A role that reads masks cannot see it again. */
   isJustCreated?: boolean;
 }
 

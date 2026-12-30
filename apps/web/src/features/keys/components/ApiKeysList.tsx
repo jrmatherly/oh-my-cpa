@@ -44,7 +44,7 @@ export interface ApiKeysListProps {
   isBusy?: boolean;
   /** The demonstration refuses every write, so the controls that write say so. */
   isReadOnly?: boolean;
-  /** Opens the row's editor: one panel for its name and its secret. Absent for a role that only reads, like `onDelete`. */
+  /** Opens the row's editor: one panel for its name and, for an Admin, its secret. Absent for a role that only reads, like `onDelete`. */
   onEdit?: (index: number) => void;
   onDelete?: (record: ApiKeyRecord) => void;
   onViewRequests: (record: ApiKeyRecord) => void;
@@ -80,7 +80,7 @@ export const ApiKeysList: React.FC<ApiKeysListProps> = ({
   const nameOf = (record: ApiKeyRecord) => record.alias ?? maskKeyText(record.key);
 
   const [revealedIDs, setRevealedIDs] = React.useState<ReadonlySet<string>>(() => new Set());
-  // A deleted row's reveal goes with it: before the names load, rows are keyed by position, so a
+  // A deleted row's reveal goes with it: a row without a usage fingerprint is keyed by position, so a
   // kept id would reveal the key that moves into the deleted one's place.
   const deleteRecord = (record: ApiKeyRecord) => {
     onDelete?.(record);

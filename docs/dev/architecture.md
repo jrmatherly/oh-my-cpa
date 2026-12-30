@@ -55,7 +55,7 @@ Facade responses are handwritten allowlists. Default credential reads return
 masks and keyed-HMAC identities. Authenticated non-demo console HTML responses
 (`Cache-Control: no-store`, skipped in demo mode) may embed a bounded initial
 bootstrap snapshot limited strictly to those same handwritten allowlisted `/api`
-DTOs (core server preferences excluding heavy Playground blobs, updates,
+DTOs (who is signed in, core server preferences excluding heavy Playground blobs, updates,
 repository metadata, pricing attention, and already-warm server read-cache
 snapshots for health, plugins, identity directory, and landing-route quota).
 Dedicated editing/reveal/export paths can expose
@@ -185,8 +185,8 @@ called. The server key is injected only when neither management header was suppl
 A plugin page written for CPAMC reads the gateway credential from browser storage
 rather than from its host, so the console mirrors the stored key into the entry CPAMC
 keeps its own connection in (`cli-proxy-auth`, obfuscated the way CPAMC obfuscates it)
-before the frame loads. Sign-out, a refused session check and the next sign-in withdraw
-it; a session that expires while no console tab is open leaves the entry in place until
+before the frame loads. Sign-out, a refused session check, the next sign-in, and a console
+opened by another person or by a role other than Admin withdraw it; a session that expires while no console tab is open leaves the entry in place until
 the console is next opened. That entry is the only
 copy of the key the browser holds; ordinary DTOs, logs and preferences still never
 carry it, and the plugin host still judges a page's own credential before CPA sees it.
@@ -351,7 +351,8 @@ are peeked strictly from already-warm `readCaches` with zero upstream network bl
 per-route `<link rel="modulepreload">` hints from `dist/assets/boot-manifest.json`; plaintext
 keys, OAuth tokens, and credential editors never enter bootstrap payloads, read caches, the
 browser's default-deny allowlist SWR persistence layer (`apps/web/src/shared/api/queryPersistence.ts`,
-namespaced by `(basePath, version)` and bound to a cross-tab session epoch revoked on sign-out or `401`), or the
+namespaced by `(basePath, version)` and bound to a cross-tab session epoch revoked on sign-out, on `401` and when another person or
+role opens the console), or the
 `content-visibility: hidden` route slot pool (`HOT_ACTIVITY_ROUTES`), which freezes
 React Router's `UNSAFE_DataRouterStateContext`, `UNSAFE_LocationContext`, and
 `UNSAFE_RouteContext` on inactive slots so hidden views perform zero re-renders during

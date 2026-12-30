@@ -43,7 +43,7 @@ export function mirrorCPAMCCredential(storage: WritableStorage, origin: string, 
   storage.setItem(CPAMC_AUTH_STORAGE_KEY, cpamcAuthStorageValue(origin, managementKey));
 }
 
-/** Withdraws the mirrored credential when the console session ends. */
+/** Withdraws the mirrored credential when the session ends, or when the browser passes to somebody else. */
 export function clearMirroredCPAMCCredential(): void {
   try {
     window.localStorage.removeItem(CPAMC_AUTH_STORAGE_KEY);

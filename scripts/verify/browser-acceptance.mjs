@@ -311,7 +311,7 @@ async function auditRoutes(context, primaryPage, primaryResponseAudit, routes, l
 }
 
 /**
- * Opens every page a role may visit, with the audits above, and requires each listed control to be
+ * Opens the routes `roles.mjs` lists for a role, with the audits above, and requires each listed control to be
  * there for the roles that may use it and absent for the rest. The same list runs as Admin, so a
  * selector that no longer matches anything fails. Any 403 a page asked for is a console error,
  * which fails the run.
@@ -330,13 +330,13 @@ async function sweepAs(role, { context, primary, listenerOptions, contextOptions
   await runRoleAcceptance({ role, appURL, page: primary.page, check, checkEventually });
 }
 
-async function captureFailureDiagnostics(failedPage) {
+async function captureFailureDiagnostics(failedPage, name = 'failure') {
   if (!fs.existsSync(outputDir)) console.error(`Browser acceptance diagnostics: ${outputDir}`);
   fs.mkdirSync(outputDir, { recursive: true });
   if (failedPage && !failedPage.isClosed()) {
     for (const [name, capture] of [
-      ['screenshot', () => failedPage.screenshot({ path: path.join(outputDir, 'failure.png'), fullPage: true, timeout: 2000 })],
-      ['DOM', async () => fs.writeFileSync(path.join(outputDir, 'failure.html'), await withinBudget(failedPage.content(), 2000, 'failure DOM capture'))],
+      ['screenshot', () => failedPage.screenshot({ path: path.join(outputDir, `${name}.png`), fullPage: true, timeout: 2000 })],
+      ['DOM', async () => fs.writeFileSync(path.join(outputDir, `${name}.html`), await withinBudget(failedPage.content(), 2000, 'failure DOM capture'))],
     ]) {
       try { await capture(); }
       catch (error) { diagnosticErrors.push(`${name}: ${error.message}`); }
@@ -562,7 +562,7 @@ try {
     try {
       await sweepAs(role, { context: opened.ownedContext, primary, listenerOptions, contextOptions });
     } catch (error) {
-      await captureFailureDiagnostics(primary.page);
+      await captureFailureDiagnostics(primary.page, `failure-${role}`);
       throw error;
     } finally {
       network.problems.push(...opened.workerNetwork.problems);

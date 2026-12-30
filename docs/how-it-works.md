@@ -36,7 +36,7 @@ and writes.
   password. OMC's database holds it only encrypted with `OMCPA_MASTER_KEY`, rewritten from the
   environment at each start; the one deliberate browser-storage exception is mirroring it into the CPAMC-compatible `cli-proxy-auth` entry while signed
   in so native plugin pages can read it (withdrawn on sign-out, a refused session check,
-  or the next sign-in).
+  the next sign-in, or when another person or a role other than Admin opens the console).
 - **`OMCPA_MASTER_KEY`** encrypts credentials, payloads and backups inside OMC's database.
   It is generated once and must never change; losing it makes existing database records
   unreadable unless you restore a passphrase-protected `.omcbackup` into a deployment

@@ -621,8 +621,8 @@ type loginRequest struct {
 	Remember bool `json:"remember"`
 }
 
-// AuthSessionResponseDTO reports the current console authentication state. The fields after
-// Authenticated name the signed-in caller and are absent when nobody is signed in.
+// AuthSessionResponseDTO reports the current console authentication state. Role, Name
+// and Identity describe the signed-in caller and are absent when nobody is signed in.
 type AuthSessionResponseDTO struct {
 	Authenticated bool        `json:"authenticated"`
 	Role          access.Role `json:"role,omitempty"`

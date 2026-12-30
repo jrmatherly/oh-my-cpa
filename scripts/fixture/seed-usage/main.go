@@ -14,7 +14,7 @@
 //	seed-usage -db <path> -session-role <role> -management-key <key> -base-path <path>
 //
 // The last form stores a person with a role instead of requests and prints a cookie of their
-// session, because no browser can sign one in without a provider. Run it before the app starts,
+// session, because the console has no sign-in for people yet. Run it before the app starts,
 // which reads everybody once.
 package main
 
@@ -151,7 +151,7 @@ func main() {
 	fmt.Println("SEED_USAGE_OK")
 }
 
-// seedSession signs a person in the way the app does, and returns the value of their cookie.
+// seedSession stores a person and returns the value of a session cookie the app accepts for them.
 func seedSession(ctx context.Context, repo *repository.Repository, role access.Role, managementKey, basePath string) (string, error) {
 	if role != access.RoleAdmin && role != access.RoleOperator && role != access.RoleAuditor {
 		return "", fmt.Errorf("-session-role %q is not a role of the console", role)

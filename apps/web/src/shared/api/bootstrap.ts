@@ -126,7 +126,7 @@ const MANAGEMENT_KEY = 'management-key';
 
 /**
  * Opens the console for the caller a session check, a sign-in or the page snapshot named. Call it
- * before anything stored in the browser is read.
+ * before stored queries are read.
  */
 export function admitSession({ role = 'admin', name = '', identity = MANAGEMENT_KEY }: Partial<AuthSession>): void {
   setRole(role, identity === MANAGEMENT_KEY ? undefined : name);

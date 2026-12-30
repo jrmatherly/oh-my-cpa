@@ -177,6 +177,9 @@ export const OAuthManagementPage: React.FC = () => {
   // The directory names each plugin and its sign-ins for the roles that may not read the catalog.
   const directoryQuery = useIdentityDirectoryQuery(!canAdminister);
   const pluginsQuery = canAdminister ? adminPluginsQuery : directoryQuery;
+  // The directory answers without its plugins when CPA could not list them.
+  const isPluginReadFailed = pluginsQuery.isError
+    || (!canAdminister && directoryQuery.data?.catalog_status.plugins_known === false);
   // Which plugin published a sign-in is a store fact, so the login cards read the same
   // catalogue the plugin management page reads, under the same query key. It is enabled
   // only while the drawer is open: the catalogue is what its groups and badges are drawn
@@ -1135,7 +1138,7 @@ export const OAuthManagementPage: React.FC = () => {
       {warmupQuery.isError && (
         <LoadFailure className={styles['diagnostic-bar']} tone="warning" title={t('warmup.load_failed')} error={warmupQuery.error} onRetry={() => void warmupQuery.refetch()} />
       )}
-      {pluginsQuery.isError && (
+      {isPluginReadFailed && (
         <LoadFailure
           className={styles['diagnostic-bar']}
           tone="warning"

@@ -36,3 +36,19 @@ it('keeps a new key in reach of an Operator when only its name failed to save', 
   expect(field()?.value).toBe('sk-cpa-the-new-key-itself');
   expect(field()?.readOnly).toBe(true);
 });
+
+it('names the key that was opened when another key has the same mask', async () => {
+  setRole('operator');
+  const api = installOmcApi();
+  const keys = [0, 1].map((index) => ({ index, key: '••••', fingerprint: `fp-${index}`, usage_fingerprint: `use-${index}`, alias: `Key ${index}`, length: 4, alias_version: 1 }));
+  api.on('GET', '/management/api-keys', () => ({ keys, total: 2 }));
+  api.on('GET', /^\/management\/client-key-usage/, () => ({ usage: [] }));
+  api.on('PUT', '/management/client-key-aliases', () => ({ status: 'ok', version: 2 }));
+  renderWithOmc(<MemoryRouter><ApiKeysPage /></MemoryRouter>);
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit: Key 1' }));
+  const name = await screen.findByLabelText('Name') as HTMLInputElement;
+  expect(name.value).toBe('Key 1');
+  fireEvent.change(name, { target: { value: 'Laptop' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(JSON.stringify(api.writes('/management/client-key-aliases')[0]?.body)).toContain('use-1'));
+});

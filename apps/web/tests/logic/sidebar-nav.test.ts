@@ -35,6 +35,7 @@ import {
   type NavOrder,
 } from '../../src/shared/types/sidebarNav.ts';
 import { can, canVisit, type Role } from '../../src/shared/access/role.ts';
+import { omcSettingsSectionsFor } from '../../src/shared/types/omcSettings.ts';
 import { resolveApiDocsUrl } from '../../src/shared/types/config.ts';
 import { test } from 'vitest';
 
@@ -338,4 +339,14 @@ test('what each role may do', () => {
   assert.deepEqual(abilitiesOf('admin'), ['operate', 'administer', 'export-audit']);
   assert.deepEqual(abilitiesOf('operator'), ['operate']);
   assert.deepEqual(abilitiesOf('auditor'), ['export-audit']);
+});
+
+// A new setting is an Operator's until it is marked, so this list makes somebody decide.
+test('the OMC settings an Operator may change', () => {
+  assert.deepEqual(omcSettingsSectionsFor('operator').flatMap((section) => section.settings.map((setting) => setting.id)), [
+    'theme-mode', 'palette-light', 'palette-dark', 'font-ui', 'font-mono', 'font-library', 'sidebar-entries',
+    'request-model-icons', 'reduced-motion',
+    'timezone', 'display-currency', 'exchange-rates', 'token-style', 'tps-calculation', 'trend-color',
+    'quota-refresh', 'quota-refresh-on-reset', 'pricing-sync',
+  ]);
 });

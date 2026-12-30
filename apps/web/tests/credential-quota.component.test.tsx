@@ -34,6 +34,7 @@ import { CredentialList } from '../src/features/oauth/CredentialList';
 import { CredentialCards } from '../src/features/oauth/CredentialCards';
 import { ProviderStrip } from '../src/features/oauth/ProviderStrip';
 import type { CredentialActions } from '../src/features/oauth/credentialFacts';
+import { setRole } from '../src/shared/access/role';
 import { OAuthManagementPage } from '../src/features/oauth/OAuthManagementPage';
 import { BatchActionBar } from '../src/features/oauth/credentials/BatchActionBar';
 import { installOmcApi, json } from './support/omcApi';
@@ -1116,6 +1117,20 @@ describe('OAuth selection bar', () => {
     view.rerender(bar(4));
     fireEvent.click(screen.getByRole('button', { name: 'Deselect page' }));
     expect(onSelectPage).toHaveBeenLastCalledWith(false);
+  });
+
+  it('tells an Operator when CPA could not list its plugins', async () => {
+    setRole('operator');
+    const api = installOmcApi({ authFiles: [{ file: file('cred-a.json', { display_name: 'Seat A' }), fields: {} }] });
+    api.on('GET', '/management/quota', () => ({ quotas: [] }));
+    // The directory still answers 200, with its other parts.
+    api.on('GET', '/management/identity-directory', () => ({
+      providers: [], credentials: [], plugins: [], provider_icons: {}, model_icons: {}, archived_credentials: [], archived_providers: [],
+      catalog_status: { providers_known: true, credentials_known: true, plugins_known: false },
+    }));
+    const router = createMemoryRouter([{ path: '*', element: <OAuthManagementPage /> }], { initialEntries: ['/oauth-management'] });
+    renderWithOmc(<RouterProvider router={router} />);
+    expect(await screen.findByText('Plugin discovery failed')).toBeTruthy();
   });
 
   it('releases session affinity only for selected credentials, totals bindings, and preserves status and config', async () => {

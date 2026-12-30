@@ -209,7 +209,8 @@ const AppRoutes: React.FC = () => {
       <MotionPreferenceSync />
       <FontSync />
       {/* The deployment's copy of the theme can only be read and written with a session. Signed
-          out, a theme change stays in this browser marked dirty, and this pushes it on sign-in;
+          out, a theme change stays in this browser marked dirty, and this pushes it on sign-in
+          if the role may save it;
           mounted outside the gate it sent the write anyway and reported the refusal in a toast. */}
       <ThemeServerSync />
       <StateEventsSync />

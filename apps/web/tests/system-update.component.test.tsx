@@ -265,10 +265,13 @@ it('checks for a newer version on opening the System page as an Admin and not as
   expect(checks()).toBe(0);
   expect(screen.getAllByTestId('sys-dismiss-update')).toHaveLength(2);
   expect(screen.queryByTestId('sys-card-maintenance')).toBeNull();
+  await waitFor(() => expect(operator.client.getQueryData(UPDATER_QUERY_KEY)).toBeTruthy());
+  expect(screen.queryByTestId('sys-apply-update')).toBeNull();
   operator.unmount();
 
   setRole('admin');
   renderWithOmc(<MemoryRouter><SystemPage /></MemoryRouter>);
   await screen.findByTestId('sys-card-maintenance');
+  await waitFor(() => expect(screen.getAllByTestId('sys-apply-update').length).toBeGreaterThan(0));
   await waitFor(() => expect(checks()).toBe(1));
 });

@@ -21,7 +21,8 @@ import { clearMirroredCPAMCCredential } from '../../features/plugins/components/
  *     Agent/Playground conversations, degraded/incomplete catalog responses, and audit/log
  *     tails are NEVER persisted.
  *   - All entries are bound to `(basePath, appVersion, sessionEpoch)`, bounded in age and
- *     count, and invalidated across all tabs via `SWR_SESSION_EPOCH_KEY` on sign-out or 401.
+ *     count, and invalidated across all tabs via `SWR_SESSION_EPOCH_KEY` on sign-out, on 401,
+ *     or when another person or role takes the browser (`claimBrowser`).
  */
 
 export const SWR_SHELL_STORAGE_KEY = 'omc:swr-shell:v1';
@@ -289,8 +290,8 @@ function ensureSwrStorageListener(): void {
         disarmLocalPersistenceState();
       }
     }
-    // Another tab signed somebody else in, and the cookie is shared: what this tab still shows
-    // and holds in memory belongs to the person before.
+    // Another tab opened the console as somebody else or with another role, and the cookie is
+    // shared: what this tab still shows and holds in memory belongs to the one before.
     if (event.key === identityStorageKey() && event.newValue && claimedOwner && event.newValue !== claimedOwner) {
       window.location.reload();
     }
@@ -682,8 +683,8 @@ export function armAuthenticatedQueryPersistence(
 /**
  * Disarms persistence across all tabs (by removing `SWR_SESSION_EPOCH_KEY`),
  * invalidates any in-flight hydration generation, and wipes persisted shell &
- * IndexedDB SWR entries. Must be invoked on sign-out, login rotation, and any
- * 401/unauthenticated transition.
+ * IndexedDB SWR entries. Must be invoked on sign-out, login rotation, a change of
+ * person or role, and any 401/unauthenticated transition.
  */
 export function clearPersistedQueryCache(storage: Storage | null = safeLocalStorage()): Promise<void> {
   disarmLocalPersistenceState();
