@@ -62,7 +62,6 @@ table says why each override with a recorded advisory exists.
 | undici 7 | GHSA-xjj6-f33q-929c | Wrangler / Miniflare demonstration tooling |
 | undici 8 | GHSA-xjj6-f33q-929c, GHSA-4qv8-2p9j-2685, GHSA-f72v-6w45-q472 | jsdom, the DOM the component tests render into |
 | ws | GHSA-37g9-w4hg-h9qr | Wrangler / Miniflare demonstration tooling |
-| zod | GHSA-mrhx-c7xc-m3w5 | The Agent's interface schemas, directly and through `@openuidev/react-lang`; also `@ag-ui/core` |
 
 These overrides apply to every consumer in the workspace. Remove one only after
 all parent packages resolve to a patched version without it. Use

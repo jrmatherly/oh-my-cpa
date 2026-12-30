@@ -7,7 +7,6 @@ settings:
 overrides:
   dompurify: ^3.5.1
   hast-util-from-html@^2.0.0: ^2.1.0
-  katex: 0.19.1
   parse5@^8.0.0: ^8.1.1
   semver@^6.0.0: ^6.3.2
   semver@^7.0.0: ^7.8.6
@@ -16,7 +15,6 @@ overrides:
   undici@^7.0.0: 7.30.5
   undici@^8.0.0: 8.14.1
   ws: 8.23.1
-  zod: 4.6.7
 
 importers:
 
@@ -186,7 +184,7 @@ importers:
         specifier: ^2.9.1
         version: 2.9.1
       zod:
-        specifier: 4.6.7
+        specifier: ^4.6.6
         version: 4.6.7
       zustand:
         specifier: ^4.5.7
@@ -239,7 +237,7 @@ packages:
   '@ag-ui/core@1.0.5':
     resolution: {integrity: sha512-W7xg7E/bVco3svYxZCp3CMqJ6/fB15U7yAaMS3mhLCwwlJXFzZJ/bGwMqnNrx6Afmj1WmnjFKzliYds+KFXMMQ==}
     peerDependencies:
-      zod: 4.6.7
+      zod: ^3.25.18 || ^4.0.0
     peerDependenciesMeta:
       zod:
         optional: true
@@ -248,13 +246,13 @@ packages:
     resolution: {integrity: sha512-ueAF0MX1UqYHilDIXWjnNkwJBrMu8xHU7rCFGgm7zt1r1soxYETQ8HQybl+9oVQSXNSvWKZ3RgHKJFeLOPE6Qg==}
     engines: {node: '>=22'}
     peerDependencies:
-      zod: 4.6.7
+      zod: ^3.25.76 || ^4.1.8
 
   '@ai-sdk/provider-utils@5.0.88':
     resolution: {integrity: sha512-uo+8dBXdAMFSszHEKz29N3iY8WtK5fQQytcw4DDXPAfxq8vCfmVfq7bOJiAJpRCfBTihQKWVQd2Pc/2UTuctEg==}
     engines: {node: '>=22'}
     peerDependencies:
-      zod: 4.6.7
+      zod: ^3.25.76 || ^4.1.8
 
   '@ai-sdk/provider@4.0.40':
     resolution: {integrity: sha512-NtOF+ZFG6L1LIADoPAWy3yKMJgUOMlnB26eF/Qo9G5rMT6QkorqjJ03jX+i0t0Qm8fpC6ZkL7cInn92r6cmngA==}
@@ -1399,7 +1397,7 @@ packages:
     resolution: {integrity: sha512-vaCeGPUb5++Vqc4LBf0HlACLH/i5xGwKDFyFr8soFG8Pje45H0NzFQKFfzHHlTFmAL91phOS7Jm/AITvWLUa7Q==}
     peerDependencies:
       '@modelcontextprotocol/sdk': '>=1.0.0'
-      zod: 4.6.7
+      zod: ^3.25.0 || ^4.0.0
     peerDependenciesMeta:
       '@modelcontextprotocol/sdk':
         optional: true
@@ -1414,7 +1412,7 @@ packages:
       react: '*'
       react-dom: '*'
       react-native: '*'
-      zod: 4.6.7
+      zod: ^3.25.0 || ^4.0.0
     peerDependenciesMeta:
       '@modelcontextprotocol/sdk':
         optional: true
@@ -2870,7 +2868,7 @@ packages:
     resolution: {integrity: sha512-P9LEBIcPs7X8ZQLoEP2wVdOP+l3tjEVn89B91W2R3XSdSpKOXhT/+Ofe+mDOIcA/D4m8aABbmDuIOqiBtBepOA==}
     engines: {node: '>=22'}
     peerDependencies:
-      zod: 4.6.7
+      zod: ^3.25.76 || ^4.1.8
 
   ansi-regex@5.0.1:
     resolution: {integrity: sha512-quJQXlTSUGL2LH9SUXo8VwsY4soanhgo6LNSm84E1LBcE8s3O0wpdiRzyR9z/ZZJMlMWv37qOOb9pdJlMUEKFQ==}
@@ -3333,7 +3331,7 @@ packages:
       react-dom: ^19.2.0
       react-router: 7.x.x || 8.x.x
       waku: '*'
-      zod: 4.6.7
+      zod: 4.x.x
     peerDependenciesMeta:
       '@mdx-js/mdx':
         optional: true
@@ -4964,6 +4962,9 @@ packages:
   zbsearch@4.0.4:
     resolution: {integrity: sha512-uajYItKQcOP6f1z+XqzJSIx1jQPe7PbXajElh7r60KGc1MoSIn/hH9d++SvtkT78GXrZB4fah/e8Ts8jFh2CGw==}
     engines: {node: '>= 20.0.0'}
+
+  zod@4.6.6:
+    resolution: {integrity: sha512-4UmzQUF5fxvfcYHlbjBmejU+w+hbDnWFx4aS8kBx7nPBHcO2SqPbpAG8snbdg+Xse4pRefR98hgjFgIMCI/UhA==}
 
   zod@4.6.7:
     resolution: {integrity: sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg==}
@@ -9203,7 +9204,7 @@ snapshots:
       workerd: 1.20261207.1
       ws: 8.23.1
       youch: 4.1.0-beta.10
-      zod: 4.6.7
+      zod: 4.6.6
     transitivePeerDependencies:
       - '@types/node'
       - bufferutil
@@ -10287,6 +10288,8 @@ snapshots:
       youch-core: 0.3.3
 
   zbsearch@4.0.4: {}
+
+  zod@4.6.6: {}
 
   zod@4.6.7: {}
 
