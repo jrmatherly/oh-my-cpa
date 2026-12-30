@@ -43,6 +43,8 @@ type providerFakeServerState struct {
 	unreadableGroups map[string]bool
 	// viewReads counts reads of the v8 view.
 	viewReads int
+	// hasCompleteView adds the version that marks the v8 view as the whole configuration.
+	hasCompleteView bool
 	// patchStatusOverride makes PATCH /v8/management/config fail with the given
 	// HTTP status code without mutating storedGroups.
 	patchStatusOverride int
@@ -236,6 +238,9 @@ func newProviderTestFixture(t *testing.T) providerTestFixture {
 				writer.Header().Set("ETag", state.configETagOverride)
 			}
 			view := map[string]any{"access": map[string]any{"api-keys": state.clientKeys}}
+			if state.hasCompleteView {
+				view["config-version"] = 8
+			}
 			groups := map[string]any{}
 			for family, stored := range providerGroupsView(state.providerList, state.storedGroups) {
 				groups[family] = stored
@@ -411,17 +416,27 @@ func TestManagementProvidersEndpoints(t *testing.T) {
 	}
 }
 
-// Each family reads its stored groups from the v8 view, and CPA parses its whole
-// file for every such read, so one list reads the view once.
+// CPA parses its whole file for every read of the v8 view, so one list reads it once. The first
+// list only learns that this gateway sends a complete view: it asks for each family, and how many
+// of those reads are shared depends on timing.
 func TestManagementProviderListReadsTheConfigViewOnce(t *testing.T) {
 	client, baseURL, state := startProviderTestServer(t)
 	state.mu.Lock()
+	state.hasCompleteView = true
+	state.configETagOverride = `"5555555555555555555555555555555555555555555555555555555555555555"`
+	state.mu.Unlock()
+	list := func() {
+		t.Helper()
+		resp, payload := getJSON(t, client, baseURL+"/omc/api/v1/management/providers")
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("get providers status = %d body %s", resp.StatusCode, payload)
+		}
+	}
+	list()
+	state.mu.Lock()
 	state.viewReads = 0
 	state.mu.Unlock()
-	resp, payload := getJSON(t, client, baseURL+"/omc/api/v1/management/providers")
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("get providers status = %d body %s", resp.StatusCode, payload)
-	}
+	list()
 	state.mu.Lock()
 	defer state.mu.Unlock()
 	if state.viewReads != 1 {
