@@ -122,17 +122,19 @@ Deploys CLIProxyAPI v8.1.29+, Oh My CPA (`10001:10001`, read-only rootfs), and t
 container updater:
 
 ```bash
-mkdir oh-my-cpa && cd oh-my-cpa &&
-curl -fsSL https://github.com/jrmatherly/oh-my-cpa/releases/latest/download/compose.full.yml -o compose.yml &&
-curl -fsSL https://github.com/jrmatherly/oh-my-cpa/releases/latest/download/cpa.config.example.yaml -o config.yaml &&
-printf 'CPA_MANAGEMENT_KEY=%s\nOMCPA_MASTER_KEY=%s\n' "$(openssl rand -hex 24)" "$(openssl rand -hex 32)" > .env &&
-chmod 600 .env &&
-docker compose up -d
+mkdir oh-my-cpa && (
+  cd oh-my-cpa &&
+  curl -fsSL https://github.com/jrmatherly/oh-my-cpa/releases/latest/download/compose.full.yml -o compose.yml &&
+  curl -fsSL https://github.com/jrmatherly/oh-my-cpa/releases/latest/download/cpa.config.example.yaml -o config.yaml &&
+  printf 'CPA_MANAGEMENT_KEY=%s\nOMCPA_MASTER_KEY=%s\n' "$(openssl rand -hex 24)" "$(openssl rand -hex 32)" > .env &&
+  chmod 600 .env &&
+  docker compose up -d
+)
 ```
 
 It stops if `oh-my-cpa` already exists, so that a second run cannot replace your keys.
 
-Open **`http://127.0.0.1:8080/`** and sign in with `CPA_MANAGEMENT_KEY` from `.env`.
+Open **`http://127.0.0.1:8080/`** and sign in with `CPA_MANAGEMENT_KEY` from `oh-my-cpa/.env`.
 Clients send model traffic to CPA at `http://127.0.0.1:8317`.
 
 ### Beside an existing CLIProxyAPI

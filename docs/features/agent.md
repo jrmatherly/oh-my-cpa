@@ -42,6 +42,11 @@ MCP Resources, Resource Templates and operational Prompts, in one of two ways:
 | Streamable HTTP, served by the console | `<console URL>/api/mcp` (optional `?profile=standard\|core\|readonly`) | `Authorization: Bearer <CPA management key>` |
 | stdio, the `oh-my-cpa mcp` bridge process | `OMCPA_SERVER_URL` (optional `OMCPA_MCP_PROFILE`) | `OMCPA_CPA_MANAGEMENT_KEY` |
 
+The profile sets which tools a client sees. `standard`, the default, offers all of them.
+`core` offers the read-only tools and the ones that update OMC settings, refresh quota and
+change routing. `readonly` offers only tools that read, without `omc_operation_status`. A profile
+shortens the list; it does not limit what the key can do.
+
 The HTTP endpoint needs nothing installed where the agent runs; the **Connect** drawer at
 the top of `/agent` (backed by `GET /api/v1/agent/mcp`) reports live server readiness, tool
 profiles (`standard`, `core`, `readonly`) with exact tool counts and schema footprints,

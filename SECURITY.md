@@ -55,14 +55,14 @@ table says why each override with a recorded advisory exists.
 
 | Dependency | Advisory | Dependency path |
 | --- | --- | --- |
-| parse5 | GHSA-wp8c-jm64-5g84 | jsdom, the DOM the component tests render into, and the Markdown parsers `hast-util-raw` and `rehype-parse` |
+| parse5 | GHSA-wp8c-jm64-5g84 | jsdom, the DOM the component tests render into, and the HTML parsers behind `@scalar/markdown` (`rehype-raw` and `rehype-parse`) |
 | semver 6 and 7 | GHSA-rfgr-cjwv-66j6 | `@babel/core` and sharp build tooling |
 | sharp | GHSA-wq5f-xc86-pv6w | Wrangler / Miniflare demonstration tooling and the Next.js docs site |
 | source-map-js | GHSA-68fv-2mgg-jv7q | Vite / PostCSS source-map processing |
 | undici 7 | GHSA-xjj6-f33q-929c | Wrangler / Miniflare demonstration tooling |
 | undici 8 | GHSA-xjj6-f33q-929c, GHSA-4qv8-2p9j-2685, GHSA-f72v-6w45-q472 | jsdom, the DOM the component tests render into |
 | ws | GHSA-37g9-w4hg-h9qr | Wrangler / Miniflare demonstration tooling |
-| zod | GHSA-mrhx-c7xc-m3w5 | Agent and Playground event schemas through `@ag-ui/core` |
+| zod | GHSA-mrhx-c7xc-m3w5 | The Agent's interface schemas, directly and through `@openuidev/react-lang`; also `@ag-ui/core` |
 
 These overrides apply to every consumer in the workspace. Remove one only after
 all parent packages resolve to a patched version without it. Use

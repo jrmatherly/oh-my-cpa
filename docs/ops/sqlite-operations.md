@@ -147,7 +147,9 @@ oh-my-cpa database restore --rollback-id <restore-job-id> --confirm
 For Docker Compose installations, stop the OMC service and run the same command
 through its service definition, which keeps its environment and data mount. The container
 sees only `/data`, so mount the directories that hold the backup and the passphrase. The
-container user must be able to read both, and to write to the first for an export.
+container user (`OMCPA_USER`, `10001:10001` unless you set it) must own the passphrase
+file, with mode `0600`, because the command refuses a file that others can read. The same
+user must be able to read the backup, and to write to its directory for an export.
 `SQLITE_TMPDIR` is needed because the container's own file system is read-only: without it
 these commands stop with `disk I/O error (6410)`. If a command then says
 that a restore is already pending, run `cancel` first:
@@ -337,6 +339,11 @@ Migration backups under `OMCPA_DATA_DIR/backups/` are encrypted with the applica
 active database cipher (see section 4), with a `.sha256` sidecar. They cannot be
 opened directly by `sqlite3`, and no command restores them. To be able to go back to an
 older version, take a `.omcbackup` export or a cold backup before you upgrade.
+
+Restore a `.omcbackup` with the older version, because a newer one migrates it again. The
+older version refuses to replace a database that a newer one has migrated. With OMC
+stopped, first move `oh-my-cpa.db` and its `-wal`, `-shm` and `.key` files out of the data
+directory, and keep them.
 
 ### 3.4 Verify Service Readiness After Restoration
 
