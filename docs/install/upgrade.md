@@ -9,15 +9,39 @@ is the runbook for manual or scheduled backups and restores. Back up `.env` sepa
 ## From the console
 
 When a newer release exists, **System Information** shows **Update now** beside Oh My
-CPA or CLIProxyAPI. Confirming it makes the `oh-my-cpa-updater` container:
+CPA or CLIProxyAPI across both container and native installations. You can also opt in
+to scheduled automatic updates for OMC and CPA under **OMC Settings → Updates & plugins**.
 
-1. pull the new image. For Oh My CPA this is the exact image named by the release's
-   signed manifest; for CLIProxyAPI it is the tag the container already uses;
-2. stop the running container and start a replacement with the same environment,
-   volumes, ports, networks and Compose labels;
-3. wait for the replacement to report healthy, then remove the old container. A
-   replacement that exits or stays unhealthy is removed and the old container is started
-   again under its own name.
+- **Container deployments (`oh-my-cpa-updater`)**: confirms and runs the sidecar to:
+  1. pull the new image (for Oh My CPA this is the exact digest named by the release's
+     Ed25519-signed manifest; for CLIProxyAPI it is the tag the container already uses);
+  2. stop the running container and start a replacement with the same environment,
+     volumes, ports, networks and Compose labels;
+  3. wait for the replacement to report healthy, then remove the old container, or
+     automatically restore the previous container if startup fails.
+- **Native deployments (Windows, Linux, macOS, FreeBSD) & local `pnpm dev`**: upgrades
+  Oh My CPA and a local native CLIProxyAPI directly in place — verifying OMC against the
+  signed `release-manifest.json` and CPA against upstream `checksums.txt`, replacing only
+  the executable while keeping `.env`, `data/`, and CPA configuration/auth files intact,
+  restarting cleanly, and rolling back automatically on startup failure. Development
+  and branch builds keep OMC self-updates disabled. Do not run OMC as root: a CLIProxyAPI
+  that it restarts directly would then run as root too.
+- **Hybrid or remote deployments** (Docker OMC + host/remote native CPA, native OMC +
+  Docker CPA, or remote CPA on another host): run an updater on the CPA host and point
+  OMC at it via `OMCPA_CPA_UPDATER_URL` and `OMCPA_CPA_UPDATER_TOKEN` (so
+  `OMCPA_MASTER_KEY` never leaves the OMC host). A Docker console also needs its own
+  `oh-my-cpa-updater` running. Both commands bind `127.0.0.1:8090` by
+  default; for cross-host access, forward it over an encrypted tunnel (SSH / WireGuard /
+  Tailscale) or put it behind a TLS reverse proxy and bind an internal address. Never
+  send updater bearer tokens over plaintext HTTP on an untrusted network:
+  - Native CPA host: set `OMCPA_UPDATER_TOKEN` (or `OMCPA_MASTER_KEY`), and
+    `OMCPA_CPA_MANAGEMENT_KEY` so that the updater can read CPA's version. Set
+    `OMCPA_CPA_BASE_URL` if CPA is not on `http://127.0.0.1:8317`, and optionally
+    `OMCPA_UPDATER_LISTEN_ADDR`. Then run `oh-my-cpa updater serve --mode native`; set
+    the same token in OMC's `OMCPA_CPA_UPDATER_TOKEN`.
+  - Docker CPA host: run `docker run --rm --pull always -u 0 -v /var/run/docker.sock:/var/run/docker.sock ghcr.io/jrmatherly/oh-my-cpa:latest updater install --cpa-only`
+    (pass `--publish <ip:port>` when binding beyond loopback and optional `--token <secret>`);
+    copy the generated token printed by the installer into OMC's `OMCPA_CPA_UPDATER_TOKEN`.
 
 Updating Oh My CPA disconnects the console for a few seconds and the page reloads on
 the new version. Updating CLIProxyAPI restarts the gateway, which interrupts requests in
@@ -28,8 +52,10 @@ When the action is not offered, the page says why. The usual cases:
 | Case | What to do |
 | --- | --- |
 | The image is pinned to a version tag or digest, for example `OMCPA_IMAGE=ghcr.io/jrmatherly/oh-my-cpa:vX.Y.Z` | Change the pin and redeploy. The console leaves a pinned image alone, because the next `docker compose up` would put the pinned version back over a database that has already been migrated |
-| CPA does not run as a container on the same Docker host | Update CPA where it runs |
-| The build carries no release signing key, as a build from source does | Update by hand, below |
+| CPA runs outside this Docker host or on another machine without `OMCPA_CPA_UPDATER_URL` | Run `oh-my-cpa updater serve --mode native` (or `updater install --cpa-only`) on the CPA host and set `OMCPA_CPA_UPDATER_URL`, or update CPA where it runs |
+| The native build is a development, branch or source build | Install a release executable. Oh My CPA does not replace such a build, but it can still update CLIProxyAPI |
+| The build carries no release signing key | Update by hand, below |
+| The native executable directory is not writable or the supervising service has `Restart=no` | Grant write permission or delegate updates via `OMCPA_UPDATER_URL` / `OMCPA_UPDATER_RESTART_COMMAND` |
 
 
 ## By hand

@@ -1,7 +1,10 @@
 package updater
 
 import (
+	"archive/tar"
+	"archive/zip"
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/ed25519"
 	"encoding/base64"
@@ -15,7 +18,11 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -677,6 +684,143 @@ func TestVerifyManifest(t *testing.T) {
 	unpinned, unpinnedSignature := keys.manifest("v1.1.0", OMC_REPOSITORY, "latest")
 	if _, err := VerifyManifest(keys.publicKey, unpinned, unpinnedSignature); err == nil {
 		t.Errorf("a manifest must name a digest, even when it is signed")
+	}
+
+	withNative := []byte(`{"schema":1,"version":"v1.1.0","image":{"repository":"` + OMC_REPOSITORY + `","digest":"` + TEST_DIGEST + `"},"native":{"windows/amd64":{"asset":"oh-my-cpa_1.1.0_windows_amd64.zip","sha256":"` + TEST_DIGEST + `","size":1234,"binary":"oh-my-cpa.exe"}}}`)
+	withNativeSig := base64.StdEncoding.EncodeToString(ed25519.Sign(keys.privateKey, withNative))
+	verifiedNative, err := VerifyManifest(keys.publicKey, withNative, withNativeSig)
+	if err != nil {
+		t.Fatalf("signed manifest with native assets must verify: %v", err)
+	}
+	winAsset, ok := verifiedNative.NativeTarget("windows", "amd64")
+	if !ok || winAsset.Asset != "oh-my-cpa_1.1.0_windows_amd64.zip" || winAsset.Binary != "oh-my-cpa.exe" || winAsset.Size != 1234 {
+		t.Fatalf("unexpected native target: %+v %v", winAsset, ok)
+	}
+
+	badNative := []byte(`{"schema":1,"version":"v1.1.0","image":{"repository":"` + OMC_REPOSITORY + `","digest":"` + TEST_DIGEST + `"},"native":{"windows/amd64":{"asset":"../evil.zip","sha256":"` + TEST_DIGEST + `","size":1234,"binary":"oh-my-cpa.exe"}}}`)
+	badNativeSig := base64.StdEncoding.EncodeToString(ed25519.Sign(keys.privateKey, badNative))
+	if _, err := VerifyManifest(keys.publicKey, badNative, badNativeSig); err == nil {
+		t.Errorf("manifest with traversal native filename must be refused")
+	}
+}
+
+func TestUpdaterProbeOutputsCompiledVersion(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := Run(context.Background(), []string{"probe"}, "v1.2.3", &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("probe exit code = %d stderr=%q", code, stderr.String())
+	}
+	var info ProbeInfo
+	if err := json.Unmarshal(stdout.Bytes(), &info); err != nil {
+		t.Fatalf("decode probe info: %v (%q)", err, stdout.String())
+	}
+	if info.Version != "v1.2.3" || info.GOOS == "" || info.GOARCH == "" {
+		t.Fatalf("unexpected probe info: %+v", info)
+	}
+}
+
+func TestExtractBinaryFromArchivesAndRejectUnsafeEntries(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+
+	// Valid zip containing binary + .env.example (must only extract the binary).
+	zipPath := filepath.Join(dir, "pkg.zip")
+	zipFile, err := os.Create(zipPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	zw := zip.NewWriter(zipFile)
+	w, err := zw.Create("oh-my-cpa.exe")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = w.Write([]byte("MZ-binary-payload"))
+	w2, err := zw.Create(".env.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = w2.Write([]byte("IGNORED=1"))
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	_ = zipFile.Close()
+
+	zipOut := filepath.Join(dir, "out", "oh-my-cpa.exe")
+	if err := ExtractBinaryFromArchive(zipPath, "oh-my-cpa.exe", zipOut); err != nil {
+		t.Fatalf("extract zip: %v", err)
+	}
+	got, err := os.ReadFile(zipOut)
+	if err != nil || string(got) != "MZ-binary-payload" {
+		t.Fatalf("zip extracted = %q %v", got, err)
+	}
+
+	// Valid tar.gz
+	tgzPath := filepath.Join(dir, "pkg.tar.gz")
+	tgzFile, err := os.Create(tgzPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gw := gzip.NewWriter(tgzFile)
+	tw := tar.NewWriter(gw)
+	payload := []byte("#!/bin/sh\necho ok\n")
+	if err := tw.WriteHeader(&tar.Header{Name: "cli-proxy-api", Mode: 0o755, Size: int64(len(payload)), Typeflag: tar.TypeReg}); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = tw.Write(payload)
+	_ = tw.Close()
+	_ = gw.Close()
+	_ = tgzFile.Close()
+
+	tgzOut := filepath.Join(dir, "out", "cli-proxy-api")
+	if err := ExtractBinaryFromArchive(tgzPath, "cli-proxy-api", tgzOut); err != nil {
+		t.Fatalf("extract tar.gz: %v", err)
+	}
+	planted, victim := filepath.Join(dir, "out", "planted"), filepath.Join(dir, "victim")
+	if err := os.WriteFile(victim, []byte("original"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(victim, planted); err == nil {
+		if err := ExtractBinaryFromArchive(tgzPath, "cli-proxy-api", planted); err == nil {
+			t.Error("extraction followed a planted symlink")
+		}
+		if kept, _ := os.ReadFile(victim); string(kept) != "original" {
+			t.Errorf("the symlink's target now holds %q", kept)
+		}
+	}
+	gotTar, err := os.ReadFile(tgzOut)
+	if err != nil || string(gotTar) != string(payload) {
+		t.Fatalf("tar extracted = %q %v", gotTar, err)
+	}
+
+	// Symlink binary entry in tar.gz must be rejected.
+	badTgz := filepath.Join(dir, "symlink.tar.gz")
+	badFile, err := os.Create(badTgz)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bgw := gzip.NewWriter(badFile)
+	btw := tar.NewWriter(bgw)
+	_ = btw.WriteHeader(&tar.Header{Name: "oh-my-cpa", Typeflag: tar.TypeSymlink, Linkname: "/etc/passwd"})
+	_ = btw.Close()
+	_ = bgw.Close()
+	_ = badFile.Close()
+	if err := ExtractBinaryFromArchive(badTgz, "oh-my-cpa", filepath.Join(dir, "out", "bad")); err == nil {
+		t.Fatal("symlink binary must be rejected")
+	}
+
+	// Traversal entry in zip must be rejected.
+	evilZip := filepath.Join(dir, "evil.zip")
+	evilFile, err := os.Create(evilZip)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ezw := zip.NewWriter(evilFile)
+	ew, _ := ezw.Create("../oh-my-cpa.exe")
+	_, _ = ew.Write([]byte("bad"))
+	_ = ezw.Close()
+	_ = evilFile.Close()
+	if err := ExtractBinaryFromArchive(evilZip, "oh-my-cpa.exe", filepath.Join(dir, "out", "evil.exe")); err == nil {
+		t.Fatal("traversal zip entry must be rejected")
 	}
 }
 
@@ -2154,5 +2298,262 @@ func TestUpdaterServerReturns413OnOversizedBody(t *testing.T) {
 	body, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode != http.StatusRequestEntityTooLarge || !strings.Contains(string(body), "request_too_large") {
 		t.Fatalf("status = %d body = %s, want 413 request_too_large", resp.StatusCode, body)
+	}
+}
+
+func TestPreflightKeepsTheConsoleSecretsFromCPA(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in binary is a shell script")
+	}
+	t.Setenv("OMCPA_MASTER_KEY", "console-secret")
+	t.Setenv("CPA_SETTING", "kept")
+	dir := t.TempDir()
+	binary := filepath.Join(dir, "cli-proxy-api")
+	if err := os.WriteFile(binary, []byte("#!/bin/sh\nprintf '%s|%s' \"$OMCPA_MASTER_KEY\" \"$CPA_SETTING\" > seen\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := preflightStagedCPABinary(t.Context(), binary, "", dir); err != nil {
+		t.Fatal(err)
+	}
+	if seen, err := os.ReadFile(filepath.Join(dir, "seen")); err != nil || string(seen) != "|kept" {
+		t.Fatalf("the CPA binary saw %q, %v", seen, err)
+	}
+}
+
+// scriptedCPAUpdate runs one native CPA update of a shell script that stands in for the binary. The
+// new script leaves the environment it was started with in the returned file.
+func scriptedCPAUpdate(t *testing.T, preflightExit int, isTampered bool, change func(*CPADiscovery, string)) (job *Job, exe, seenPath string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in binary is a shell script")
+	}
+	t.Setenv("OMCPA_MASTER_KEY", "console-secret")
+	t.Setenv("CPA_SETTING", "kept")
+	dir := t.TempDir()
+	exe, seenPath = filepath.Join(dir, "cli-proxy-api"), filepath.Join(dir, "seen")
+	record := `printf '%s|%s' "$OMCPA_MASTER_KEY" "$CPA_SETTING" > '` + seenPath + `'; exit 1`
+	if err := os.WriteFile(exe, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	disc := CPADiscovery{Found: true, ExePath: exe, WorkDir: dir, Args: []string{exe, "serve"}, Supervision: SupervisionInfo{Mode: SupervisionDirect}}
+	change(&disc, record)
+	assetName, binaryName, err := cpaReleaseAssetName("v8.1.40", runtime.GOOS, runtime.GOARCH, disc.Variant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	archivePath := filepath.Join(t.TempDir(), assetName)
+	digest, _ := packageSingleBinaryArchive(t, archivePath, binaryName, fmt.Appendf(nil, "#!/bin/sh\nif [ \"$1\" != serve ]; then exit %d; fi\n%s\n", preflightExit, record))
+	if isTampered {
+		digest = TEST_DIGEST
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/checksums.txt") {
+			_, _ = fmt.Fprintf(w, "%s  %s\n", strings.TrimPrefix(digest, "sha256:"), assetName)
+			return
+		}
+		http.ServeFile(w, r, archivePath)
+	}))
+	t.Cleanup(server.Close)
+	service := NewNativeService(NativeOptions{
+		StateDir: filepath.Join(dir, "state"), ManageCPA: true, ManifestBaseURL: server.URL, CPABaseURL: "http://" + freeLoopbackAddr(t),
+	})
+	started := Job{ID: "cpa-1", Product: ProductCPA, Stage: StagePulling, FromVersion: "v8.1.30", ToVersion: "v8.1.40", StartedAtMS: time.Now().UnixMilli()}
+	service.job = &started
+	service.runNativeCPA(t.Context(), started, disc, "v8.1.40", "", false)
+	return service.LastJob(), exe, seenPath
+}
+
+func TestTheReplacementCPAKeepsNoConsoleSecrets(t *testing.T) {
+	for name, change := range map[string]func(*CPADiscovery, string){
+		"started directly": func(*CPADiscovery, string) {},
+		"restart command": func(disc *CPADiscovery, record string) {
+			// Its service manager restarts it, so a PID that is gone does not matter.
+			disc.PID = 1 << 30
+			disc.Supervision = SupervisionInfo{Mode: SupervisionCommand, RestartCommand: record}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			job, _, seenPath := scriptedCPAUpdate(t, 0, false, change)
+			if seen, err := os.ReadFile(seenPath); err != nil || string(seen) != "|kept" {
+				t.Fatalf("CPA saw %q, %v; job %+v", seen, err, job)
+			}
+		})
+	}
+}
+
+func TestARefusedCPABinaryIsNeverInstalled(t *testing.T) {
+	for name, test := range map[string]struct {
+		preflightExit int
+		isTampered    bool
+		want          string
+	}{
+		"its check fails":    {1, false, PreflightFailure + ": "},
+		"its checksum fails": {0, true, "checksum mismatch"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			job, exe, seenPath := scriptedCPAUpdate(t, test.preflightExit, test.isTampered, func(*CPADiscovery, string) {})
+			if job.Stage != StageFailed || !strings.Contains(job.Error, test.want) {
+				t.Errorf("job %+v, want an error with %q", job, test.want)
+			}
+			if installed, err := os.ReadFile(exe); err != nil || string(installed) != "#!/bin/sh\nexit 1\n" {
+				t.Errorf("installed %q, %v", installed, err)
+			}
+			if _, err := os.Stat(seenPath); err == nil {
+				t.Error("the refused binary was started")
+			}
+		})
+	}
+}
+
+// The process may be gone, and its number in other hands, once the download has finished.
+func TestACPAThatStoppedDuringTheDownloadIsNotReplaced(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses sleep")
+	}
+	bystander := exec.Command("sleep", "60")
+	if err := bystander.Start(); err != nil {
+		t.Fatal(err)
+	}
+	exited := make(chan error, 1)
+	go func() { exited <- bystander.Wait() }()
+	defer func() { _ = bystander.Process.Kill() }()
+	job, _, _ := scriptedCPAUpdate(t, 0, false, func(disc *CPADiscovery, _ string) { disc.PID = bystander.Process.Pid })
+	select {
+	case <-exited:
+		t.Error("the update ended a process that is not CPA")
+	default:
+	}
+	if job.Stage != StageFailed || !strings.Contains(job.Error, "during the download") {
+		t.Errorf("job %+v", job)
+	}
+}
+
+func TestATamperedOMCArchiveIsNeverUnpacked(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "oh-my-cpa")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("tampered")) }))
+	defer server.Close()
+	service := NewNativeService(NativeOptions{StateDir: filepath.Join(dir, "state"), ManageOMC: true, InProcessOMC: true, ManifestBaseURL: server.URL})
+	started := Job{ID: "omc-1", Product: ProductOMC, Stage: StagePulling, FromVersion: "v1.0.0", ToVersion: "v1.1.0"}
+	service.job = &started
+	service.runNativeOMC(t.Context(), started, Manifest{Version: "v1.1.0"}, NativeAsset{Asset: "oh-my-cpa.tar.gz", SHA256: TEST_DIGEST, Size: 8, Binary: "oh-my-cpa"}, exe, SupervisionInfo{Mode: SupervisionDirect}, "", false)
+	if job := service.LastJob(); job.Stage != StageFailed || !strings.Contains(job.Error, "checksum mismatch") {
+		t.Fatalf("job %+v", job)
+	}
+}
+
+// An update ends with the process that ran it, so the next one must not report it as running: the
+// page would keep its buttons off, and automatic updates would wait for it, for good.
+func TestAnInterruptedNativeUpdateIsReportedAsFailed(t *testing.T) {
+	t.Parallel()
+	now := time.Now().UnixMilli()
+	for name, test := range map[string]struct {
+		job        Job
+		isFinished bool
+	}{
+		"CPA":                        {Job{Product: ProductCPA, Stage: StageStopping, StartedAtMS: now}, true},
+		"console, still downloading": {Job{Product: ProductOMC, Stage: StagePulling, StartedAtMS: now}, true},
+		// The detached helper, or the new console once it is up, finishes this one.
+		"console, handed over":              {Job{Product: ProductOMC, Stage: StageStarting, StartedAtMS: now}, false},
+		"console, handed over and given up": {Job{Product: ProductOMC, Stage: StageStarting, StartedAtMS: now - 24*time.Hour.Milliseconds()}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			options := NativeOptions{StateDir: t.TempDir(), ManageOMC: true, ManageCPA: true, InProcessOMC: true, CPABaseURL: "http://" + freeLoopbackAddr(t)}
+			test.job.ID, test.job.FromVersion, test.job.ToVersion = "job-1", "v1.0.0", "v1.1.0"
+			if err := WriteNativeJob(options.StateDir, test.job); err != nil {
+				t.Fatal(err)
+			}
+			service := NewNativeService(options)
+			job, stored := service.LastJob(), ReadNativeJob(options.StateDir)
+			if job.IsFinished() != test.isFinished || stored.IsFinished() != test.isFinished || (test.isFinished && !strings.Contains(job.Error, "interrupted")) {
+				t.Errorf("job %+v, stored %+v", job, stored)
+			}
+			_, err := service.Update(t.Context(), UpdateRequest{Product: ProductCPA, TargetVersion: "v8.1.40"})
+			if errors.Is(err, ErrBusy) == test.isFinished {
+				t.Errorf("a new update answered %v", err)
+			}
+			// A helper that died with the host never reports, so its job must not last either.
+			service.now = func() time.Time { return time.Now().Add(24 * time.Hour) }
+			if job := service.LastJob(); !job.IsFinished() {
+				t.Errorf("a day later: %+v", job)
+			}
+		})
+	}
+}
+
+func TestDrainWaitsOnlyWhileCPAIsDown(t *testing.T) {
+	t.Parallel()
+	service := NewNativeService(NativeOptions{StateDir: t.TempDir(), ManageCPA: true})
+	service.busy = true
+	if !service.beginReplacement() {
+		t.Fatal("the replacement could not begin")
+	}
+	drained := make(chan struct{})
+	go func() { service.Drain(t.Context()); close(drained) }()
+	select {
+	case <-drained:
+		t.Fatal("the shutdown did not wait for CPA to be started")
+	case <-time.After(200 * time.Millisecond):
+	}
+	service.markCPAStarted()
+	select {
+	case <-drained:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the shutdown still waits after CPA was started")
+	}
+	if service.beginReplacement() {
+		t.Error("CPA would be stopped after the shutdown began")
+	}
+}
+
+func TestACPAThatCannotBeSeenIsNotOffered(t *testing.T) {
+	t.Parallel()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	exe := filepath.Join(t.TempDir(), "cli-proxy-api")
+	if err := os.WriteFile(exe, []byte("binary"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	options := NativeOptions{StateDir: t.TempDir(), ManageCPA: true, CPABaseURL: "http://" + listener.Addr().String(), CPABinaryPath: exe, CPARestartMode: SupervisionDirect}
+	if target := NewNativeService(options).resolveCPATarget(t.Context(), true); target.Action != ActionUnavailable || target.Reason != ReasonCPAPermissionDenied {
+		t.Fatalf("target %+v", target)
+	}
+}
+
+func TestNativeUpdaterDefaultsToTheForksRepository(t *testing.T) {
+	t.Parallel()
+	if repository := NewNativeService(NativeOptions{}).options.OMCRepository; repository != "jrmatherly/oh-my-cpa" {
+		t.Fatalf("default repository %q", repository)
+	}
+}
+
+func TestARestartCommandKeepsTheConsoleSecretsFromCPA(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the restart command is a shell command")
+	}
+	t.Setenv("OMCPA_MASTER_KEY", "console-secret")
+	t.Setenv("CPA_SETTING", "kept")
+	dir := t.TempDir()
+	exe, backup, seenPath := filepath.Join(dir, "cli-proxy-api"), filepath.Join(dir, "backup"), filepath.Join(dir, "seen")
+	for _, path := range []string{exe, backup} {
+		if err := os.WriteFile(path, []byte("binary"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	service := NewNativeService(NativeOptions{StateDir: filepath.Join(dir, "state"), ManageCPA: true})
+	service.job = &Job{ID: "cpa-1", Product: ProductCPA, Stage: StageStarting}
+	service.rollbackNativeCPA(t.Context(), CPADiscovery{ExePath: exe, Supervision: SupervisionInfo{
+		Mode:           SupervisionCommand,
+		RestartCommand: `printf '%s|%s' "$OMCPA_MASTER_KEY" "$CPA_SETTING" > '` + seenPath + `'; exit 1`,
+	}}, backup, "v1.0.0", false, errors.New("unhealthy"))
+	if seen, err := os.ReadFile(seenPath); err != nil || string(seen) != "|kept" {
+		t.Fatalf("the restart command saw %q, %v", seen, err)
+	}
+	if job := service.LastJob(); !strings.Contains(job.Error, RestartFailure+": ") {
+		t.Fatalf("job %+v, want an error with %q", job, RestartFailure)
 	}
 }

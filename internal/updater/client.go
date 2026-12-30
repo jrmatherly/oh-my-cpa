@@ -47,9 +47,15 @@ type Client struct {
 // NewClient builds a client for the updater at baseURL, authenticated with the token
 // derived from the console's master key.
 func NewClient(baseURL, masterKey string) *Client {
+	return NewClientWithToken(baseURL, ControlToken(masterKey))
+}
+
+// NewClientWithToken builds a client authenticated with an explicit bearer token
+// (used for remote/host CPA updaters so OMCPA_MASTER_KEY never leaves the OMC host).
+func NewClientWithToken(baseURL, token string) *Client {
 	return &Client{
 		baseURL:    strings.TrimRight(strings.TrimSpace(baseURL), "/"),
-		token:      ControlToken(masterKey),
+		token:      strings.TrimSpace(token),
 		httpClient: &http.Client{},
 	}
 }
@@ -100,7 +106,10 @@ func (c *Client) call(parent context.Context, timeout time.Duration, method, pat
 		}
 		return refusal
 	}
-	return json.Unmarshal(raw, into)
+	if err := json.Unmarshal(raw, into); err != nil {
+		return fmt.Errorf("%w: unreadable reply: %v", ErrUnreachable, err)
+	}
+	return nil
 }
 
 // Status reads the updater's view of the deployment and its most recent job.

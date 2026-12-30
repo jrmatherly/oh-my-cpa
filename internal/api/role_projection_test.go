@@ -20,6 +20,7 @@ import (
 	"github.com/oh-my-cpa/oh-my-cpa/internal/ranking"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/repository"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/statecoord"
+	"github.com/oh-my-cpa/oh-my-cpa/internal/updater"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/usage"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/usage/ingest"
 )
@@ -478,6 +479,17 @@ func TestFailuresDoNotQuoteCPA(t *testing.T) {
 				t.Error("an Admin no longer reads why CPA refused")
 			}
 		})
+	}
+}
+
+// The native updater repeats what a new CPA binary said of the configuration (native_cpa.go).
+func TestUpdaterErrorsDoNotQuoteCPA(t *testing.T) {
+	t.Parallel()
+	for _, failure := range []string{updater.PreflightFailure, updater.RestartFailure} {
+		got := string(withoutCPAAnswer([]byte(`{"error":"` + failure + `: exit status 1: ` + refusalWord + `","stage":"failed"}`)))
+		if got != `{"error":"`+failure+`","stage":"failed"}` {
+			t.Errorf("reduced to %s", got)
+		}
 	}
 }
 

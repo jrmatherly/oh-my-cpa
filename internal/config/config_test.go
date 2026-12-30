@@ -172,6 +172,23 @@ func TestLoadRankingServiceURL(t *testing.T) {
 	}
 }
 
+func TestKubernetesHasNoUpdaterUnlessAskedFor(t *testing.T) {
+	t.Setenv("KUBERNETES_SERVICE_HOST", "10.96.0.1")
+	for _, test := range []struct {
+		name, value string
+		want        bool
+	}{{"", "", false}, {"OMCPA_UPDATER_ENABLED", "true", true}, {"OMCPA_UPDATER_URL", "http://updater:8090", true}} {
+		t.Run(test.name, func(t *testing.T) {
+			if test.name != "" {
+				t.Setenv(test.name, test.value)
+			}
+			if updater, err := loadUpdaterConfig(); err != nil || updater.Enabled != test.want {
+				t.Errorf("enabled %v, %v, want %v", updater.Enabled, err, test.want)
+			}
+		})
+	}
+}
+
 func TestLoadParsesTrustedProxyCIDRs(t *testing.T) {
 	clearConfigEnv(t)
 	t.Setenv("OMCPA_TRUSTED_PROXY_CIDRS", "172.18.0.0/16, 2001:db8::/32")

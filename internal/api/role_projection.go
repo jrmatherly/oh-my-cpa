@@ -10,6 +10,7 @@ import (
 	"github.com/oh-my-cpa/oh-my-cpa/internal/access"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/quota"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/repository"
+	"github.com/oh-my-cpa/oh-my-cpa/internal/updater"
 )
 
 // These helpers leave out of a reply what a role that may call its route must not see. Values can come
@@ -94,9 +95,10 @@ func (w reducedWriter) Write(body []byte) (int, error) {
 // Unwrap lets http.ResponseController reach the writer below, to flush a stream.
 func (w reducedWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
-// cpaAnswerPattern matches the text of management.HTTPError and the messages of
-// classifyCPAFacadeError inside encoded JSON, from the end of the status to the end of the string.
-var cpaAnswerPattern = regexp.MustCompile(`(CPA returned HTTP \d+|CPA rejected the configuration|CPA rejected the management request):(?:[^"\\]|\\.)*`)
+// cpaAnswerPattern matches the text of management.HTTPError, the messages of
+// classifyCPAFacadeError and what a CPA binary or restart command printed in the native
+// updater, inside encoded JSON, from the end of the status to the end of the string.
+var cpaAnswerPattern = regexp.MustCompile(`(CPA returned HTTP \d+|CPA rejected the configuration|CPA rejected the management request|` + updater.PreflightFailure + `|` + updater.RestartFailure + `):(?:[^"\\]|\\.)*`)
 
 func withoutCPAAnswer(encoded []byte) []byte {
 	return cpaAnswerPattern.ReplaceAll(encoded, []byte("$1"))

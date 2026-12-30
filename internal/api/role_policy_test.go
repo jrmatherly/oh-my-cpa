@@ -394,7 +394,7 @@ func TestQuotaPoliciesAreAudited(t *testing.T) {
 		return serveWith(router, operator, http.MethodPut, "/api/v1/preferences/"+key, body)
 	}
 	const pause, refresh = `{"weekly_max_used_percent":90}`, `{"interval_minutes":60,"refresh_on_reset":true}`
-	for key, body := range map[string]string{repository.PreferenceQuotaAutoPause: pause, repository.PreferenceQuotaAutoRefresh: refresh} {
+	for key, body := range map[string]string{repository.PreferenceQuotaAutoPause: pause, repository.PreferenceQuotaAutoRefresh: refresh, repository.PreferenceUpdateDismissals: `{"omc":"v9.9.9"}`} {
 		if recorder := put(key, body); recorder.Code != http.StatusOK {
 			t.Fatalf("%s: %d %s", key, recorder.Code, recorder.Body)
 		}
@@ -408,6 +408,14 @@ func TestQuotaPoliciesAreAudited(t *testing.T) {
 				t.Errorf("event %d of %s: %+v", index, key, event)
 			}
 		}
+	}
+	_, admin := signInAs(t, handler, access.RoleAdmin)
+	if recorder := serveWith(router, admin, http.MethodPut, "/api/v1/preferences/"+repository.PreferenceUpdateCheck, `{"interval_minutes":60,"auto_update_omc":true}`); recorder.Code != http.StatusOK {
+		t.Fatalf("automatic updates: %d %s", recorder.Code, recorder.Body)
+	}
+	if events, err := handler.repo.ListAuditEvents(t.Context(), 1); err != nil || len(events) != 1 || events[0].TargetID != repository.PreferenceUpdateCheck ||
+		events[0].Details["auto_update_omc"] != true || events[0].Details["auto_update_cpa"] != false {
+		t.Fatalf("automatic updates recorded %+v, %v", events, err)
 	}
 	latest := func() repository.AuditEvent {
 		t.Helper()
