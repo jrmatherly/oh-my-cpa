@@ -94,7 +94,7 @@ The secret is optional and unset. If you set it, make it a fine-grained token fo
 4. Verdict: `ADOPT`, `ADAPT` (resolve `~` per the table), `SKIP` (merge then revert), `MONITOR` (comparison review of an upstream feature that overlaps one of ours; default SKIP for its files, record what it does better).
 5. Run `--dry-run-merge`. Conflicts should be the `~` files the ADAPT verdicts already name; a surprise conflict is a deviation nobody recorded, so record it first.
 6. Write every verdict with file-level evidence and the commit URL to the dated decision log (template below).
-7. On a branch: `git merge <end>`, run `english-only.sh` (it settles every conflict under `apps/web/src/shared/i18n/locales/`), resolve the remaining conflicts per `deviations.md` and `english-only.md`, run `english-strings.py` until it exits 0, apply SKIP reverts, run the validation batch. Push only when asked.
+7. On a branch: `git merge <end>`, run `english-only.sh` (it settles every conflict under `apps/web/src/shared/i18n/locales/`), resolve the remaining conflicts per `deviations.md` and `english-only.md`, run `english-strings.py` until it exits 0, apply SKIP reverts, delete the rows of `deviations.md` that upstream now carries, run the validation batch. Push only when asked.
 8. `--advance <end>` and commit `.upstream-review/` with the merge. `--github` should then read `behind_by=0`.
 
 ### Validation batch
@@ -121,12 +121,6 @@ The last line lists fork-local files the merge touched. It should be empty excep
 - **Keep `-x` on every cherry-pick** and keep upstream's subject including its `(#NNN)`. GitHub resolves those numbers against this fork's own PR list, so the decision log carries the `--urls` link for every adopted commit.
 - **The fork files no upstream issue or pull request** (owner's decision, 2026-11-17). A defect found in upstream code is acted on only when it reaches something the fork builds, ships or deploys; then it is fixed here and recorded as a deviation. Otherwise it is written in the review log under what was left alone, and nothing more.
 - **A watermark advance without a decision log is a lost review.** Never advance past commits you did not classify; `--advance` refuses when no log names the SHA.
-
-### Open questions
-
-Each names the check that settles it.
-
-- **Fork migration numbering.** The engine is read and the options are weighed in `.claude/rules/migrations.md`. No scheme is safe as the engine stands: a reserved range breaks backup restore unless the validation changes with it. The owner settles it when the fork needs its first migration.
 
 ## Decision log template
 

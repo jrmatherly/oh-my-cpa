@@ -20,7 +20,8 @@ signed manifest used by the updater. A Git tag alone is not a published release.
 - Verification, secret scans, generated-state cleanliness and packaged-image smoke
   are prerequisites, not optional release switches. Failure, cancellation or missing
   verification must not authorize publication.
-- OMC updates require the Ed25519-signed manifest and pull its immutable image digest.
+- OMC updates require the Ed25519-signed manifest. A container pulls the image digest it
+  names, and a native install checks the archive against the SHA-256 it names.
   No public key, a wrong key or a bad signature means no automatic OMC update.
 
 The executable publication contract is in
@@ -59,7 +60,7 @@ signed automatic OMC updates.
 
 ## Prepare and publish
 
-1. Update root and web package versions together and add user-visible changes and
+1. Update the root, web and docs-site package versions together and add user-visible changes and
    upgrade notes under [`docs/releases`](../releases/README.md). Keep lockfile metadata consistent.
    The installation guides use stable aliases, so they do not need a version bump.
 2. Run the checks required by [Testing](testing.md). Land the preparation on `main`

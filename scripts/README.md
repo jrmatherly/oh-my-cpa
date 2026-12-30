@@ -20,7 +20,7 @@ A script that other scripts or tests import guards its command with `isEntryPoin
 | CI scope router | `node scripts/verify/ci-scope.mjs` | Maps changed files to `go`, `frontend`, `browser`, `docker`, `docs` and `full` lanes | CI `changes` job on every PR, `main` push, merge group, schedule and manual dispatch |
 | Fast local check | `pnpm test:fast` (`scripts/verify/run-gates.mjs fast`) | Concurrent `gofmt`, `web` + tooling TypeScript type-check, Vitest `logic` suite and `go test -short ./...` | Local routine development |
 | Workflow lint | `pnpm verify:workflow:lint` (`scripts/verify/lint-workflows.mjs`) | Runs `actionlint` plus SHA-pin and `persist-credentials: false` checks on `.github/workflows/` and `.github/actions/` | CI `static-repo`, Release `static-frontend`, local `pnpm verify:workflow:lint` |
-| Toolchain pin | `pnpm verify:toolchain[:strict]` (`scripts/verify/verify-toolchain.mjs`) | Verifies Node.js, Go, pnpm and Playwright Chromium versions against `scripts/verify/tools-versions.json`, and fails when any other file pins a different Node, Go or pnpm version | CI `static-repo`, Release `static-frontend` & `browser`, local `pnpm verify` |
+| Toolchain pin | `pnpm verify:toolchain[:strict]` (`scripts/verify/verify-toolchain.mjs`) | Verifies Node.js, Go, pnpm and Playwright Chromium versions against `scripts/verify/tools-versions.json`, and fails when `.node-version`, `package.json`, the `Dockerfile` or `release.yml` pins a different Node, Go or pnpm version | CI `static-repo`, Release `static-frontend` & `browser`, local `pnpm verify` |
 | Documentation links | `pnpm check-docs` (`scripts/verify/check-docs.mjs`) | Offline `lychee` link and anchor check across `*.md`, `docs/**/*.md`, `scripts/README.md` and `apps/web/src/shared/i18n/*.md` | CI `static-repo`, Release `static-frontend`, local `pnpm verify` & `pnpm verify:docs` |
 | Secret scan | `pnpm verify:secrets[:worktree\|staged\|history]` (`scripts/verify/secret-scan.mjs`) | Runs pinned `gitleaks` against the worktree, staged diff or git history | CI `static-repo`, Release `static-frontend`, local `pnpm verify` |
 | Go formatting | `pnpm check:gofmt` (`scripts/verify/run-gates.mjs gofmt`) | Ensures every tracked or untracked Go file matches `gofmt` | Local `pnpm test:fast` & `pnpm verify:static:go` |
@@ -90,6 +90,7 @@ A script that other scripts or tests import guards its command with `isEntryPoin
 - `generate-lucide-icons.mjs`: Generates `apps/web/src/generated/lucideIcons.json` drawing data for Agent UI panels.
 - `generate-openapi.mjs`: Runs pinned `go tool swag` to regenerate or `--check` `docs/openapi/swagger.json`.
 - `generate-openui-prompt.ts`: Generates or `--check`s `internal/agent/openui/openui.json` from OpenUI prompt definitions and capability catalogue.
+- `is-entry-point.mjs`: Tells a script whether Node started it or another module imported it.
 - `render-social-cards.mjs`: Renders Open Graph cards (`apps/site/og/`) and GitHub social preview (`docs/images/social-preview.png`).
 - `sync-brand.mjs`: Generates or `--check`s README brand SVGs and `apps/web/public/favicon.svg` from `apps/web/src/shared/assets/brand/markup.ts`.
 - `sync-docs-site.mjs`: Projects canonical Markdown guides into Fumadocs MDX, agent Markdown copies and `llms.txt`.
@@ -137,6 +138,7 @@ A script that other scripts or tests import guards its command with `isEntryPoin
 - `ranking.mjs`: Fake ranking service server and acceptance flow for the Usage Ranking view.
 - `request-list.mjs`: Acceptance checks for Usage Events request list filtering and secret masking.
 - `roles.mjs`: What each console role may open and use, checked on the built console for Admin, Operator and Auditor.
+- `shadow-clipping.mjs`: Checks that no container clips the edge shadow of a card, panel or control on a settled route.
 - `system-updater-fixture.d.mts`: TypeScript types for `system-updater-fixture.mjs`.
 - `system-updater-fixture.mjs`: Frontend fixture builder backed by `contracts/system-updater.json`.
 - `tooltip-hover.mjs`: Acceptance checks that a hint stays readable while a real pointer rests on it and that Escape dismisses it.

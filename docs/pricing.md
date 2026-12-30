@@ -37,15 +37,15 @@ visible. Matching is deterministic; its normalization and precedence belong to
 [`internal/pricing`](../internal/pricing), not a duplicated vendor table here.
 
 OpenRouter's synced catalog also supplies model specifications, modalities, supported
-parameters, reasoning metadata, knowledge cutoff, and Hugging Face identifiers stored in
-`pricing_upstream_catalog` for Model Square and workspace context readouts; pricing and
+parameters, reasoning metadata, knowledge cutoff, and Hugging Face identifiers
+for Model Square and workspace context readouts; pricing and
 metadata matching stay separate so effort suffixes never alter automatic billing.
 
 When a model has no maker endpoint, the rate OpenRouter publishes for it is often the
 cheapest reseller's floor rather than the maker's own price. For exactly those models,
 sync corroborates the rate with the maker's published list price from
 `https://models.dev/api.json`. That catalog is downloaded at run time and stored in
-SQLite (`pricing_list_price_catalog`), exactly as the OpenRouter catalog is: it is
+SQLite, exactly as the OpenRouter catalog is: it is
 replaced whole on every successful download, never edited by hand, and never committed
 to the repository, so nothing about a vendor's file has to be maintained here. A
 restart or an offline period still has a verified maker price to fall back on.
@@ -61,8 +61,7 @@ carrying tiers keeps them, because endpoint windows and long-context steps are p
 evidence a single flat list price cannot represent. Only text-token models are
 corroborated at all, a model the catalog prices at zero keeps that zero, and a list
 record whose own name and canonical identity disagree about the version is dropped
-whole — so a catalog that collapses releases onto one newer model cannot lend its
-price. The chosen rate is recorded with the
+whole. The chosen rate is recorded with the
 maker as its source and the `list` tag, and the console reads it as a list price rather
 than an endpoint.
 

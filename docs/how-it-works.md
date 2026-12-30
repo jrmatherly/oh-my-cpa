@@ -58,10 +58,11 @@ fields and reads the result back. Every change lands in the audit log.
 ## Where things run
 
 - **One OMC per data directory.** SQLite in WAL mode needs exclusive access on a local disk.
-- **The console is unprivileged.** It runs as a non-root user with a read-only filesystem.
+- **In a container the console is unprivileged.** It runs as a non-root user with a read-only filesystem.
   Only the optional `oh-my-cpa-updater` container holds the Docker socket; it verifies the
   project's Ed25519 manifest signature for OMC updates (CPA updates pull the running
-  container's configured tag).
+  container's configured tag). A native install updates itself in its own process; see
+  [Updates](operate/updates.md).
 - **The console is one server.** The web UI and its API share port `8080`, so a reverse
   proxy needs a single upstream.
 

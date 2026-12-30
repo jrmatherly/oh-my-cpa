@@ -99,7 +99,8 @@ request logs and OMC's service logs.
 **Actor**: Who an audit event says acted: a person, the shared management key, or the
 system itself.
 
-**Updater**: The separate Docker-authorized process that applies product updates.
+**Updater**: What applies product updates: a separate Docker-authorized process, or the
+console itself on a native install.
 An **Update Check** only observes releases; it does not install them.
 
 **Pinned Image**: An image fixed by version tag or digest. Automatic updates preserve

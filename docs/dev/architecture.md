@@ -227,7 +227,7 @@ HTTPS endpoints with same-origin redirect guards and fixed local diagnostics: De
 `https://opencode.ai/inference/go/v1/usage` (Go lanes only, not Zen) with each provider
 API key, and OpenRouter's
 `https://openrouter.ai/api/v1/credits` with an OpenRouter management key. The management key is account-level and never serves requests, so it is not a CPA field:
-OMC historically stored it per flat provider row, sealed with the instance cipher in a
+OMC stores it per flat provider row, sealed with the instance cipher in a
 positional overlay that moves with the row's other metadata, and accepts it write-only
 (a read reports only that it is set and, in the key-management projection, its mask). On
 grouped connection reads and refreshes (`?connection=true`), the connection's anchor row
@@ -235,12 +235,12 @@ key is authoritative; when the anchor has no key, a single unambiguous legacy ke
 on continuation member rows is reused, whereas distinct legacy keys across members refuse
 targeted reads and refreshes (`409 provider_balance_key_ambiguous`) until the operator
 saves one account key on the connection. OpenRouter's balance stays off until that key is
-stored. Authenticated console administrators can run checks manually, and
+stored. Admins and Operators can run checks manually, and
 OMC can refresh eligible stored connections on the scheduled quota interval. The public
 demo does not run live refreshes. Stored refreshes follow the stored route
 (`direct`/`none`, an explicit `proxy_url`, or OMC's inherited outbound proxy policy; the
 management key always takes the inherited policy), while request-supplied `proxy_url`
-overrides are permitted only alongside administrator-supplied draft credentials. Cached
+overrides are permitted only alongside draft credentials in the same request. Cached
 observations are keyed by HMAC fingerprints covering the provider, key, and resolved
 effective route, so changing the deployment outbound policy invalidates inherited
 readings without disturbing explicit per-key routes. Disabled connections are omitted
@@ -300,8 +300,8 @@ a bounded concurrent read-only SQLite WAL pool (`ReadSQL`, `mode=ro`, `query_onl
 the reads that answer a console page in parallel, without competing with ingestion writes.
 During a rebuild, maintenance holds the write gate and ingestion waits on the writer
 connection instead of failing, so a page read that used that connection would wait too. Reads
-used only by a write or a background job, and those of System Information and the settings
-pages, stay on it. If the read pool cannot open, OMC does not start. Separate bounded
+used only by a write or a background job, and those of database facts, retention and
+configuration backups, stay on it. If the read pool cannot open, OMC does not start. Separate bounded
 read-only query and maintenance connections do not authorize a second application replica.
 Migrations run forward and back up the WAL-backed database consistently; audit events and
 price versions are append-only. See the [SQLite runbook](../ops/sqlite-operations.md).
@@ -332,11 +332,7 @@ lookups directly from memory without issuing CPA requests; synchronous config/ro
 refresh the warm baseline in place (`ReplaceBaseline`) and targeted credential field patches
 update the single credential entry in place (`updateCoordinatorAuthFile`), while filtered
 `auth-files` lookups (`?name=` / `?auth_index=`) use CPA's native server-side selector filter.
-When CPA's RESP `SUBSCRIBE usage` stream confirms `{"support_refresh":true}`, real-time
-`{"refresh":true}` frames wake `StateCoordinator` immediately and invalidate cached
-credential models and auth-file lists (`NotifyCPAReloadCompleted`) while keeping any
-active bounded 30-second post-write `configWriteReloadGrace` safeguard intact, letting
-scheduled idle polling relax to a 60-second safety net. Connected browser SSE streams
+Connected browser SSE streams
 (`/api/events?since_version=<N>&since_epoch=<id>`) use `statecoord.Broker`'s bounded
 version ring buffer keyed to a per-process server `epoch` so tab switches and brief
 reconnects carry `missed_scopes` on the `ready` frame and invalidate only changed scopes
@@ -397,10 +393,8 @@ analytics cache keyed by authenticated principal, normalized filter digest, and 
 repository analytics watermark (with sealed historical segments verified against late
 inserts). Cached responses emit `Cache-Control: private, no-cache`, `Vary: Cookie`, and
 a principal-bound strong `ETag` supporting `304 Not Modified` revalidation; quota trends
-remain live `no-store`. The `OMCPA_ANALYTICS_CACHE` environment variable controls this
-layer: unset, empty, `1`, `true`, `on`, `yes`, or `enabled` keeps it enabled (unrecognized
-values log a warning and default to enabled), while `0`, `false`, `off`, `no`, or
-`disabled` bypasses the cache completely and restores `Cache-Control: no-store`.
+remain live `no-store`. [`OMCPA_ANALYTICS_CACHE`](../reference/environment.md) turns this
+layer off and restores `Cache-Control: no-store`.
 
 Agent and Playground execution outlives a browser subscription. Reconnect to the
 server-owned journal; only an explicit Stop cancels a running request. Persisted

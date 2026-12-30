@@ -92,8 +92,7 @@ Security boundary of the Docker sidecar:
   `docker` on the host gains nothing; anyone who can reach the updater's port without
   its token gets `401`.
 - The token is an HMAC of `OMCPA_MASTER_KEY`. Neither container stores it, and it is
-  not logged. Changing the master key needs no step here: the updater reads the
-  console's current value from Docker.
+  not logged.
 - The updater accepts a product name, the signed release manifest and an optional route from OMC
   Settings → Network → Network proxy: a proxy URL, `direct`, or nothing for the daemon's own configuration. It
   validates the proxy's protocol and address before downloading.
@@ -107,7 +106,7 @@ Security boundary of the Docker sidecar:
   update pulls the tag the container already uses.
 - An updater with `OMCPA_UPDATER_TOKEN`, which includes every `--cpa-only` one, keeps that
   token in its environment. A standalone native updater that derives its token from
-  `OMCPA_MASTER_KEY` must be restarted with a new key.
+  `OMCPA_MASTER_KEY` reads it once, at its start.
 - A native install replaces Oh My CPA only with the archive whose SHA-256 the signed
   manifest names. If the console stops during a native update, the next start records the
   update as interrupted.

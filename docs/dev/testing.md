@@ -41,7 +41,7 @@ and shipped-artifact checks strict.
 
 - **Go golden files**: Regenerate only the owning package with `UPDATE_GOLDEN=1 go test ./<package>`. `internal/agent/openui/registered_capabilities.json` is pinned by `TestOpenUICapabilityCatalogue` (`internal/api/agent_http_test.go`) so `pnpm check-i18n` verifies capability locale coverage directly without generating the demo dataset.
 - **OpenAPI / Swagger 2.0 spec**: Regenerate `docs/openapi/swagger.json` with `pnpm openapi:generate` whenever `/api` routes, annotations, or DTOs change. `pnpm check:openapi` (in `verify:static:repository`), `TestOpenAPIRouteCoverage`, and `TestOpenAPISpecFreshness` (`internal/api/openapi_test.go`) enforce 100% route parity and freshness.
-- **Cloudflare demo & public site**: Generated on demand (and in CI / Workers Builds) from real Go handlers over the deterministic demo fixture rather than committed to Git. Run `pnpm check:demo` to verify route coverage and privacy, `TestExportDemoDataset` (`internal/api/demo_export_test.go`) to validate in-memory export invariants and dashboard health parity, and `pnpm build && pnpm build:site` to sync and build `/docs/`, `/api-reference/`, `/demo/`, and the landing root into `tmp/site/dist/`.
+- **Cloudflare demo & public site**: Generated on demand (and in CI / Workers Builds) from real Go handlers over the deterministic demo fixture rather than committed to Git. Run `pnpm check:demo` to verify route coverage and privacy, `TestExportDemoDataset` (`internal/api/demo_export_test.go`) to validate in-memory export invariants, and `pnpm build && pnpm build:site` to sync and build `/docs/`, `/api-reference/`, `/demo/`, and the landing root into `tmp/site/dist/`.
 
 ## Browser acceptance diagnostics
 
@@ -51,11 +51,9 @@ retain diagnostics under `tmp/browser-acceptance-failure/`.
 
 ## CI and releases
 
-The GitHub Actions workflows (`.github/workflows/ci.yml`, `.github/workflows/release.yml`,
-`.github/workflows/maintenance.yml`, `.github/workflows/readme-screenshots.yml`, and
-`.github/workflows/pr-labeler.yml`) are the executable source of truth:
+The GitHub Actions workflows (`.github/workflows/`) are the executable source of truth:
 
-- **Pull requests**: Repository hygiene (`static-repo`: workflow lint, toolchain pin, doc links, worktree/history secret scans) runs on every change; `changes` selects `static-go`, `static-frontend`, `docs-site` (for public docs, landing page, or Fumadocs edits), `docker-check`, and `browser` smoke (`pnpm verify:browser:smoke`) only when relevant paths change.
+- **Pull requests**: Repository hygiene (`static-repo`: workflow lint, toolchain pin, English-only check, doc links, worktree/history secret scans) runs on every change; `changes` selects `static-go`, `static-frontend`, `docs-site` (for public docs, landing page, or Fumadocs edits), `docker-check`, and `browser` smoke (`pnpm verify:browser:smoke`) only when relevant paths change.
 - **Main, merge queue, nightly, manual, or `full-ci` label**: Full static and unit suites plus full built-artifact browser acceptance (`pnpm verify:browser`), Cloudflare demo staging dry-run, and `docker-check` (on `main` and the merge queue only when container inputs change). Adding `full-ci` after PR creation takes effect on the next push or when re-running the `ci` workflow (`changes` reads live PR labels rather than triggering on `labeled` events).
 - **Weekly/manual maintenance**: Go race detector, bounded fuzzing, dependency advisories, and host-native runtime checks.
 - **PR labeling**: Syncs Conventional Commits type labels from PR titles (`.github/workflows/pr-labeler.yml`) so generated GitHub Release notes stay categorized via `.github/release.yml`.
@@ -63,8 +61,6 @@ The GitHub Actions workflows (`.github/workflows/ci.yml`, `.github/workflows/rel
 - **Release**: Static gates, full browser acceptance, and isolated candidate native packaging/smoke run in parallel before publication gates (`verify`), followed by immutable tag/commit verification, same-builder container smoke and attested multi-platform Docker push, Ed25519-signed manifests, GitHub Release publication, and `latest` promotion. See [Releasing](releasing.md).
 
 ## Tooling
-
-`package.json`, `go.mod` and `scripts/verify/tools-versions.json` hold tool and dependency pins:
 
 - **Dependencies**: `pnpm install --frozen-lockfile`
 - **Chromium**: `node scripts/verify/install-chromium.mjs`

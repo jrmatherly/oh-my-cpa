@@ -30,4 +30,4 @@ How the mapping follows docs/dev/testing.md:
 | `internal/api`, `internal/demo` | `check:demo` (the Cloudflare demo dataset is generated from these handlers); `check:openapi` for `internal/api` |
 | anything | `check:english`, since the fork is English only |
 
-After the listed checks pass, state which ran. If a check could not run, say which and why rather than substituting a dev-server pass. A browser run (`pnpm verify:browser:smoke`) is warranted only when the embedded SPA, auth flow, or Go/SPA integration changed.
+After the listed checks pass, state which ran. If a check could not run, say which and why rather than substituting a dev-server pass. A browser run (`pnpm verify:browser:smoke`) is warranted only when the embedded SPA, auth flow, Go/SPA integration or what a role may see or do changed.

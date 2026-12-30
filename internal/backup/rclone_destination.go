@@ -20,6 +20,8 @@ import (
 	_ "github.com/rclone/rclone/backend/sftp"
 	_ "github.com/rclone/rclone/backend/smb"
 	_ "github.com/rclone/rclone/backend/webdav"
+	// rclone promises no stable Go API and raises the SQLite driver version: after an update, run
+	// this package's and the repository's tests and the builds without cgo.
 	"github.com/rclone/rclone/fs"
 	"github.com/rclone/rclone/fs/config/configmap"
 	"github.com/rclone/rclone/fs/config/obscure"
