@@ -59,8 +59,39 @@ function verifyOfflineDatabaseCommands(image, container, volume, masterKey, mana
     const result = spawnSync('docker', ['run', '--rm', '--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges:true',
       '-v', `${volume}:/data`, '-e', `OMCPA_MASTER_KEY=${masterKey}`, '-e', 'OMCPA_CPA_BASE_URL=http://127.0.0.1:1',
       '-e', `OMCPA_CPA_MANAGEMENT_KEY=${managementKey}`, image, 'database', ...command], {encoding: 'utf8'});
+    if (result.error) throw new Error(`Docker run failed: ${result.error.message}`);
     assert.equal(result.status, 0, `database ${command[0]} failed: ${result.stderr}`);
   }
+}
+
+/** A restore that the console requests is applied at the next start, before the server listens. */
+async function verifyRestoreAtStart(container, listenPort, cookie) {
+  const start = async command => {
+    const since = new Date().toISOString();
+    executeDocker(command, container);
+    try {
+      await waitForHealthy(container, since);
+    } catch (error) {
+      throw new Error(`${error.message}: ${readContainerStderr(container).split('\n').at(-1)}`);
+    }
+  };
+  await start('start');
+  const archive = spawnSync('docker', ['exec', container, 'cat', '/data/smoke.omcbackup']).stdout;
+  const upload = new FormData();
+  upload.append('passphrase', 'release-smoke-passphrase');
+  upload.append('file', new Blob([archive]), 'smoke.omcbackup');
+  const restores = `http://${executeDocker('port', container, `${listenPort}/tcp`)}/api/v1/management/system/database-restores`;
+  const uploaded = await fetch(restores, {method: 'POST', headers: {Cookie: cookie}, body: upload});
+  assert.equal(uploaded.status, 201);
+  const {id, digest} = await uploaded.json();
+  const applied = await fetch(`${restores}/${id}/apply`, {method: 'POST',
+    headers: {Cookie: cookie, 'Content-Type': 'application/json'}, body: JSON.stringify({digest})});
+  assert.equal(applied.status, 202);
+  await start('restart');
+  // The offline restore left a committed journal too, so the ID has to match.
+  const journal = JSON.parse(executeDocker('exec', container, 'cat', '/data/oh-my-cpa.db.recovery/restore.json'));
+  assert.equal(journal.job_id, id);
+  assert.equal(journal.state, 'committed');
 }
 
 export async function verifyDockerImage(image, version) {
@@ -124,7 +155,10 @@ export async function verifyDockerImage(image, version) {
       assert.equal(state.HostConfig.ReadonlyRootfs, true);
       assert.equal(state.State.Health.Status, 'healthy');
       executeDocker('exec', container, 'sh', '-c', 'test -s /data/oh-my-cpa.db && test -w /data');
-      if (rawPath === null) verifyOfflineDatabaseCommands(image, container, volume, masterKey, secret);
+      if (rawPath === null) {
+        verifyOfflineDatabaseCommands(image, container, volume, masterKey, secret);
+        await verifyRestoreAtStart(container, listenPort, cookie);
+      }
       const label = rawPath === null ? 'default root' : rawPath;
       console.log(`PASS ${image}: ${label} — image health, SQLite, login, embedded SPA and version ${version}`);
     } finally {

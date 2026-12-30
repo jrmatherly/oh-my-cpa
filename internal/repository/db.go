@@ -149,15 +149,15 @@ func (db *DB) Cipher() *appcrypto.Cipher {
 // SetSQLiteTempDirectory names the directory SQLite stages VACUUM and table-rebuild work
 // in, unless the operator set SQLITE_TMPDIR. Containers run with a read-only root filesystem
 // and one writable data volume, so the default /tmp cannot hold those files. The driver
-// copies the environment when the process opens its first connection, so a later call has
-// no effect: whatever opens a database without Open must come after this.
+// copies the environment once, on Linux at the process's first connection, so a later call
+// has no effect there: whatever opens a database without Open must come after this.
 func SetSQLiteTempDirectory(directory string) error {
 	// Under `go test` the process-global value would stay on the first test's t.TempDir(),
 	// which fails with ENOENT after that test deletes it.
 	if testing.Testing() {
 		return nil
 	}
-	if _, configured := os.LookupEnv("SQLITE_TMPDIR"); configured {
+	if os.Getenv("SQLITE_TMPDIR") != "" {
 		return nil
 	}
 	if err := os.Setenv("SQLITE_TMPDIR", directory); err != nil {
