@@ -1,6 +1,6 @@
 # Company access: people, roles and load
 
-**Status:** proposed on 2026-12-25 and reviewed against the code the same day. The owner's decisions below are settled. Phases 1 to 3 are done, by the plans `docs/superpowers/plans/completed/2026-12-25-console-load.md`, `docs/superpowers/plans/completed/2026-12-26-audit-actor-and-roles.md` and `docs/superpowers/plans/completed/2026-12-26-gateway-identity-trial.md`. Phase 3 was a trial, and its plugin was not kept as code. Phase 4 is built, by the plan `docs/superpowers/plans/2026-12-27-company-sign-in.md`. Phases 5 to 7 are not built.
+**Status:** proposed on 2026-12-25 and reviewed against the code the same day. The owner's decisions below are settled. Phases 1 to 4 are done, by the plans `docs/superpowers/plans/completed/2026-12-25-console-load.md`, `docs/superpowers/plans/completed/2026-12-26-audit-actor-and-roles.md`, `docs/superpowers/plans/completed/2026-12-26-gateway-identity-trial.md` and `docs/superpowers/plans/completed/2026-12-27-company-sign-in.md`. Phase 3 was a trial, and its plugin was not kept as code. Phases 5 to 7 are not built.
 
 ## Goal
 
@@ -135,7 +135,7 @@ This part comes first, because every later part needs it.
 - The console uses OpenID Connect with the authorization code flow, PKCE, `state` and `nonce`. `github.com/coreos/go-oidc/v3` checks the tokens. `golang.org/x/oauth2` is already a direct dependency.
 - Settings are environment variables: issuer, client ID, client secret, groups claim, and the groups for each role. The redirect address comes from `OMCPA_PUBLIC_URL`. Without an issuer, the sign-in page looks as it does today.
 - The management key always works and always gives Admin. A wrong OpenID Connect setting therefore cannot lock the owner out.
-- The session cookie names nobody today, and `auth.Valid` answers only yes or no. A new cookie version carries the kind of session and the person's ID. One function returns the actor and replaces `Valid` everywhere it is called: the API, the HTML page, the agent and the dashboard cache. The old version keeps meaning management key.
+- Before phase 4 the session cookie named nobody, and `auth.Valid` answered only yes or no. A new cookie version carries the kind of session and the person's ID. One function returns the actor and replaces `Valid` everywhere it is called: the API, the HTML page, the agent and the dashboard cache. The old version keeps meaning management key.
 - The cookie's signing secret comes from the management key. A new key therefore ends company sessions too, and company sign-in needs a configured management key. Both are true of today's sessions.
 - A person whose groups match no role is refused, and the page says which groups the provider sent. With several matches, the highest role counts, in the order Admin, Operator, Auditor, User.
 - A company session lasts 12 hours at most, because group changes are read only at sign-in. The server reads the person's row on each request, so disabling a person works at once. The row also stores the time from which sessions count, so an older cookie stays refused after the person is enabled again or signs in anew (D5). Signing out moves that time too, and so ends the person's sessions in every browser.
@@ -171,7 +171,7 @@ The agent starts as Admin only. `capability.Principal` can already limit a calle
 
 The table is a new file. A role field in `demo_policy.go` would avoid a second list, but that file belongs to upstream and has more than 260 rules, so every sync would conflict.
 
-**Places a route table does not cover.** These three shape the design. The full list that phase 4 must work through is "Left for phase 4" in `docs/superpowers/plans/completed/2026-12-26-audit-actor-and-roles.md`.
+**Places a route table does not cover.** These three shape the design. Phase 4 worked through the full list, by its plan `docs/superpowers/plans/completed/2026-12-27-company-sign-in.md`.
 
 - **The HTML page.** `GET /*` puts a snapshot of plugins, credential identities and quota into the page (`spa_bootstrap.go`). The snapshot must follow the role. A User gets none of these.
 - **`?include_keys=true`.** The same route returns masks or raw keys (`revealKeysAllowed`). A reveal needs Admin. A raw client key would let its reader send requests as that person.
@@ -253,11 +253,11 @@ Each phase is one pull request or a few, and each can be released alone.
 
 Phase 1 comes first because it helps every install today, and because later phases add more people to the same connection. Phase 0 can ship with it.
 
-Phase 3 comes early because the way people are linked rests on it, and nobody has run it.
+Phase 3 comes early because the way people are linked rests on it, and nobody had run it.
 
 Phases 4 to 6 make this fork differ more from upstream. The role table and the `/me` routes live in new files, which keeps the changes to shared files small.
 
-Phases 2 to 7 get their own plans when they are next.
+Phases 5 to 7 get their own plans when they are next.
 
 ## Risks
 
@@ -265,6 +265,6 @@ Phases 2 to 7 get their own plans when they are next.
 | --- | --- |
 | A User sees a colleague's data | Separate routes with no caller parameter, and a test that asks for another person's record |
 | The stored data becomes personal data, because it holds emails | Emails stay in the person's row, and out of this console's masks, logs and metrics. CPA's request and error logs do hold the email of a person who comes through the gateway. The guide of phase 6 must say so, and how to limit it: keep request logging off, and set a low `error-logs-max-files`, where 0 means no limit. Deleting a person removes that row and the links, and the totals stay without a name. Three traces remain: names in the audit log, which is never deleted, the encrypted raw payloads until their retention ends (7 days by default), and older backups |
-| Two Admins edit a person at once | Each person is a separate row, and a write names the version it read |
+| Two Admins edit a person at once | Each person is a separate row. Disabling and deleting give the same result when repeated. The first edit that needs it must name the version it read |
 | An email moves to a new employee | Disabling a person ends the link. An Admin confirms before the same email links to a new subject |
 | One replica means a short outage on each update | It affects only the console. CPA keeps serving, and a longer queue retention keeps the usage |
