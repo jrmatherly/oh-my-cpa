@@ -78,7 +78,8 @@ func (h *Handler) recordMaintenanceCompletion(status repository.MaintenanceStatu
 	h.recordAuditWithoutRequest("system.maintenance."+status.Action+".completed", "database", status.Action, result, details)
 }
 
-// recordAuditWithoutRequest records an audit event that has no HTTP request behind it.
+// recordAuditStrictWithoutRequest is recordAuditWithoutRequest for an action that must not run
+// unrecorded: it returns the failure.
 func (h *Handler) recordAuditStrictWithoutRequest(ctx context.Context, action, targetType, targetID, result string, details map[string]any) error {
 	if h.repo == nil {
 		return errors.New("audit repository is not configured")
@@ -95,6 +96,7 @@ func (h *Handler) recordAuditStrictWithoutRequest(ctx context.Context, action, t
 	return err
 }
 
+// recordAuditWithoutRequest records an audit event that has no HTTP request behind it.
 func (h *Handler) recordAuditWithoutRequest(action, targetType, targetID, result string, details map[string]any) {
 	if h.repo == nil {
 		return
