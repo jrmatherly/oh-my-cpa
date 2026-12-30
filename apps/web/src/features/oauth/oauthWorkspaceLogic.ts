@@ -357,6 +357,22 @@ export function isQuotaAttention(condition: OAuthWorkspaceQuotaCondition): boole
     || condition === 'reauth';
 }
 
+/** The credential as a role that only reads sees it: nothing can be picked, changed or refreshed. */
+export function withoutRecordActions(record: OAuthWorkspaceRecord): OAuthWorkspaceRecord {
+  return {
+    ...record,
+    canSelectForFileBatch: false,
+    canEditFile: false,
+    canToggleFile: false,
+    canDownloadFile: false,
+    canDeleteFile: false,
+    canRefreshQuota: false,
+    canClearCooldown: false,
+    canReleaseSessionAffinity: false,
+    canRedeemCredit: false,
+  };
+}
+
 /**
  * Projects the two management reads into one credential-centred collection.
  *

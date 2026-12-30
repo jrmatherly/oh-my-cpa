@@ -5,6 +5,7 @@ import { Select } from '@/shared/components/ui/select';
 import { api, apiErrorCode } from '../../shared/api/client';
 import { QUERY_KEYS } from '../../shared/api/queryKeys';
 import { retryTrendsQuery } from '../../routePreload';
+import { useCan } from '../../shared/access/role';
 import { useT } from '../../shared/i18n';
 import { useLocalPreference } from '../../shared/hooks/useLocalPreference';
 import { useIsPhoneViewport } from '../../shared/hooks/useIsPhoneViewport';
@@ -115,6 +116,7 @@ export const TrendsPage: React.FC = () => {
   const [refreshingQuotaIndexes, setRefreshingQuotaIndexes] = React.useState<ReadonlySet<string>>(() => new Set());
   const refreshingQuotaRef = React.useRef(new Set<string>());
 
+  const canOperate = useCan('operate');
   const refreshQuotaCredential = React.useCallback(async (credential: TrendsQuotaCredential) => {
     const authIndex = credential.auth_index.trim();
     if (!authIndex || refreshingQuotaRef.current.has(authIndex)) return;
@@ -587,7 +589,7 @@ export const TrendsPage: React.FC = () => {
         isLoading={quotaQuery.isFetching}
         error={isQuotaUncaptured ? null : quotaQuery.error}
         onRetry={() => void quotaQuery.refetch()}
-        onRefreshQuota={(credential) => void refreshQuotaCredential(credential)}
+        onRefreshQuota={canOperate ? (credential) => void refreshQuotaCredential(credential) : undefined}
         refreshingQuotaIndexes={refreshingQuotaIndexes}
         credentialId={view.quotaCredential}
         windowId={view.quotaWindow}

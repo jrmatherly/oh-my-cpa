@@ -21,6 +21,7 @@ import { HeaderNav } from './HeaderNav';
 import { NARROW_VIEWPORT_QUERY } from '../../hooks/useIsNarrowViewport';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle';
 import { DataProgress } from './DataProgress';
+import { RoleGate } from './RoleGate';
 import { RouteSkeleton, SuspenseFallback, type RouteLoadingHandle } from './PageLoading';
 import { CpaUpgradeRequired } from './CpaUpgradeRequired';
 import { CpaManagementDisabled } from './CpaManagementDisabled';
@@ -31,6 +32,7 @@ import { BrandArtwork } from './BrandArtwork';
 import { AttentionDot, FlaggedMark } from './AttentionDot';
 import { OverlayScrollArea } from './OverlayScrollArea';
 import { useT } from '../../i18n';
+import { can, canVisit, useRole } from '../../access/role';
 import { useDirection } from '../ui/direction';
 import { CommandLauncher } from '../../../features/command/CommandLauncher';
 import { PricingEditorProvider } from '../../../features/pricing/components/PricingEditorContext';
@@ -55,6 +57,7 @@ import {
   DEFAULT_FOLDED_NAV,
   NAV_FOLDED_PREFERENCE,
   navEntryLabel,
+  navGroupsFor,
   parseFoldedNavGroups,
   parseSiderWidth,
   setNavGroupFolded,
@@ -338,6 +341,7 @@ export const AppLayout: React.FC = () => {
   const routeContext = React.useContext(UNSAFE_RouteContext);
   const queryClient = useQueryClient();
   const timeZone = useTimeZone();
+  const role = useRole();
   const sidebarPreference = useLocalPreference('omc_sidebar_collapsed', false, parseSidebarCollapsed);
   const isCollapsed = sidebarPreference.value;
   const setIsCollapsed = (next: boolean) => {
@@ -619,11 +623,11 @@ export const AppLayout: React.FC = () => {
   const { data: pluginList } = useQuery({
     queryKey: ['management-plugins'],
     queryFn: api.getPlugins,
-    enabled: isCpaManageable,
+    enabled: isCpaManageable && can(role, 'administer'),
     staleTime: 60_000,
     meta: { silent: true },
   });
-  const navGroups = React.useMemo(() => buildNavGroups(collectPluginPages(pluginList?.plugins)), [pluginList]);
+  const navGroups = React.useMemo(() => navGroupsFor(role, buildNavGroups(collectPluginPages(pluginList?.plugins))), [pluginList, role]);
   const navEntries = React.useMemo(() => navGroups.flatMap((group) => group.items), [navGroups]);
   // The rail draws the entries the operator has not hidden, in the order they arranged them.
   // Everything else on this shell reads the full model, so a page reached by a URL - or by a link
@@ -985,8 +989,10 @@ export const AppLayout: React.FC = () => {
   const isCpaManagementDisabled = health?.cpa_management_api === 'disabled';
   const isGatewayBlocked = isCpaUnsupported || isCpaManagementDisabled;
   const activeRouteKey = routeViewKey(location.pathname);
-  const isWorkspaceView = isWorkspaceRoute(location.pathname);
-  const isActiveHotRoute = !isGatewayBlocked && outlet !== null && HOT_ACTIVITY_ROUTES.has(activeRouteKey);
+  const canOpenRoute = canVisit(role, location.pathname);
+  const isWorkspaceView = canOpenRoute && isWorkspaceRoute(location.pathname);
+  // A refused page is never kept in a slot; `RoleGate` stands in for it below.
+  const isActiveHotRoute = canOpenRoute && !isGatewayBlocked && outlet !== null && HOT_ACTIVITY_ROUTES.has(activeRouteKey);
 
   const [hotSlots, setHotSlots] = React.useState<readonly HotRouteSlotEntry<React.ReactElement, HotRouteContextSnapshot>[]>([]);
   const effectiveHotSlots = isGatewayBlocked
@@ -1138,7 +1144,7 @@ export const AppLayout: React.FC = () => {
                   and draft forms tear down immediately on navigation. */}
               {!isActiveHotRoute && (
                 <RouteView key={activeRouteKey} isWorkspace={isWorkspaceView}>
-                  {outlet}
+                  <RoleGate>{outlet}</RoleGate>
                 </RouteView>
               )}
             </PricingEditorProvider>

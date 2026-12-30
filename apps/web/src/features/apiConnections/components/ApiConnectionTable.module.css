@@ -28,11 +28,14 @@
   border: 0;
   border-radius: var(--radius-md);
   background: var(--brand-tile);
-  cursor: pointer;
   transition: background-color var(--motion-fast) var(--ease-standard);
 }
 
-.api-connection-mark:hover {
+.api-connection-mark[role='button'] {
+  cursor: pointer;
+}
+
+.api-connection-mark[role='button']:hover {
   background: color-mix(in srgb, var(--fg) 10%, transparent);
 }
 
@@ -353,8 +356,11 @@
   color: inherit;
   font: inherit;
   text-align: start;
-  cursor: pointer;
   -webkit-tap-highlight-color: transparent;
+}
+
+button.phone-card-main {
+  cursor: pointer;
 }
 
 .phone-card-main:focus-visible {

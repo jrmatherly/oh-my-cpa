@@ -18,6 +18,7 @@ import dayjs from '../../shared/utils/time';
 import { registerTestResetter } from '../../shared/utils/testReset';
 import { api, ApiError } from '../../shared/api/client';
 import { DEFAULT_SWR_STALE_TIME_MS } from '../../shared/api/queryKeys';
+import { useCan } from '../../shared/access/role';
 import { useT } from '../../shared/i18n';
 import { PRICING_QUERY_KEYS } from '../pricing/components/pricingQueries';
 import { usePreference } from '../../shared/hooks/usePreference';
@@ -234,6 +235,7 @@ export const DashboardPage: React.FC = () => {
   );
 
   const toast = useToast();
+  const canOperate = useCan('operate');
   const layoutPreference = usePreference<DashboardLayout>(
     DASHBOARD_LAYOUT_PREFERENCE,
     DEFAULT_DASHBOARD_LAYOUT,
@@ -483,14 +485,14 @@ export const DashboardPage: React.FC = () => {
               onFocus={() => preloadRegisteredRoute('/ranking')}
               onClick={() => navigateTo('/ranking')}
             />
-            <ToolButton
+            {canOperate && <ToolButton
               icon={<AppstoreOutlined />}
               label={t('dash.layout.arrange')}
               onMouseEnter={preloadDashboardBoardEditor}
               onFocus={preloadDashboardBoardEditor}
               onClick={() => setLayoutDraft(layout)}
               disabled={!data}
-            />
+            />}
           </ActionMenu>
         </div>
       )}
@@ -537,7 +539,7 @@ export const DashboardPage: React.FC = () => {
             onClick={() => navigateTo('/ranking')}
             data-testid="dashboard-open-ranking"
           />
-          <ToolButton
+          {canOperate && <ToolButton
             icon={<AppstoreOutlined />}
             label={t('dash.layout.arrange')}
             onMouseEnter={preloadDashboardBoardEditor}
@@ -545,7 +547,7 @@ export const DashboardPage: React.FC = () => {
             onClick={() => setLayoutDraft(layout)}
             disabled={!data}
             data-testid="dashboard-layout-arrange"
-          />
+          />}
         </>
       )}
     />
@@ -733,7 +735,7 @@ export const DashboardPage: React.FC = () => {
         );
       case 'cost': {
         if (!data) return <DashboardKpiTilePlaceholder id="cost" index={5} />;
-        const costCaption = resolveCostCaption(data, unpricedModels);
+        const costCaption = resolveCostCaption(data, canOperate ? unpricedModels : 0);
         return (
           <Panel className="dashboard-tile kpi-tile">
             <div className="tile-head">

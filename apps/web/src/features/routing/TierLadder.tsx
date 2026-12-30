@@ -21,6 +21,7 @@ import {
 } from '@dnd-kit/core';
 import { SortableContext, arrayMove, useSortable, type SortingStrategy } from '@dnd-kit/sortable';
 import { glideWhileSorting, useSortableMotion } from '../../shared/hooks/useSortableMotion';
+import { useCan } from '../../shared/access/role';
 import { useT } from '../../shared/i18n';
 import type { MessageKey } from '../../shared/i18n/catalog';
 import { ProviderMark, CredentialMark } from '../../shared/components/LobeIcon';
@@ -550,6 +551,7 @@ const RoutingCard: React.FC<RoutingCardProps> = ({
   actions, member, branding, labels, tierIndex, tierCount, isAlone, isFirstInTier, isLastInTier, isServingTier, canDrag, disabled = false, strategy, weights, preview, isLens, landedKey, onReleaseAffinity, isReleasingAffinity = false,
 }) => {
   const direction = useDirection();
+  const canOperate = useCan('operate');
   const label = labels.get(member.key);
   const shownName = label?.masked ?? member.name;
   const state = preview.states.get(member.key);
@@ -568,8 +570,8 @@ const RoutingCard: React.FC<RoutingCardProps> = ({
   );
   const canMoveUp = !disabled && !isHidden && (tierIndex > 0 || !isAlone);
   const canMoveDown = !disabled && !isHidden && (tierIndex < tierCount - 1 || !isAlone);
-  const canShiftBefore = !isHidden && !isFirstInTier;
-  const canShiftAfter = !isHidden && !isLastInTier;
+  const canShiftBefore = canOperate && !isHidden && !isFirstInTier;
+  const canShiftAfter = canOperate && !isHidden && !isLastInTier;
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLLIElement>) => {
     if (!event.altKey || event.target !== event.currentTarget) return;
@@ -617,7 +619,7 @@ const RoutingCard: React.FC<RoutingCardProps> = ({
       ref={focusRef}
       tabIndex={isHidden ? -1 : 0}
       aria-hidden={isHidden ? 'true' : undefined}
-      aria-keyshortcuts={isLocked ? 'Alt+ArrowLeft Alt+ArrowRight' : 'Alt+ArrowUp Alt+ArrowDown Alt+ArrowLeft Alt+ArrowRight'}
+      aria-keyshortcuts={!canOperate ? undefined : isLocked ? 'Alt+ArrowLeft Alt+ArrowRight' : 'Alt+ArrowUp Alt+ArrowDown Alt+ArrowLeft Alt+ArrowRight'}
       aria-label={shownName}
       onKeyDown={handleKeyDown}
       className={cn(
@@ -681,7 +683,7 @@ const CardBody = React.memo(function CardBody({
 }) {
   const t = useT();
   const shownName = label?.masked ?? member.name;
-  const hasMenu = !member.is_runtime_only || canReleaseAffinity;
+  const hasMenu = useCan('operate') && (!member.is_runtime_only || canReleaseAffinity);
   return (
     <CardFace branding={branding} member={member} label={label}>
       {isLens && isServingTier && typeof share === 'number' && (

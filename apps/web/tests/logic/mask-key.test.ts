@@ -18,6 +18,8 @@
  */
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
+import { buildKeyRecords } from '../../src/features/keys/components/keyOverview.ts';
+import type { ClientKeyUsageItem } from '../../src/shared/types/providers.ts';
 import { maskKeyText } from '../../src/shared/utils/maskKey.ts';
 import { maskAccount, maskAccountIn, maskEmailAddresses } from '../../src/shared/utils/maskAccount.ts';
 
@@ -133,4 +135,19 @@ test('an address inside a label masks itself when the credential is not at hand'
   const precise = maskAccountIn('codex-operator@example.com.json', 'operator@example.com');
   assert.equal(precise, 'codex-op•••r@example.com.json');
   assert.equal(maskEmailAddresses(precise), precise);
+});
+
+// Only an Admin reads the keys themselves. Every other role gets masks, and the masks of short keys
+// are all alike, so a join by text would put one key's name and traffic on another's row.
+test('two keys with the same mask keep their own name and traffic', () => {
+  const usage = (key_fingerprint: string, requests: number) => ({ key_fingerprint, requests }) as ClientKeyUsageItem;
+  const records = buildKeyRecords([
+    { index: 0, key: MASK_RUN, fingerprint: 'fp-0', usage_fingerprint: 'use-0', alias: 'Build server', length: 4, alias_version: 1 },
+    { index: 1, key: MASK_RUN, fingerprint: 'fp-1', usage_fingerprint: 'use-1', alias: 'Laptop', length: 4, alias_version: 1 },
+  ], { 'use-0': usage('use-0', 3), 'use-1': usage('use-1', 8) });
+  assert.deepEqual(
+    records.map(({ index, fingerprint, alias, usage: read }) => [index, fingerprint, alias, read?.requests]),
+    [[0, 'fp-0', 'Build server', 3], [1, 'fp-1', 'Laptop', 8]],
+  );
+  assert.equal(new Set(records.map((record) => record.id)).size, 2);
 });

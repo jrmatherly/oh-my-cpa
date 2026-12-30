@@ -4,6 +4,10 @@ import { isDemoMode } from '../types/demoMode';
 import { parseTimeZone, primeTimeZone } from '../utils/time';
 import { registerTestResetter } from '../utils/testReset';
 import { QUERY_KEYS } from './queryKeys';
+import { can, type Role } from '../access/role';
+import { removeLocalPreferenceValue } from '../hooks/useLocalPreference';
+import { clearReloadRecoveryState, writeAuthShellHint } from '../utils/reloadRecovery';
+import { clearMirroredCPAMCCredential } from '../../features/plugins/components/pluginHostCredential';
 
 /**
  * Strict allowlist browser SWR query persistence (synchronous localStorage shell mirror
@@ -17,7 +21,8 @@ import { QUERY_KEYS } from './queryKeys';
  *     Agent/Playground conversations, degraded/incomplete catalog responses, and audit/log
  *     tails are NEVER persisted.
  *   - All entries are bound to `(basePath, appVersion, sessionEpoch)`, bounded in age and
- *     count, and invalidated across all tabs via `SWR_SESSION_EPOCH_KEY` on sign-out or 401.
+ *     count, and invalidated across all tabs via `SWR_SESSION_EPOCH_KEY` on sign-out, on 401,
+ *     or when another person or role takes the browser (`claimBrowser`).
  */
 
 export const SWR_SHELL_STORAGE_KEY = 'omc:swr-shell:v1';
@@ -72,6 +77,9 @@ const IDB_PARAMETERIZED_STRING_ROOTS: ReadonlySet<string> = new Set([
   'trends-telemetry',
   'usage-facets',
 ]);
+
+/** Browser-local preferences that hold what somebody typed or chose on an Admin page. */
+const ADMIN_LOCAL_PREFERENCES = ['agent_target', 'log_filters', 'service_log_filters'] as const;
 
 const EXCLUDED_SHELL_PREFERENCE_KEYS: ReadonlySet<string> = new Set([
   'playground_session',
@@ -251,6 +259,7 @@ function ensureStoredSessionEpoch(storage: Storage | null = safeLocalStorage()):
 let isPersistenceArmed = false;
 let activeSessionEpoch: string | null = null;
 let sessionGeneration = 0;
+let claimedOwner: string | null = null;
 let hasHydratedIdbThisSession = false;
 let isStorageListenerInstalled = false;
 let pendingIdbWrites = new Map<string, PersistedQueryEntry>();
@@ -280,6 +289,11 @@ function ensureSwrStorageListener(): void {
       if (event.newValue === null || event.newValue !== activeSessionEpoch) {
         disarmLocalPersistenceState();
       }
+    }
+    // Another tab opened the console as somebody else or with another role, and the cookie is
+    // shared: what this tab still shows and holds in memory belongs to the one before.
+    if (event.key === identityStorageKey() && event.newValue && claimedOwner && event.newValue !== claimedOwner) {
+      window.location.reload();
     }
   });
 }
@@ -669,8 +683,8 @@ export function armAuthenticatedQueryPersistence(
 /**
  * Disarms persistence across all tabs (by removing `SWR_SESSION_EPOCH_KEY`),
  * invalidates any in-flight hydration generation, and wipes persisted shell &
- * IndexedDB SWR entries. Must be invoked on sign-out, login rotation, and any
- * 401/unauthenticated transition.
+ * IndexedDB SWR entries. Must be invoked on sign-out, login rotation, a change of
+ * person or role, and any 401/unauthenticated transition.
  */
 export function clearPersistedQueryCache(storage: Storage | null = safeLocalStorage()): Promise<void> {
   disarmLocalPersistenceState();
@@ -708,7 +722,47 @@ export function clearPersistedQueryCache(storage: Storage | null = safeLocalStor
   });
 }
 
+/** Consoles under different base paths share an origin and not a session. */
+function identityStorageKey(): string {
+  return `omc:identity${getAppConfig().basePath}`;
+}
+
+/**
+ * Takes this browser over for whoever just proved to be signed in. Must run before stored queries
+ * are read: the person before may have left without signing out.
+ *
+ * The role is part of the comparison, because a person whose role was lowered must not read what
+ * the higher role stored.
+ */
+export function claimBrowser(identity: string, role: Role): void {
+  const storage = safeLocalStorage();
+  const key = identityStorageKey();
+  const owner = `${role}:${identity}`;
+  let previous: string | null = null;
+  try {
+    previous = storage?.getItem(key) ?? null;
+  } catch {
+    // Treated as a browser without an owner.
+  }
+  const isAdmin = can(role, 'administer');
+  if (previous !== owner) {
+    void clearPersistedQueryCache(storage);
+    clearReloadRecoveryState();
+    writeAuthShellHint(true);
+    try {
+      storage?.setItem(key, owner);
+    } catch {
+      // The next load then clears again.
+    }
+  }
+  if (previous !== owner || !isAdmin) clearMirroredCPAMCCredential();
+  if (!isAdmin) ADMIN_LOCAL_PREFERENCES.forEach(removeLocalPreferenceValue);
+  claimedOwner = owner;
+  ensureSwrStorageListener();
+}
+
 registerTestResetter(() => {
+  claimedOwner = null;
   disarmLocalPersistenceState();
   dbPromise = null;
 });

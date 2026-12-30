@@ -41,6 +41,7 @@ import { copyText } from '../../../shared/utils/clipboard';
 import { saveBlob } from '../../../shared/utils/download';
 import { displayEffortName } from '../../../shared/theme/effortScale';
 import { durationScaleMix } from '../../../shared/theme/durationScale';
+import { useCan } from '../../../shared/access/role';
 import { useI18n } from '../../../shared/i18n';
 import { maskEmailAddresses } from '../../../shared/utils/maskAccount';
 import { maskKeyText } from '../../../shared/utils/maskKey';
@@ -135,6 +136,8 @@ export const UsageEventDrawer: React.FC<UsageEventDrawerProps> = ({
   const isCallView = modelView === 'call';
   const toast = useToast();
   const isDemo = isDemoMode();
+  // The raw log holds the prompt and the reply, and its switch is part of CPA's configuration.
+  const canReadLogs = useCan('administer');
   const [downloadModalOpen, setDownloadModalOpen] = React.useState(false);
   const [rawLogTarget, setRawLogTarget] = React.useState<LogViewerTarget | null>(null);
 
@@ -164,7 +167,7 @@ export const UsageEventDrawer: React.FC<UsageEventDrawerProps> = ({
   const logsStatus = useQuery({
     queryKey: QUERY_KEYS.logsStatus,
     queryFn: api.getLogsStatus,
-    enabled: eventId != null && (tab === 'diagnostics' || rawLogTarget !== null),
+    enabled: canReadLogs && eventId != null && (tab === 'diagnostics' || rawLogTarget !== null),
     meta: { silent: true },
     staleTime: 30_000,
     retry: false,
@@ -243,7 +246,7 @@ export const UsageEventDrawer: React.FC<UsageEventDrawerProps> = ({
       {content}
     </section>
   );
-  const canReadRawLog = Boolean(event?.has_request_log && event?.request_id);
+  const canReadRawLog = canReadLogs && Boolean(event?.has_request_log && event?.request_id);
   const isCpaRequestLogDisabled = logsStatus.isSuccess && logsStatus.data.request_log === false;
 
   const openRawLogViewer = () => {
@@ -591,7 +594,7 @@ export const UsageEventDrawer: React.FC<UsageEventDrawerProps> = ({
                         ['User-Agent', value(event.user_agent)],
                       ]),
                     )}
-                    {section(
+                    {canReadLogs && section(
                       t('events.raw_log'),
                       <>
                         {isCpaRequestLogDisabled && (

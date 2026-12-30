@@ -1,3 +1,4 @@
+import type { Role } from '../access/role';
 import type { BackupAuthorization, BackupArchive, BackupAutomation, BackupAutomationInput, DatabaseBackupJob, DatabaseBackupsResponse } from '../types/databaseBackup';
 import { registerTestResetter } from '../utils/testReset';
 import { markResponseNoStore } from './queryPersistence';
@@ -521,6 +522,12 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 
 export interface AuthSession {
   authenticated: boolean;
+  /** Absent when nobody is signed in, and in the demo, which every visitor uses as an Admin. */
+  role?: Role;
+  /** Absent for the management key and for a person without a name. */
+  name?: string;
+  /** `management-key`, or the ID of the person. */
+  identity?: string;
 }
 
 // This marker controls the demo's sign-in presentation only; the public API remains

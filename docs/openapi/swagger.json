@@ -16699,6 +16699,21 @@
     }
   },
   "definitions": {
+    "access.Role": {
+      "type": "string",
+      "enum": [
+        "admin",
+        "operator",
+        "auditor",
+        "user"
+      ],
+      "x-enum-varnames": [
+        "RoleAdmin",
+        "RoleOperator",
+        "RoleAuditor",
+        "RoleUser"
+      ]
+    },
     "agent.Part": {
       "type": "object",
       "properties": {
@@ -17164,6 +17179,15 @@
         },
         "demo": {
           "type": "boolean"
+        },
+        "identity": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "role": {
+          "$ref": "#/definitions/access.Role"
         }
       }
     },

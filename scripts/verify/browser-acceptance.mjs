@@ -19,6 +19,7 @@ import { chromium } from 'playwright-core';
 import {
   createFakeCpaServer,
   FAKE_ACCOUNT_SECRET,
+  FAKE_CLIENT_SECRET,
   FAKE_CPA_MANAGEMENT_KEY,
   FAKE_PROVIDER_SECRET,
   FAKE_SECOND_PROVIDER_SECRET,
@@ -26,6 +27,7 @@ import {
   FAKE_UNINSTALLED_PLUGIN_LOGO_URL,
 } from '../dev/fake-cpa.mjs';
 import { createChecker, measureStable } from '../acceptance/harness.mjs';
+import { controlsFor, roleRoutes, runRoleAcceptance } from '../acceptance/roles.mjs';
 import { runRequestListAcceptance } from '../acceptance/request-list.mjs';
 import { runApiConnectionsAcceptance } from '../acceptance/api-connections.mjs';
 import { runMcpAcceptance } from '../acceptance/mcp.mjs';
@@ -227,6 +229,14 @@ async function auditOneRoute(targetPage, responseAudit, [route, selector, option
   );
   const alignmentViolations = await auditGlyphAlignment(targetPage);
   const shadowClipViolations = await auditShadowClipping(targetPage);
+  for (const { selector: control, isExpected } of options?.controls ?? []) {
+    if (isExpected) {
+      const isThere = await targetPage.locator(control).first().waitFor({ state: 'attached', timeout: 10000 }).then(() => true, () => false);
+      check(`${route} shows ${control} to ${options.role}`, isThere);
+    } else {
+      check(`${route} hides ${control} from ${options.role}`, await targetPage.locator(control).count() === 0);
+    }
+  }
   await responseAudit.flush();
   const { bodyText, stored } = await targetPage.evaluate(async () => {
     const local = Object.fromEntries(Object.entries(localStorage));
@@ -256,6 +266,19 @@ async function auditOneRoute(targetPage, responseAudit, [route, selector, option
   responseAudit.reset();
 }
 
+/** A page with the suite's listeners, in a context of its own that reaches only the allowed origins. */
+async function openGuardedPage(storageState, listenerOptions, { allowedOrigins, registerLogoRoutes }) {
+  const ownedContext = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+    serviceWorkers: 'block',
+    storageState,
+  });
+  const workerNetwork = await guardBrowserContext(ownedContext, allowedOrigins);
+  await registerLogoRoutes(ownedContext);
+  const targetPage = await ownedContext.newPage();
+  return { targetPage, responseAudit: attachPageListeners(targetPage, listenerOptions), ownedContext, workerNetwork };
+}
+
 async function auditRoutes(context, primaryPage, primaryResponseAudit, routes, listenerOptions, { allowedOrigins, registerLogoRoutes }) {
   const workerCount = Math.min(4, routes.length);
   const workers = [{ targetPage: primaryPage, responseAudit: primaryResponseAudit, ownedContext: null, workerNetwork: null }];
@@ -263,22 +286,7 @@ async function auditRoutes(context, primaryPage, primaryResponseAudit, routes, l
     if (workerCount > 1) {
       const storageState = await context.storageState();
       const extraWorkers = await Promise.all(
-        Array.from({ length: workerCount - 1 }, async () => {
-          const workerContext = await browser.newContext({
-            viewport: { width: 1440, height: 900 },
-            serviceWorkers: 'block',
-            storageState,
-          });
-          const workerNetwork = await guardBrowserContext(workerContext, allowedOrigins);
-          await registerLogoRoutes(workerContext);
-          const tab = await workerContext.newPage();
-          return {
-            targetPage: tab,
-            responseAudit: attachPageListeners(tab, listenerOptions),
-            ownedContext: workerContext,
-            workerNetwork,
-          };
-        }),
+        Array.from({ length: workerCount - 1 }, () => openGuardedPage(storageState, listenerOptions, { allowedOrigins, registerLogoRoutes })),
       );
       workers.push(...extraWorkers);
     }
@@ -302,13 +310,33 @@ async function auditRoutes(context, primaryPage, primaryResponseAudit, routes, l
   }
 }
 
-async function captureFailureDiagnostics(failedPage) {
+/**
+ * Opens the routes `roles.mjs` lists for a role, with the audits above, and requires each listed control to be
+ * there for the roles that may use it and absent for the rest. The same list runs as Admin, so a
+ * selector that no longer matches anything fails. Any 403 a page asked for is a console error,
+ * which fails the run.
+ *
+ * `context` is signed in as the role, and `primary` is a page in it with its listeners.
+ */
+async function sweepAs(role, { context, primary, listenerOptions, contextOptions }) {
+  const secrets = role === 'admin' ? undefined : [...providerSecrets, FAKE_CLIENT_SECRET];
+  const routes = roleRoutes(role, providerSecrets).map(([route, selector, options]) => [route, selector, {
+    ...options,
+    ...(secrets && { pageSecrets: secrets }),
+    role,
+    controls: controlsFor(role, route),
+  }]);
+  await auditRoutes(context, primary.page, primary.responseAudit, routes, listenerOptions, contextOptions);
+  await runRoleAcceptance({ role, appURL, page: primary.page, check, checkEventually });
+}
+
+async function captureFailureDiagnostics(failedPage, name = 'failure') {
   if (!fs.existsSync(outputDir)) console.error(`Browser acceptance diagnostics: ${outputDir}`);
   fs.mkdirSync(outputDir, { recursive: true });
   if (failedPage && !failedPage.isClosed()) {
     for (const [name, capture] of [
-      ['screenshot', () => failedPage.screenshot({ path: path.join(outputDir, 'failure.png'), fullPage: true, timeout: 2000 })],
-      ['DOM', async () => fs.writeFileSync(path.join(outputDir, 'failure.html'), await withinBudget(failedPage.content(), 2000, 'failure DOM capture'))],
+      ['screenshot', () => failedPage.screenshot({ path: path.join(outputDir, `${name}.png`), fullPage: true, timeout: 2000 })],
+      ['DOM', async () => fs.writeFileSync(path.join(outputDir, `${name}.html`), await withinBudget(failedPage.content(), 2000, 'failure DOM capture'))],
     ]) {
       try { await capture(); }
       catch (error) { diagnosticErrors.push(`${name}: ${error.message}`); }
@@ -381,6 +409,21 @@ try {
     if (!output.includes('SEED_USAGE_OK')) throw new Error(`seed usage failed: ${output}`);
   };
   seedUsage();
+  // The app reads its people once, at the start, so they are stored before it. The cookie is a live
+  // session of the app under test: it stays out of every message.
+  const seedSession = (role) => {
+    const output = execFileSync(seeder, [
+      '-db', path.join(temporary, 'data', 'oh-my-cpa.db'),
+      '-master-key', MASTER_KEY,
+      '-session-role', role,
+      '-management-key', FAKE_CPA_MANAGEMENT_KEY,
+      '-base-path', '/omc',
+    ], { cwd: root, encoding: 'utf8' });
+    const value = /^SEED_SESSION_COOKIE (\S+)$/m.exec(output)?.[1];
+    if (!value) throw new Error(`seeding the ${role} session printed no cookie`);
+    return { name: 'omc_session', value, domain: '127.0.0.1', path: '/omc', expires: -1, httpOnly: true, secure: false, sameSite: 'Strict' };
+  };
+  const roleCookies = new Map(['operator', 'auditor'].map((role) => [role, seedSession(role)]));
   cancellation.signal.throwIfAborted();
   appProcess = spawn(executable, [], {
     cwd: root,
@@ -506,38 +549,27 @@ try {
   // responses out of the subsequent per-route audit.
   responseAudit.reset();
 
-  const withProviderSecrets = { pageSecrets: providerSecrets };
+  const contextOptions = { allowedOrigins, registerLogoRoutes };
   // Run pure-HTTP MCP acceptance in parallel with the read-only route sweep.
   await Promise.all([
-    auditRoutes(context, page, responseAudit, [
-      ['/dashboard', '.dashboard-page:has(.heatmap-panel .heatmap-stage):has([data-testid="dashboard-credential-quota"]):has(.dashboard-providers-section .provider-list-panel) .tile-head', withProviderSecrets],
-      ['/trends', '[data-testid="trends-page"]:has([data-testid="trends-quota"]:not([aria-busy])):has([data-testid="trends-mover"]) [data-testid="trends-lane-other_failures"]', withProviderSecrets],
-      ['/agent', '[data-testid="agent-page"]', withProviderSecrets],
-      ['/playground', '[data-testid="playground-empty"]', withProviderSecrets],
-      ['/model-square', '.model-square-page [data-model-identity]', withProviderSecrets],
-      // API Connections and client key management show plaintext keys by contract.
-      ['/api-connections', '.api-connections-page'],
-      ['/oauth-management', '.oauth-management-page', withProviderSecrets],
-      ['/api-keys', '[data-testid="keys-count"]'],
-      ['/routing', '[data-testid="routing-page"] [data-member]', withProviderSecrets],
-      ['/usage/events', '.usage-events-page', withProviderSecrets],
-      ['/pricing', '[data-testid="pricing-page"]', withProviderSecrets],
-      ['/logs', '.logs-page .log-line', withProviderSecrets],
-      ['/audit', '[data-testid="audit-page"]', withProviderSecrets],
-      ['/plugins', '.plugins-page [data-plugin-panel="installed"]', withProviderSecrets],
-      ['/plugins/store', '[data-plugin-panel="store"]', withProviderSecrets],
-      ['/plugins/settings', '[data-plugin-panel="settings"]', withProviderSecrets],
-      ['/config', '.config-page .config-workbench'],
-      ['/omc-settings', '.omc-settings-page .terminal-title', withProviderSecrets],
-      ['/system', '.system-page [data-testid="sys-card-versions"]', withProviderSecrets],
-      // Retired paths still land on the page that replaced them.
-      ['/ai-providers', '.api-connections-page'],
-      ['/oauth', '.oauth-management-page', withProviderSecrets],
-      ['/quota', '.oauth-management-page', withProviderSecrets],
-      ['/auth-files', '.oauth-management-page', withProviderSecrets],
-    ], listenerOptions, { allowedOrigins, registerLogoRoutes }),
+    sweepAs('admin', { context, primary: { page, responseAudit }, listenerOptions, contextOptions }),
     runMcpAcceptance({ appURL, page, check }),
   ]);
+  await Promise.all([...roleCookies].map(async ([role, cookie]) => {
+    const startedAt = Date.now();
+    const opened = await openGuardedPage({ cookies: [cookie], origins: [] }, listenerOptions, contextOptions);
+    const primary = { page: opened.targetPage, responseAudit: opened.responseAudit };
+    try {
+      await sweepAs(role, { context: opened.ownedContext, primary, listenerOptions, contextOptions });
+    } catch (error) {
+      await captureFailureDiagnostics(primary.page, `failure-${role}`);
+      throw error;
+    } finally {
+      network.problems.push(...opened.workerNetwork.problems);
+      await opened.ownedContext.close();
+    }
+    console.log(`Swept the console as ${role} in ${((Date.now() - startedAt) / 1000).toFixed(1)}s`);
+  }));
 
   await page.goto(`${appURL}/plugins/store`, { waitUntil: 'domcontentloaded' });
   // Both cards draw the artwork their registry publishes: a store is how an operator picks a

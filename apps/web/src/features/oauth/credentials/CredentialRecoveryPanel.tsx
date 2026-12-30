@@ -4,6 +4,7 @@ import { formatErrorCode } from '../../../shared/utils/format';
 import { useMutation } from '@tanstack/react-query';
 import { cn } from '@/shared/lib/utils';
 import { api, apiErrorCode, describeError } from '../../../shared/api/client';
+import { useCan } from '../../../shared/access/role';
 import { useT } from '../../../shared/i18n';
 import type { ManagementAuthFile } from '../../../shared/types/managementAuthFile';
 import { formatGatewayTimestamp } from '../../../shared/utils/time';
@@ -58,6 +59,7 @@ export function CredentialRecoveryPanel({ file, canEdit, onRecover, onChanged }:
   const t = useT();
   const modal = useConfirmModal();
   const toast = useToast();
+  const canOperate = useCan('operate');
   const targetKey = verificationTargetKey(file.name, file.auth_index);
   const [lastOutcome, setLastOutcome] = useState<{ target: string; outcome: VerificationOutcome } | null>(null);
   const activeOutcome = lastOutcome?.target === targetKey && !file.inference_verified ? lastOutcome.outcome : null;
@@ -137,8 +139,8 @@ export function CredentialRecoveryPanel({ file, canEdit, onRecover, onChanged }:
         <EvidenceStep
           title={t('recovery.inference')}
           value={file.inference_verified}
-          hint={file.inference_verified ? undefined : t('recovery.inference_hint')}
-          action={file.inference_verified ? undefined : <Button size="sm" disabled={isBlocked} loading={verification.isPending} data-credential-verify onClick={verify}>
+          hint={file.inference_verified || !canOperate ? undefined : t('recovery.inference_hint')}
+          action={file.inference_verified || !canOperate ? undefined : <Button size="sm" disabled={isBlocked} loading={verification.isPending} data-credential-verify onClick={verify}>
             {t('recovery.verify_now')}
           </Button>}
         />

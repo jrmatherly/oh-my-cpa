@@ -84,6 +84,7 @@ import {
 import { RequestToolbar } from './components/RequestToolbar';
 import { RequestColumnsPopover } from './components/RequestColumnsPopover';
 import './UsageEventsPage.css';
+import { useCan } from '../../shared/access/role';
 import { RefreshButton } from '../../shared/components/common/RefreshButton';
 import { ToolButton } from '../../shared/components/common/ToolButton';
 import type { SelectionAnchor } from '../../shared/types/rowSelection';
@@ -140,6 +141,7 @@ export const UsageEventsPage: React.FC = () => {
   const timeZone = useTimeZone();
   const { lang, t } = useI18n();
   const toast = useToast();
+  const canOperate = useCan('operate');
   const openPriceEditor = useOpenPriceEditor();
   const { currency } = useDisplayCurrency();
   const { style: tokenStyle, tpsMode, modelView, showModelIcons } = useTokenDisplayStyle();
@@ -905,11 +907,14 @@ export const UsageEventsPage: React.FC = () => {
                 onClick={() => (isSelecting ? clearSelection() : setIsSelectMode(true))}
               />
               <RequestFoldToggle collapse={collapse} onToggle={handleToggleExpand} />
-              <RefreshButton
-                isRefreshing={isSyncing || isVisibleFetching}
-                disabled={isSyncing}
-                onRefresh={handleManualRefresh}
-              />
+              {/* It asks the gateway for new records. Without it the list still follows what is stored. */}
+              {canOperate && (
+                <RefreshButton
+                  isRefreshing={isSyncing || isVisibleFetching}
+                  disabled={isSyncing}
+                  onRefresh={handleManualRefresh}
+                />
+              )}
             </div>
           </header>
           {rejectedParams.length > 0 && (

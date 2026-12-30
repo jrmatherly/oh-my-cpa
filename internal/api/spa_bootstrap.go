@@ -59,7 +59,7 @@ func parseBootManifest(dist fs.FS) *bootManifest {
 // authenticated console HTML responses so cold boots eliminate serial session,
 // preferences, health, plugins, updates, repository, and pricing-attention waterfalls.
 type spaBootstrapPayload struct {
-	Authenticated     bool                         `json:"authenticated"`
+	AuthSessionResponseDTO
 	Preferences       *PreferenceListResponseDTO   `json:"preferences,omitempty"`
 	LayoutRevision    uint64                       `json:"layout_revision,omitempty"`
 	Health            *HealthzResponseDTO          `json:"health,omitempty"`
@@ -109,7 +109,7 @@ func (h *Handler) buildSPABootstrap(request *http.Request, routePath string) *sp
 	ctx, cancel := context.WithTimeout(request.Context(), spaBootstrapTimeout)
 	defer cancel()
 
-	payload := &spaBootstrapPayload{Authenticated: true}
+	payload := &spaBootstrapPayload{AuthSessionResponseDTO: signedInAs(actor)}
 	var (
 		mu     sync.Mutex
 		wg     sync.WaitGroup

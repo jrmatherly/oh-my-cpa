@@ -73,6 +73,7 @@ export const CredentialQuotaBody: React.FC<CredentialQuotaBodyProps> = ({
     if (isCapacityBlocked && isSubscriptionOpen) setIsSubscriptionOpen(false);
   }, [isCapacityBlocked, isSubscriptionOpen]);
   const windows = orderQuotaWindows(item.windows ?? []);
+  const emptyKey = quotaEmptyStateKey(item);
   const standardCapacityWindows = windows.filter((window) => window.scope === 'standard' && isEstimableQuotaWindow(window));
   const subscriptionPeriodKey = quotaSubscriptionPeriodKey(item, nowMS);
   const hasSubscriptionCycle = subscriptionPeriodKey !== null;
@@ -255,7 +256,7 @@ export const CredentialQuotaBody: React.FC<CredentialQuotaBodyProps> = ({
           owner={owner}
         />
       ) : (
-        <div className={styles['no-window']}>{t(quotaEmptyStateKey(item))}</div>
+        <div className={styles['no-window']}>{t(!onRefresh && emptyKey === 'quota.not_observed_yet' ? 'omc.fleet_no_reading' : emptyKey)}</div>
       )}
 
       {hasOpenedSubscription && (

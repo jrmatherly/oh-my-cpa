@@ -184,7 +184,7 @@ function CredentialVerdictLabel({ record, facts, actions, nowMS }: RecordSignalP
   const { file, quota } = record;
   const { status, details, facts: readings = [], title, fix, link, raw } = facts.verdict;
   const card: TipCard = {
-    heading: status.needsReauth ? t('omc.reauthenticate') : undefined,
+    heading: fix === 'signin' ? t('omc.reauthenticate') : undefined,
     rows: [
       ...readings.map(({ label, value }): TipRow => ({ label, value })),
       ...(status.labelKey === 'recovery.account_restricted' ? [] : [{ label: t('recovery.renewal'), value: t(renewalLabel(file)) }]),
@@ -193,7 +193,7 @@ function CredentialVerdictLabel({ record, facts, actions, nowMS }: RecordSignalP
     notes: [...details, quota?.observed_at_ms ? formatObservedAgo(quota.observed_at_ms, nowMS, t) : null],
   };
   const isExplained = details.length > 0 || readings.length > 0 ? 'true' : undefined;
-  if (status.needsReauth) {
+  if (fix === 'signin') {
     return (
       <Tooltip card={card}>
         <button

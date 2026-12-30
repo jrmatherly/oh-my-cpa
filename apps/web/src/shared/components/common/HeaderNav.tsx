@@ -9,8 +9,11 @@ import { ActionMenu } from './ActionMenu';
 import { ConfirmAction } from './ConfirmAction';
 import { HeaderAction } from './HeaderAction';
 import { LanguageSelect } from './LanguageSelect';
+import { MetaLine } from './MetaLine';
 import { PreferenceMenus } from './PreferenceMenus';
 import { LANGUAGES, useT } from '../../i18n';
+import type { MessageKey } from '../../i18n/catalog';
+import { usePersonName, useRole, type Role } from '../../access/role';
 import { getAppConfig, resolveApiDocsUrl } from '../../types/config';
 import { isDemoMode } from '../../types/demoMode';
 import { formatStarCount } from '../../utils/format';
@@ -20,6 +23,11 @@ import { useConfirmModal, useToast } from '../feedback';
 const REPOSITORY_URL = 'https://github.com/jrmatherly/oh-my-cpa';
 /** The server reads the count at most hourly, so asking more often learns nothing. */
 const STAR_COUNT_STALE_MS = 60 * 60 * 1000;
+const ROLE_LABELS: Readonly<Record<Role, MessageKey>> = {
+  admin: 'access.role_admin',
+  operator: 'access.role_operator',
+  auditor: 'access.role_auditor',
+};
 const loadDemoSandbox = () => import('../../../features/demo/sandbox');
 
 interface HeaderNavProps {
@@ -71,6 +79,15 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
   const apiDocsUrl = resolveApiDocsUrl(getAppConfig().basePath);
   const isPhone = useIsPhoneViewport();
   const { modePreference, setModePreference } = useTheme();
+  const role = useRole();
+  const personName = usePersonName();
+  // The management key names nobody. A person sees who is signed in, which explains missing controls.
+  const person = personName === undefined ? null : (
+    <MetaLine className="header-person" testId="header-person">
+      {personName && <b data-tip={personName} data-tip-overflow="">{personName}</b>}
+      {t(ROLE_LABELS[role])}
+    </MetaLine>
+  );
   const [demoSandboxChangeCount, setDemoSandboxChangeCount] = React.useState(0);
   React.useEffect(() => {
     if (!isDemo) return undefined;
@@ -160,6 +177,7 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
             {t('header.open_repository')}
             {stars === null ? null : <span className="header-star-count">{stars}</span>}
           </Button>
+          {person && <span className="menu-label">{person}</span>}
           <Button variant="ghost" icon={<LogoutOutlined />} loading={isLoggingOut} onClick={onLogout}>{t('header.logout')}</Button>
         </ActionMenu>
       </div>
@@ -218,6 +236,7 @@ export const HeaderNav: React.FC<HeaderNavProps> = ({
       <span className="app-header-divider" aria-hidden="true" />
       <HeaderAction label={t('header.refresh_all')} icon={<ReloadOutlined />} loading={isDiscovering} onClick={onDiscover} />
       <PreferenceMenus />
+      {person}
       <HeaderAction
         className="header-logout"
         tone="muted"

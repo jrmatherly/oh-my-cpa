@@ -7,6 +7,7 @@ import { Link } from 'react-router-dom';
 import { cn } from '@/shared/lib/utils';
 import { api } from '../../../shared/api/client';
 import { QUERY_KEYS } from '../../../shared/api/queryKeys';
+import { useCan } from '../../../shared/access/role';
 import { useT, type TFunc } from '../../../shared/i18n';
 import { LoadFailure, useToast } from '../../../shared/components/feedback';
 import { EmptyState } from '../../../shared/components/common/EmptyState';
@@ -330,6 +331,7 @@ export const CredentialQuotaPanel: React.FC<CredentialQuotaPanelProps> = ({
   className,
 }) => {
   const t = useT();
+  const canOperate = useCan('operate');
   const board = React.useMemo(
     () => (files ? buildCredentialQuotaBoard(files, quotas ?? [], multiPortalKeys) : null),
     [files, multiPortalKeys, quotas],
@@ -370,10 +372,12 @@ export const CredentialQuotaPanel: React.FC<CredentialQuotaPanelProps> = ({
 
         {state === 'empty' && (
           <EmptyState size="compact" title={t('dash.quota.empty')}>
-            <Link to="/oauth-management?action=connect" className="quota-foot-link">
-              <span>{t('dash.quota.connect')}</span>
-              <RightOutlined className="rtl-mirror quota-link-icon" />
-            </Link>
+            {canOperate && (
+              <Link to="/oauth-management?action=connect" className="quota-foot-link">
+                <span>{t('dash.quota.connect')}</span>
+                <RightOutlined className="rtl-mirror quota-link-icon" />
+              </Link>
+            )}
           </EmptyState>
         )}
 
@@ -426,6 +430,7 @@ export const CredentialQuota: React.FC = React.memo(function CredentialQuota() {
   const nowMS = useVisibleNow();
 
   const t = useT();
+  const canOperate = useCan('operate');
   const toast = useToast();
   const queryClient = useQueryClient();
   const [isRefreshingQuota, setIsRefreshingQuota] = React.useState(false);
@@ -474,7 +479,7 @@ export const CredentialQuota: React.FC = React.memo(function CredentialQuota() {
       isSortable
       pluginLogos={pluginLogos}
       multiPortalKeys={multiPortalKeys}
-      onRefreshQuota={() => void refreshQuota()}
+      onRefreshQuota={canOperate ? () => void refreshQuota() : undefined}
       isRefreshingQuota={isRefreshingQuota}
       files={filesQuery.data?.files}
       quotas={quotaQuery.data?.quotas}

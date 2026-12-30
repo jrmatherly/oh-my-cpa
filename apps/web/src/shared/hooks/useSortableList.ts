@@ -1,5 +1,6 @@
 import React from 'react';
 import { usePreference } from './usePreference';
+import { useCan } from '../access/role';
 import { useReorderList } from '../components/common/RowReorder';
 import { applyKeyOrder, moveKey, parseGroupedOrder, parseRankOrder, rankedKeys, ranksOf, type DropSide } from '../types/displayOrder';
 
@@ -20,7 +21,8 @@ type SortableList<T> = {
  * Rows the stored order does not name follow the named ones in the list's own order, so a list whose
  * default order is computed (a sort by state or volume) keeps placing new rows by that sort. The
  * handles stay hidden until the stored order has been read: a move built on the fallback would
- * overwrite whatever the operator arranged before.
+ * overwrite whatever the operator arranged before. A role that only reads has no handles at all: the
+ * order is one for everybody, and its change would be gone on the next load.
  */
 function useStoredOrder<T>(
   items: readonly T[],
@@ -36,7 +38,8 @@ function useStoredOrder<T>(
     return next === keys ? undefined : save(next);
   };
   const { ordered, move, step } = useReorderList(stored, keyOf, write);
-  return { ordered, reorder: { isEnabled: isLoaded, onMove: move, onStep: step } };
+  const canOperate = useCan('operate');
+  return { ordered, reorder: { isEnabled: isLoaded && canOperate, onMove: move, onStep: step } };
 }
 
 /** A list kept in a grouped order preference, whose document maps each list's name to its keys. */

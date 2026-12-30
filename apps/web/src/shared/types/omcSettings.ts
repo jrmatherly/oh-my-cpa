@@ -1,3 +1,4 @@
+import { can, type Role } from '../access/role';
 import type { MessageKey } from '../i18n/catalog';
 import { LANGUAGES } from '../i18n/language';
 
@@ -48,12 +49,13 @@ export const OMC_SETTINGS_SECTIONS = [
       { id: 'quota-refresh', labelKey: 'omc.quota_auto_refresh_interval' },
       { id: 'quota-refresh-on-reset', labelKey: 'omc.quota_refresh_on_reset' },
       { id: 'pricing-sync', labelKey: 'omc.pricing_auto_sync_interval' },
-      { id: 'data-retention', labelKey: 'omc.retention_records' },
+      { id: 'data-retention', labelKey: 'omc.retention_records', isAdminOnly: true },
     ],
   },
   {
     id: 'updates',
     labelKey: 'omc.section_updates',
+    isAdminOnly: true,
     settings: [
       { id: 'release-check', labelKey: 'omc.release_check_interval' },
       { id: 'auto-update-omc', labelKey: 'omc.auto_update_omc' },
@@ -65,6 +67,7 @@ export const OMC_SETTINGS_SECTIONS = [
   {
     id: 'network',
     labelKey: 'omc.section_network',
+    isAdminOnly: true,
     settings: [
       { id: 'network-proxy', labelKey: 'omc.section_proxy' },
       { id: 'github-token', labelKey: 'omc.section_github_token' },
@@ -75,11 +78,20 @@ export const OMC_SETTINGS_SECTIONS = [
 interface OmcSettingsSection {
   id: string;
   labelKey: MessageKey;
-  settings: readonly { id: string; labelKey: MessageKey }[];
+  isAdminOnly?: true;
+  settings: readonly { id: string; labelKey: MessageKey; isAdminOnly?: true }[];
 }
 
 export type OmcSettingsSectionId = (typeof OMC_SETTINGS_SECTIONS)[number]['id'];
 export type OmcSettingId = (typeof OMC_SETTINGS_SECTIONS)[number]['settings'][number]['id'];
+
+/** The sections and settings a role may change. */
+export function omcSettingsSectionsFor(role: Role) {
+  const isOffered = (entry: object) => can(role, 'administer') || !('isAdminOnly' in entry);
+  return OMC_SETTINGS_SECTIONS
+    .filter(isOffered)
+    .map(({ id, labelKey, settings }) => ({ id, labelKey, settings: settings.filter(isOffered) }));
+}
 
 export const omcSettingPath = (id: OmcSettingId | OmcSettingsSectionId): string => `/omc-settings#${id}`;
 
@@ -87,12 +99,13 @@ export const omcSettingPath = (id: OmcSettingId | OmcSettingsSectionId): string 
 export const omcSettingRowId = (id: OmcSettingId): string => `omc-setting-${id}`;
 
 /** Where an address leads: a section, or a setting and the section it is in. An unknown one opens the first section. */
-export function resolveOmcSettingsHash(hash: string): { sectionId: OmcSettingsSectionId; settingId?: OmcSettingId } {
+export function resolveOmcSettingsHash(hash: string, role: Role): { sectionId: OmcSettingsSectionId; settingId?: OmcSettingId } {
   const address = hash.replace(/^#/, '');
-  for (const section of OMC_SETTINGS_SECTIONS) {
+  const sections = omcSettingsSectionsFor(role);
+  for (const section of sections) {
     if (section.id === address) return { sectionId: section.id };
     const setting = section.settings.find((entry) => entry.id === address);
     if (setting) return { sectionId: section.id, settingId: setting.id };
   }
-  return { sectionId: OMC_SETTINGS_SECTIONS[0].id };
+  return { sectionId: sections[0].id };
 }

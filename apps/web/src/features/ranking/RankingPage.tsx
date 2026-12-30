@@ -29,6 +29,7 @@ import { useDocumentTitle } from '../../shared/hooks/useDocumentTitle';
 import { useVisibleNow } from '../../shared/hooks/useVisibleNow';
 import { useIsPhoneViewport } from '../../shared/hooks/useIsPhoneViewport';
 import { useIsRoutePollingActive } from '../../shared/performance/routeContract';
+import { useCan } from '../../shared/access/role';
 import { useI18n } from '../../shared/i18n';
 import type { MessageKey } from '../../shared/i18n/catalog';
 import { isDemoMode } from '../../shared/types/demoMode';
@@ -491,6 +492,7 @@ export const RankingPage: React.FC = () => {
 
   const status = statusQuery.data;
   const isReadOnly = isDemo || Boolean(status?.is_demo);
+  const canManage = useCan('administer') && !isReadOnly;
   const myClientId = leaderboard?.my_client_id || status?.client_id;
   const myEntry = leaderboard?.my_entry ?? null;
   const myNeighbor = leaderboard?.my_neighbor ?? null;
@@ -679,7 +681,7 @@ export const RankingPage: React.FC = () => {
 
   // The page's one finishing action follows where the seat stands.
   const primaryAction = (() => {
-    if (!status || isReadOnly) return null;
+    if (!status || !canManage) return null;
     switch (status.participation_state) {
       case 'not_joined':
         return (
@@ -839,7 +841,7 @@ export const RankingPage: React.FC = () => {
       {!isPhone && <span className={`${styles['seat-button-name']} glyph-label is-clipped`}>{status.display_name}</span>}
     </Button>
   ) : null;
-  const settingsAction = status && !isReadOnly ? (
+  const settingsAction = status && canManage ? (
     <ToolButton
       icon={<SettingOutlined />}
       label={t('ranking.action.manage')}
@@ -1028,7 +1030,7 @@ export const RankingPage: React.FC = () => {
         failedBoards={failedBoards}
         periodLabel={seatPeriodLabel || liveSeatPeriodLabel}
         myClientId={myClientId}
-        withdraw={status && !isReadOnly && canWithdrawRanking(status) ? withdraw : undefined}
+        withdraw={status && canManage && canWithdrawRanking(status) ? withdraw : undefined}
         onOpenBoard={openBoardFromSeat}
         onClose={handleCloseSeat}
         onWithdrawn={handleWithdrawnSeat}
@@ -1044,7 +1046,7 @@ export const RankingPage: React.FC = () => {
         onClose={handleCloseSpecialty}
       />
 
-      {status && !isReadOnly && (
+      {status && canManage && (
         <>
           <RankingJoinModal
             open={joinModalMode !== null}

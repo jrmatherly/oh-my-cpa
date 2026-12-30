@@ -1,6 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { api, apiErrorCode } from './shared/api/client';
 import { DEFAULT_SWR_STALE_TIME_MS, QUERY_KEYS } from './shared/api/queryKeys';
+import { can, canVisit, currentRole } from './shared/access/role';
 import { preloadDashboardCharts, preloadInsightsCharts, preloadTrendsCharts } from './shared/charts/lazyCharts';
 import {
   dashboardHeatmapSwr,
@@ -373,24 +374,26 @@ async function prefetchOmcSettingsData(ctx: RoutePrefetchContext): Promise<void>
       staleTime: DEFAULT_SWR_STALE_TIME_MS,
       meta: { silent: true },
     }),
-    ctx.queryClient.prefetchQuery({
-      queryKey: GITHUB_TOKEN_QUERY_KEY,
-      queryFn: api.getGitHubToken,
-      staleTime: DEFAULT_SWR_STALE_TIME_MS,
-      meta: { silent: true },
-    }),
-    ctx.queryClient.prefetchQuery({
-      queryKey: ['outbound-proxy'],
-      queryFn: api.getOutboundProxy,
-      staleTime: DEFAULT_SWR_STALE_TIME_MS,
-      meta: { silent: true },
-    }),
-    ctx.queryClient.prefetchQuery({
-      queryKey: ['management-system-data-retention'],
-      queryFn: api.getDataRetention,
-      staleTime: DEFAULT_SWR_STALE_TIME_MS,
-      meta: { silent: true },
-    }),
+    ...(can(currentRole(), 'administer') ? [
+      ctx.queryClient.prefetchQuery({
+        queryKey: GITHUB_TOKEN_QUERY_KEY,
+        queryFn: api.getGitHubToken,
+        staleTime: DEFAULT_SWR_STALE_TIME_MS,
+        meta: { silent: true },
+      }),
+      ctx.queryClient.prefetchQuery({
+        queryKey: ['outbound-proxy'],
+        queryFn: api.getOutboundProxy,
+        staleTime: DEFAULT_SWR_STALE_TIME_MS,
+        meta: { silent: true },
+      }),
+      ctx.queryClient.prefetchQuery({
+        queryKey: ['management-system-data-retention'],
+        queryFn: api.getDataRetention,
+        staleTime: DEFAULT_SWR_STALE_TIME_MS,
+        meta: { silent: true },
+      }),
+    ] : []),
     ctx.queryClient.prefetchQuery({
       queryKey: FONTS_QUERY_KEY,
       queryFn: api.getFonts,
@@ -408,12 +411,12 @@ async function prefetchSystemData(ctx: RoutePrefetchContext): Promise<void> {
       staleTime: DEFAULT_SWR_STALE_TIME_MS,
       meta: { silent: true },
     }),
-    ctx.queryClient.prefetchQuery({
+    ...(can(currentRole(), 'administer') ? [ctx.queryClient.prefetchQuery({
       queryKey: ['database-backup-automation'],
       queryFn: () => api.getDatabaseBackupAutomation(),
       staleTime: DEFAULT_SWR_STALE_TIME_MS,
       meta: { silent: true },
-    }),
+    })] : []),
   ];
   // /management/system aggregates live CPA health, plugins, and SQLite metrics;
   // skip it on speculative sidebar hover and fetch on direct navigation.
@@ -590,9 +593,9 @@ export function preloadRoute(path: string): void {
   void consoleRouteRegistry.preloadChunk(path);
 }
 
-/** Preloads route chunks and optional silent SWR telemetry queries on navigation intent. */
+/** Preloads route chunks and optional silent SWR telemetry queries on navigation intent. A page the role cannot open loads its code only. */
 export function warmRouteIntent(path: string, context?: RoutePrefetchContext): void {
-  consoleRouteRegistry.warmIntent(path, context);
+  consoleRouteRegistry.warmIntent(path, canVisit(currentRole(), path) ? context : undefined);
 }
 
 /** Resolves the app-internal route path from `window.location.pathname` respecting `basePath`. */
@@ -646,6 +649,7 @@ export function prefetchLandingRouteData(
   pathname = currentConsolePathname(),
   search = typeof window !== 'undefined' ? window.location.search : '',
 ): void {
+  if (!canVisit(currentRole(), pathname)) return;
   if (normalizeConsolePath(pathname) === '/trends') {
     const quotaQuery = trendsQuotaParamsFromSearch(search);
     void queryClient.prefetchQuery({

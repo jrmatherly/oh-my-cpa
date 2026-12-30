@@ -14,6 +14,7 @@ import { QUERY_KEYS } from '../../shared/api/queryKeys';
 import { useOptimisticClientKeyMutation } from '../../shared/hooks/useConfigMutations';
 import { invalidateQueriesSilently } from '../../shared/utils/progressSources';
 import { useT } from '../../shared/i18n';
+import { useCan } from '../../shared/access/role';
 import { ApiKeysList } from './components/ApiKeysList';
 import { buildKeyRecords, summarizeKeys, type ApiKeyRecord, type KeyUseFilter } from './components/keyOverview';
 import type { ClientAPIKeyItem, ClientKeyUsageItem } from '../../shared/types/providers';
@@ -54,6 +55,8 @@ interface EditorState {
   originalFingerprint: string;
   /** Last server-confirmed alias when the editor opened (or after a successful save). */
   confirmedAlias: string;
+  /** The key was added a moment ago and only its name failed to save. A role that reads masks cannot see it again. */
+  isJustCreated?: boolean;
 }
 
 const CLOSED_EDITOR: EditorState = {
@@ -97,12 +100,12 @@ export const ApiKeysPage: React.FC = () => {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const isPhone = useIsPhoneViewport();
+  const canOperate = useCan('operate');
+  const canAdminister = useCan('administer');
 
   const keysQuery = useQuery({
     // Its own cache entry, not the dashboard's: that one reads the masked list, and a
     // shared entry would let whichever page fetched first decide what the other sees.
-    // A mask here would not merely display wrong - the alias join below is by key text,
-    // so every name and every usage column would quietly empty out.
     queryKey: QUERY_KEYS.clientKeys('with-keys'),
     queryFn: () => api.getClientAPIKeys(true),
     staleTime: 30_000,
@@ -122,10 +125,11 @@ export const ApiKeysPage: React.FC = () => {
   const [isKeyVisible, setIsKeyVisible] = React.useState(false);
   const [isSavingEditor, setIsSavingEditor] = React.useState(false);
 
-  const currentApiKeys: string[] = React.useMemo(
-    () => (keysQuery.data?.keys ?? []).map((item) => item.key),
-    [keysQuery.data],
-  );
+  const currentKeys = React.useMemo(() => keysQuery.data?.keys ?? [], [keysQuery.data]);
+  // The key the editor is open on. Its text says nothing about which key it is while keys are masked.
+  const isEditedKey = (item: ClientAPIKeyItem) => (editor.originalFingerprint
+    ? item.fingerprint === editor.originalFingerprint
+    : item.key === editor.originalKey);
 
   const invalidateKeyReaders = React.useCallback(async () => {
     await Promise.all([
@@ -169,8 +173,8 @@ export const ApiKeysPage: React.FC = () => {
 
   const openKeyEditor = React.useCallback(
     (index: number) => {
-      const key = currentApiKeys[index] ?? '';
-      const stored = keysQuery.data?.keys?.find((item) => item.key === key);
+      const stored = currentKeys.find((item) => item.index === index);
+      const key = stored?.key ?? '';
       const alias = stored?.alias ?? '';
       setEditor({
         isOpen: true,
@@ -183,7 +187,7 @@ export const ApiKeysPage: React.FC = () => {
       setAliasInput(alias);
       setIsKeyVisible(false);
     },
-    [currentApiKeys, keysQuery.data],
+    [currentKeys],
   );
 
   /**
@@ -194,8 +198,7 @@ export const ApiKeysPage: React.FC = () => {
    * rather than closing over a change that was not saved.
    */
   const saveKeyAlias = React.useCallback(
-    async (key: string, alias: string): Promise<boolean> => {
-      const stored = keysQuery.data?.keys?.find((item) => item.key === key);
+    async (stored: ClientAPIKeyItem | undefined, alias: string): Promise<boolean> => {
       if (!stored?.usage_fingerprint) {
         toast.error(t('keys.alias_save_failed'));
         return false;
@@ -210,7 +213,7 @@ export const ApiKeysPage: React.FC = () => {
               ? {
                   ...current,
                   keys: current.keys.map((item) =>
-                    item.key === key ? { ...item, alias: alias || undefined } : item,
+                    item.fingerprint === stored.fingerprint ? { ...item, alias: alias || undefined } : item,
                   ),
                 }
               : current,
@@ -229,7 +232,7 @@ export const ApiKeysPage: React.FC = () => {
               ? {
                   ...current,
                   keys: current.keys.map((item) =>
-                    item.key === key ? { ...item, alias: previousAlias } : item,
+                    item.fingerprint === stored.fingerprint ? { ...item, alias: previousAlias } : item,
                   ),
                 }
               : current,
@@ -247,7 +250,7 @@ export const ApiKeysPage: React.FC = () => {
         return false;
       }
     },
-    [keysQuery.data, toast, queryClient, t, invalidateKeyReaders],
+    [toast, queryClient, t, invalidateKeyReaders],
   );
 
   const handleSaveKey = async () => {
@@ -261,18 +264,19 @@ export const ApiKeysPage: React.FC = () => {
       toast.error(t('keys.rename_too_long', { n: MAX_ALIAS_LENGTH }));
       return;
     }
-    if (currentApiKeys.some((key, index) => key === trimmedKey && index !== editor.index)) {
+    const isValueKept = editor.index !== null && editor.originalKey === trimmedKey;
+    if (!isValueKept && currentKeys.some((item) => item.key === trimmedKey && item.index !== editor.index)) {
       toast.error(t('keys.duplicate'));
       return;
     }
 
     setIsSavingEditor(true);
     try {
-      if (editor.index !== null && editor.originalKey === trimmedKey) {
+      if (isValueKept) {
         // The name is the only thing that can have changed. Nothing about the key's value
         // moves, so CPA's configuration document is not touched at all.
         if (trimmedAlias !== editor.confirmedAlias) {
-          if (!(await saveKeyAlias(trimmedKey, trimmedAlias))) return;
+          if (!(await saveKeyAlias(currentKeys.find(isEditedKey), trimmedAlias))) return;
         }
         closeEditor();
         return;
@@ -281,14 +285,9 @@ export const ApiKeysPage: React.FC = () => {
       let res: { index: number; fingerprint?: string; usage_fingerprint?: string };
       try {
         if (editor.index !== null) {
-          const liveItems = keysQuery.data?.keys ?? [];
-          const currentIndex = liveItems.findIndex(
-            (item) =>
-              (editor.originalFingerprint && item.fingerprint === editor.originalFingerprint) ||
-              (!editor.originalFingerprint && item.key === editor.originalKey),
-          );
+          const currentIndex = currentKeys.findIndex(isEditedKey);
           const pinnedFingerprint =
-            editor.originalFingerprint || (currentIndex >= 0 ? liveItems[currentIndex]?.fingerprint : '');
+            editor.originalFingerprint || (currentIndex >= 0 ? currentKeys[currentIndex]?.fingerprint : '');
           if (currentIndex < 0 || !pinnedFingerprint) {
             toast.warning(t('keys.rename_conflict'));
             await invalidateQueriesSilently(queryClient, { queryKey: QUERY_KEYS.clientKeysPrefix });
@@ -317,7 +316,7 @@ export const ApiKeysPage: React.FC = () => {
           ? keysQuery.data?.keys?.find((item) => item.usage_fingerprint === res.usage_fingerprint)
           : undefined;
         const previousEntry = editor.originalKey
-          ? keysQuery.data?.keys?.find((item) => item.key === editor.originalKey)
+          ? currentKeys.find(isEditedKey)
           : undefined;
         const confirmedForNewKey = targetEntry?.alias ?? '';
         const fingerprint = res.usage_fingerprint;
@@ -332,6 +331,7 @@ export const ApiKeysPage: React.FC = () => {
               originalKey: trimmedKey,
               originalFingerprint: res.fingerprint ?? '',
               confirmedAlias: confirmedForNewKey,
+              isJustCreated: editor.index === null,
             });
             return;
           }
@@ -346,6 +346,7 @@ export const ApiKeysPage: React.FC = () => {
               originalKey: trimmedKey,
               originalFingerprint: res.fingerprint ?? '',
               confirmedAlias: confirmedForNewKey,
+              isJustCreated: editor.index === null,
             });
             return;
           }
@@ -397,10 +398,10 @@ export const ApiKeysPage: React.FC = () => {
 
   const formatUsageTime = React.useCallback((ms: number) => dayjs(ms).format('YYYY-MM-DD HH:mm:ss'), [timeZone]);
 
-  const keyCount = currentApiKeys.length;
+  const keyCount = currentKeys.length;
   const records = React.useMemo(
-    () => buildKeyRecords(currentApiKeys, keysQuery.data?.keys, usageByFingerprint),
-    [currentApiKeys, keysQuery.data, usageByFingerprint],
+    () => buildKeyRecords(currentKeys, usageByFingerprint),
+    [currentKeys, usageByFingerprint],
   );
   // Traffic is joined by fingerprint, which the key read carries; until both are in, a use tile
   // would count every key as idle.
@@ -416,6 +417,7 @@ export const ApiKeysPage: React.FC = () => {
   const isFiltered = useFilter !== 'all' || searchQuery.trim() !== '';
   const isBlocked = keysQuery.isError && !keysQuery.data;
   const isEditing = editor.index !== null;
+  const canChangeKey = canAdminister || !isEditing;
   const isValueChanged = isEditing && keyInput.trim() !== '' && keyInput.trim() !== editor.originalKey;
   const canWrite = Boolean(keysQuery.data);
 
@@ -436,7 +438,7 @@ export const ApiKeysPage: React.FC = () => {
     </SummaryStrip>
   ) : undefined;
 
-  const addButton = (
+  const addButton = canOperate && (
     <Button
       variant="primary"
       icon={<PlusOutlined />}
@@ -451,16 +453,7 @@ export const ApiKeysPage: React.FC = () => {
     <div className="terminal-page terminal-page-stack keys-page">
       <PageHeader
         title={t('keys.title')}
-        mobileActions={(
-          <>
-            {addButton}
-          </>
-        )}
-        actions={(
-          <>
-            {addButton}
-          </>
-        )}
+        actions={addButton}
       >
         {/* On a phone the use tiles below state the same counts, one line further down. */}
         {!isPhone && summary}
@@ -537,8 +530,8 @@ export const ApiKeysPage: React.FC = () => {
         formatTime={formatUsageTime}
         isBusy={false}
         isReadOnly={false}
-        onEdit={openKeyEditor}
-        onDelete={(record) => void handleDeleteRecord(record)}
+        onEdit={canOperate ? openKeyEditor : undefined}
+        onDelete={canOperate ? (record) => void handleDeleteRecord(record) : undefined}
         onViewRequests={viewRequestsFor}
       />
 
@@ -580,7 +573,7 @@ export const ApiKeysPage: React.FC = () => {
               autoFocus
             />
           </Field>
-          <Field label={t('keys.modal_label')} htmlFor="gateway-key-value" required>
+          {(canChangeKey || editor.isJustCreated) && <Field label={t('keys.modal_label')} htmlFor="gateway-key-value" extra={canAdminister ? undefined : t('keys.copy_now')} required>
             <div className={styles['secret-field']}>
               <SecretInput
                 id="gateway-key-value"
@@ -590,9 +583,10 @@ export const ApiKeysPage: React.FC = () => {
                 onPressEnter={() => void handleSaveKey()}
                 isVisible={isKeyVisible}
                 onVisibleChange={setIsKeyVisible}
+                readOnly={!canChangeKey}
                 className="config-mono-input"
               />
-              <ToolButton
+              {canChangeKey && <ToolButton
                 variant="ghost"
                 icon={<SyncOutlined />}
                 label={t('cfg.api_keys_generate')}
@@ -600,10 +594,10 @@ export const ApiKeysPage: React.FC = () => {
                   setKeyInput(generateGatewayKey());
                   setIsKeyVisible(true);
                 }}
-              />
+              />}
               <CopyButton size="default" text={keyInput.trim()} label={t('cfg.api_keys_copy')} disabled={!keyInput.trim()} />
             </div>
-          </Field>
+          </Field>}
           {isValueChanged && (
             <Notice tone="warning" title={t('keys.value_change_warning')} />
           )}

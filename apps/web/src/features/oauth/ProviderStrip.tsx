@@ -48,7 +48,8 @@ export interface ProviderStripProps {
   warmupAttention?: number;
   active: string;
   onChange: (provider: string) => void;
-  onConnect: () => void;
+  /** Absent for a role that may not sign an account in. */
+  onConnect?: () => void;
   pluginLogos?: PluginOAuthLogos;
   pluginTitles?: ReadonlyMap<string, string>;
   reorder: {
@@ -130,10 +131,10 @@ export function ProviderStrip(props: ProviderStripProps) {
           onChange(provider);
           setIsOpen(false);
         }}
-        onConnect={() => {
+        onConnect={props.onConnect && (() => {
           setIsOpen(false);
-          props.onConnect();
-        }}
+          props.onConnect?.();
+        })}
       />
     </AppModal>
   );
@@ -242,10 +243,12 @@ function ProviderList({
         ))}
       </RowReorder>
       {needle && shown.length === 0 && <p className={styles.none}>{t('omc.fleet_no_provider')}</p>}
-      <button type="button" className={styles.connect} onClick={onConnect}>
-        <PlusOutlined aria-hidden />
-        <span className="glyph-label">{t('omc.fleet_connect_provider')}</span>
-      </button>
+      {onConnect && (
+        <button type="button" className={styles.connect} onClick={onConnect}>
+          <PlusOutlined aria-hidden />
+          <span className="glyph-label">{t('omc.fleet_connect_provider')}</span>
+        </button>
+      )}
     </div>
   );
 }

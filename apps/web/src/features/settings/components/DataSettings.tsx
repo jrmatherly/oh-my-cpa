@@ -5,6 +5,7 @@ import { SettingsGroup } from '../../../shared/components/common/SettingsGroup';
 import { Switch } from '../../../shared/components/common/Switch';
 import { LoadFailure, useToast } from '../../../shared/components/feedback';
 import { usePreference } from '../../../shared/hooks/usePreference';
+import { useCan } from '../../../shared/access/role';
 import { useT } from '../../../shared/i18n';
 import { invalidateSwrScopes } from '../../../shared/performance/swrContract';
 import { omcSettingRowId } from '../../../shared/types/omcSettings';
@@ -24,6 +25,7 @@ const PRICING_SYNC_INTERVALS = [0, 1, 6, 12, 24, 72, 168] as const;
 /** What the server keeps current on its own, and how long it keeps what it recorded. */
 export function DataSettings() {
   const t = useT();
+  const canAdminister = useCan('administer');
   const quota = usePreference<QuotaAutoRefreshSettings>(
     QUOTA_AUTO_REFRESH_PREFERENCE,
     DEFAULT_QUOTA_AUTO_REFRESH,
@@ -61,7 +63,7 @@ export function DataSettings() {
         )}
       />
       <PricingSyncRow />
-      <DataRetentionRow />
+      {canAdminister && <DataRetentionRow />}
     </SettingsGroup>
   );
 }

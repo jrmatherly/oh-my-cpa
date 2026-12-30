@@ -198,13 +198,15 @@ export function GroupHead({ group, pluginLogos, selectedKeys, isSelecting, actio
       } : undefined}
     >
       <span className={cn(styles.lead, 'select-reveal')} data-hidden={isSelecting ? undefined : ''}>
-        <Checkbox
-          checked={selectable.length > 0 && selectedCount === selectable.length}
-          indeterminate={selectedCount > 0 && selectedCount < selectable.length}
-          disabled={selectable.length === 0}
-          onCheckedChange={(checked) => actions.onSelect(selectable, checked)}
-          aria-label={t('omc.section_select', { provider: group.title })}
-        />
+        {!actions.isReadOnly && (
+          <Checkbox
+            checked={selectable.length > 0 && selectedCount === selectable.length}
+            indeterminate={selectedCount > 0 && selectedCount < selectable.length}
+            disabled={selectable.length === 0}
+            onCheckedChange={(checked) => actions.onSelect(selectable, checked)}
+            aria-label={t('omc.section_select', { provider: group.title })}
+          />
+        )}
       </span>
       <span className={styles['group-identity']}>
         <BrandTile size={26} aria-hidden="true">
@@ -306,7 +308,7 @@ function CredentialRow({ record, isSelected, isSelecting, hasHandle, nowMS, acti
       >
         {/* Mounted while hidden, so the checkbox column can open and close around it. */}
         <div className={cn(styles.lead, 'select-reveal')} data-hidden={isSelecting ? undefined : ''}>
-          <SelectBox record={record} isSelected={isSelected} isBusy={facts.isBusy} actions={actions} />
+          {!actions.isReadOnly && <SelectBox record={record} isSelected={isSelected} isBusy={facts.isBusy} actions={actions} />}
         </div>
         <div className={styles.who}>
           <CredentialName record={record} facts={facts} isRenaming={isRenaming} onRename={() => setIsRenaming(true)} onRenamed={() => setIsRenaming(false)} actions={actions} />

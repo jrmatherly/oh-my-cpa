@@ -621,10 +621,14 @@ type loginRequest struct {
 	Remember bool `json:"remember"`
 }
 
-// AuthSessionResponseDTO reports the current console authentication state.
+// AuthSessionResponseDTO reports the current console authentication state. Role, Name
+// and Identity describe the signed-in caller and are absent when nobody is signed in.
 type AuthSessionResponseDTO struct {
-	Authenticated bool `json:"authenticated"`
-	Demo          bool `json:"demo,omitempty"`
+	Authenticated bool        `json:"authenticated"`
+	Role          access.Role `json:"role,omitempty"`
+	Name          string      `json:"name,omitempty"`
+	Identity      string      `json:"identity,omitempty"`
+	Demo          bool        `json:"demo,omitempty"`
 }
 
 // HealthzResponseDTO reports service, database, and CPA management API readiness.
@@ -720,7 +724,9 @@ func (h *Handler) login(writer http.ResponseWriter, request *http.Request) {
 			writeInternalError(writer, err)
 			return
 		}
-		writeJSON(writer, http.StatusOK, AuthSessionResponseDTO{Authenticated: true, Demo: true})
+		reply := signedInAs(access.ManagementKey)
+		reply.Demo = true
+		writeJSON(writer, http.StatusOK, reply)
 		return
 	}
 	if !h.auth.KeyMatches(payload.Password) {
@@ -744,7 +750,7 @@ func (h *Handler) login(writer http.ResponseWriter, request *http.Request) {
 		writeInternalError(writer, err)
 		return
 	}
-	writeJSON(writer, http.StatusOK, AuthSessionResponseDTO{Authenticated: true})
+	writeJSON(writer, http.StatusOK, signedInAs(access.ManagementKey))
 }
 
 // @Summary Check console session
@@ -756,7 +762,8 @@ func (h *Handler) login(writer http.ResponseWriter, request *http.Request) {
 // @Router /auth/session [get]
 func (h *Handler) session(writer http.ResponseWriter, request *http.Request) {
 	writer.Header().Set("Cache-Control", "no-store")
-	if _, ok := h.actorOf(request); !ok {
+	actor, ok := h.actorOf(request)
+	if !ok {
 		if h.cfg.IsDemoMode && h.auth != nil {
 			// The demonstration is open to anyone who opens the link, so the session it
 			// needs is issued on first sight rather than behind a credential a visitor
@@ -766,13 +773,15 @@ func (h *Handler) session(writer http.ResponseWriter, request *http.Request) {
 				writeInternalError(writer, err)
 				return
 			}
-			writeJSON(writer, http.StatusOK, AuthSessionResponseDTO{Authenticated: true, Demo: true})
+			reply := signedInAs(access.ManagementKey)
+			reply.Demo = true
+			writeJSON(writer, http.StatusOK, reply)
 			return
 		}
 		writeJSON(writer, http.StatusOK, AuthSessionResponseDTO{Authenticated: false})
 		return
 	}
-	writeJSON(writer, http.StatusOK, AuthSessionResponseDTO{Authenticated: true})
+	writeJSON(writer, http.StatusOK, signedInAs(actor))
 }
 
 // @Summary Sign out of the console

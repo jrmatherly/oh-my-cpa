@@ -136,6 +136,7 @@ A script that other scripts or tests import guards its command with `isEntryPoin
 - `preferences-fixture.mjs`: Frontend fixture builder backed by `contracts/preferences.json`.
 - `ranking.mjs`: Fake ranking service server and acceptance flow for the Usage Ranking view.
 - `request-list.mjs`: Acceptance checks for Usage Events request list filtering and secret masking.
+- `roles.mjs`: What each console role may open and use, checked on the built console for Admin, Operator and Auditor.
 - `system-updater-fixture.d.mts`: TypeScript types for `system-updater-fixture.mjs`.
 - `system-updater-fixture.mjs`: Frontend fixture builder backed by `contracts/system-updater.json`.
 - `tooltip-hover.mjs`: Acceptance checks that a hint stays readable while a real pointer rests on it and that Escape dismisses it.

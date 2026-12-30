@@ -98,8 +98,9 @@ export interface FleetToolbarProps {
   onLayout: (layout: OAuthWorkspaceLayout) => void;
   /** Whether a choice of credentials is under way; the select tool starts one and clears it. */
   isSelecting: boolean;
-  onSelecting: () => void;
-  refresh: {
+  /** Absent for a role that only reads, like `refresh`. */
+  onSelecting?: () => void;
+  refresh?: {
     filtered: number;
     page: number;
     all: number;
@@ -247,7 +248,7 @@ export function FleetToolbar({
             </DropdownMenuRadioGroup>
           </DropdownMenuContent>
         </DropdownMenu>
-        <ToolButton
+        {onSelecting && <ToolButton
           icon={<CheckSquareOutlined />}
           label={t('omc.fleet_action_select')}
           variant={isSelecting ? 'active' : 'secondary'}
@@ -255,7 +256,7 @@ export function FleetToolbar({
           disabled={!isViewLoaded}
           onClick={onSelecting}
           data-testid="oauth-select-mode"
-        />
+        />}
       </div>
       <div className={cn(styles.tools, styles['view-tools'])}>
         <Segmented<OAuthWorkspaceLayout>
@@ -269,7 +270,7 @@ export function FleetToolbar({
           data-testid="oauth-layout-toggle"
         />
         {/* The main segment refreshes what the workspace is showing; the caret offers the other scopes. */}
-        <ButtonGroup>
+        {refresh && <ButtonGroup>
           {/* Fetching quota is a call to every provider in scope, so the button says what it does; a
               phone's line also holds the verdicts, so there it is the glyph its tooltip names. */}
           <Tooltip title={t('omc.refresh_quota_count', { n: refresh.filtered })}>
@@ -304,7 +305,7 @@ export function FleetToolbar({
               </DropdownMenuGroup>
             </DropdownMenuContent>
           </DropdownMenu>
-        </ButtonGroup>
+        </ButtonGroup>}
       </div>
     </div>
     </div>

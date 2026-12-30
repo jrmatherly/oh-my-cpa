@@ -26,6 +26,7 @@ import {
   type ThemePreferences,
 } from './themePreference';
 import { themePaletteCssVariables } from './themeConfig';
+import { useCan } from '../access/role';
 import { usePreference } from '../hooks/usePreference';
 import { parseThemePreferences, THEME_PREFERENCE_KEY } from './themePreference';
 import { isDemoMode } from '../types/demoMode';
@@ -451,7 +452,14 @@ export const ThemeServerSync: React.FC = () => {
   // therefore stays in this browser, and nothing is pushed or adopted. Pushing anyway left a
   // visitor who had changed the theme once marked dirty for good, so every later page load
   // repeated the refused write and opened with its error toast.
-  const isBrowserOnly = isDemoMode();
+  // A role that only reads keeps its theme in this browser as well.
+  const canSave = useCan('operate');
+  const isBrowserOnly = isDemoMode() || !canSave;
+
+  // Nothing may stay marked as unsent, or the next person who can save would send it.
+  React.useEffect(() => {
+    if (!canSave && isDirty) setDirty(false);
+  }, [canSave, isDirty, setDirty]);
 
   /**
    * Writes the preference and clears the flag only when the deployment has accepted it.

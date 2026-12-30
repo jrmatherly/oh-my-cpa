@@ -11,6 +11,7 @@ import { RefreshButton } from '../../shared/components/common/RefreshButton';
 import { StatTiles } from '../../shared/components/common/StatTiles';
 import { StatusLabel, type StatusTone } from '../../shared/components/common/StatusLabel';
 
+import { useCan } from '../../shared/access/role';
 import { useT } from '../../shared/i18n';
 import { LobeIcon } from '../../shared/components/LobeIcon';
 import { getProviderDefaultIcon } from '../../shared/types/providerIconIds';
@@ -91,6 +92,8 @@ const SORT_LABELS: Record<ApiConnectionSortKey, MessageKey> = {
 export const ApiConnectionsPage: React.FC = () => {
   const t = useT();
   const isPhone = useIsPhoneViewport();
+  const canOperate = useCan('operate');
+  const canAdminister = useCan('administer');
   const timeZone = useTimeZone();
   const toast = useToast();
   const queryClient = useQueryClient();
@@ -262,8 +265,8 @@ export const ApiConnectionsPage: React.FC = () => {
     const next = new URLSearchParams(searchParams);
     next.delete('action');
     replaceSearchParamsPreservingHash(next);
-    handleOpenCreateOwned();
-  }, [handleOpenCreateOwned, replaceSearchParamsPreservingHash, searchParams]);
+    if (canAdminister) handleOpenCreateOwned();
+  }, [canAdminister, handleOpenCreateOwned, replaceSearchParamsPreservingHash, searchParams]);
   const addressedConnection = searchParams.get('provider');
   React.useEffect(() => {
     if (!addressedConnection) return;
@@ -278,8 +281,8 @@ export const ApiConnectionsPage: React.FC = () => {
     const next = new URLSearchParams(searchParams);
     next.delete('provider');
     replaceSearchParamsPreservingHash(next);
-    if (matched) handleOpenEdit(matched);
-  }, [addressedConnection, apiConnections, handleOpenEdit, isApiConnectionDrawerOpen, isFetchingApiConnections, isPlaintextReady, replaceSearchParamsPreservingHash, searchParams]);
+    if (matched && canAdminister) handleOpenEdit(matched);
+  }, [addressedConnection, apiConnections, canAdminister, handleOpenEdit, isApiConnectionDrawerOpen, isFetchingApiConnections, isPlaintextReady, replaceSearchParamsPreservingHash, searchParams]);
 
   // Family labels and the picker's options both come from the family registry, so a
   // family the console manages cannot appear in one and not the other.
@@ -328,7 +331,7 @@ export const ApiConnectionsPage: React.FC = () => {
 
   // An API connection has a balance to refresh once it is enabled and the server can read it:
   // DeepSeek and OpenCode Go always, OpenRouter once its management key is stored.
-  const hasConnectionBalances = balancesByConnectionId.size > 0;
+  const canRefreshBalances = canOperate && balancesByConnectionId.size > 0;
 
   const handleRefreshAllBalances = async () => {
     if (refreshBalancesMutation.isPending) return;
@@ -491,21 +494,21 @@ export const ApiConnectionsPage: React.FC = () => {
     <div className="terminal-page terminal-page-stack api-connections-page">
       <PageHeader
         title={t('pro.connections_title')}
-        mobileActions={(
+        mobileActions={(canRefreshBalances || canAdminister) && (
           <>
-            {hasConnectionBalances && (
+            {canRefreshBalances && (
               <RefreshButton
                 label={t('pro.refresh_balances')}
                 isRefreshing={refreshBalancesMutation.isPending}
                 onRefresh={() => void handleRefreshAllBalances()}
               />
             )}
-            <Button variant="primary" icon={<PlusOutlined />} onClick={handleOpenCreateOwned}>{t('pro.add_connection')}</Button>
+            {canAdminister && <Button variant="primary" icon={<PlusOutlined />} onClick={handleOpenCreateOwned}>{t('pro.add_connection')}</Button>}
           </>
         )}
-        actions={(
+        actions={(canRefreshBalances || canAdminister) && (
           <>
-            {hasConnectionBalances && (
+            {canRefreshBalances && (
               <RefreshButton
                 label={t('pro.refresh_balances')}
                 isRefreshing={refreshBalancesMutation.isPending}
@@ -514,9 +517,11 @@ export const ApiConnectionsPage: React.FC = () => {
             )}
             {/* Creating an API connection writes the gateway's configuration, which the demonstration
                 refuses; the drawer still opens so the form can be read. */}
-            <Button variant="primary" icon={<PlusOutlined />} onClick={handleOpenCreateOwned}>
-              {t('pro.add_connection')}
-            </Button>
+            {canAdminister && (
+              <Button variant="primary" icon={<PlusOutlined />} onClick={handleOpenCreateOwned}>
+                {t('pro.add_connection')}
+              </Button>
+            )}
           </>
         )}
       >
@@ -630,9 +635,9 @@ export const ApiConnectionsPage: React.FC = () => {
         deepSeekHolidays={balancesQuery.data?.deepseek_holidays}
         refreshingBalanceIds={effectiveRefreshingBalanceIds}
         balanceKeyPins={balanceKeyPins.pins}
-        onPinBalanceKey={balanceKeyPins.isReady ? balanceKeyPins.pin : undefined}
-        onUnpinBalanceKey={balanceKeyPins.isReady ? balanceKeyPins.unpin : undefined}
-        onRefreshBalance={(apiConnection) => void handleRefreshConnectionBalance(apiConnection)}
+        onPinBalanceKey={canOperate && balanceKeyPins.isReady ? balanceKeyPins.pin : undefined}
+        onUnpinBalanceKey={canOperate && balanceKeyPins.isReady ? balanceKeyPins.unpin : undefined}
+        onRefreshBalance={canOperate ? (apiConnection) => void handleRefreshConnectionBalance(apiConnection) : undefined}
         onToggleBalance={handleToggleBalance}
         providerIcons={providerIcons}
         pluginLogos={pluginLogos}
@@ -677,7 +682,7 @@ export const ApiConnectionsPage: React.FC = () => {
           setTargetApiConnectionForIcon(apiConnection);
         }}
         onRename={renameApiConnection}
-        onMove={apiConnectionOrder.loaded ? apiConnectionOrder.move : undefined}
+        onMove={canOperate && apiConnectionOrder.loaded ? apiConnectionOrder.move : undefined}
       />
 
       <DeferredMount isActive={isApiConnectionDrawerOpen}>

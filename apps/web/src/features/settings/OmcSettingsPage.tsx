@@ -10,10 +10,11 @@ import {
   NodeIndexOutlined,
   UpgradeOutlined,
 } from '../../shared/components/icons';
+import { useRole } from '../../shared/access/role';
 import { useT } from '../../shared/i18n';
 import {
-  OMC_SETTINGS_SECTIONS,
   omcSettingRowId,
+  omcSettingsSectionsFor,
   resolveOmcSettingsHash,
   type OmcSettingsSectionId,
 } from '../../shared/types/omcSettings';
@@ -45,9 +46,11 @@ const SECTIONS: Record<OmcSettingsSectionId, { icon: React.ReactNode; Content: R
 export function OmcSettingsPage() {
   const t = useT();
   const navigate = useNavigate();
+  const role = useRole();
   const { hash, key: visit } = useLocation();
-  const { sectionId, settingId } = resolveOmcSettingsHash(hash);
-  const index = OMC_SETTINGS_SECTIONS.findIndex((section) => section.id === sectionId);
+  const { sectionId, settingId } = resolveOmcSettingsHash(hash, role);
+  const sections = omcSettingsSectionsFor(role);
+  const index = sections.findIndex((section) => section.id === sectionId);
   const entrance = useSectionEntrance(index);
   const mainRef = React.useRef<HTMLDivElement>(null);
   const { Content } = SECTIONS[sectionId];
@@ -111,7 +114,7 @@ export function OmcSettingsPage() {
       <PageHeader title={t('omc.title')} />
       <Workbench
         label={t('omc.sections_aria')}
-        sections={OMC_SETTINGS_SECTIONS.map(({ id, labelKey }) => ({ id, label: t(labelKey), icon: SECTIONS[id].icon }))}
+        sections={sections.map(({ id, labelKey }) => ({ id, label: t(labelKey), icon: SECTIONS[id].icon }))}
         currentId={sectionId}
         onSelect={openSection}
       >
@@ -120,7 +123,7 @@ export function OmcSettingsPage() {
             level="section"
             as="h2"
             className="workbench-heading is-rail-named"
-            title={t(OMC_SETTINGS_SECTIONS[index].labelKey)}
+            title={t(sections[index].labelKey)}
           />
           <div key={sectionId} className="workbench-section" data-enter={entrance}>
             <Content />

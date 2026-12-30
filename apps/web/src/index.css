@@ -2345,6 +2345,10 @@ button.app-menu-group-title { position: relative; cursor: pointer; }
 /* Neutral, not amber: amber is the console's warning hue, and this star is a count. */
 .header-star-icon { color: var(--fg-2); }
 .header-star-count { display: inline-flex; align-items: center; gap: 4px; margin-inline-start: 8px; color: var(--fg-2); font-variant-numeric: tabular-nums; }
+/* Who is signed in, beside Sign out. A long name gives way, the role never does. */
+.header-person { flex-wrap: nowrap; column-gap: 8px; max-width: 220px; font-size: var(--text-caption); white-space: nowrap; }
+.app-header-actions > .header-person { margin-inline: 4px; }
+.header-person b { display: block; overflow: hidden; text-overflow: ellipsis; }
 .app-header-divider { flex: none; width: 1px; height: 16px; margin: 0 2px; background: var(--border); }
 /* The demonstration's marker. It borrows the credential card's own badge language -
    accent text on the surface with a border edge - rather than introducing a hue, so it

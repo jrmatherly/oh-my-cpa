@@ -26,6 +26,7 @@ import {
   ThunderboltOutlined,
 } from '../../../shared/components/icons';
 import { api, describeError } from '../../../shared/api/client';
+import { useCan } from '../../../shared/access/role';
 import { useT } from '../../../shared/i18n';
 import {
   AUDIT_CATEGORIES,
@@ -171,6 +172,7 @@ export const AuditTrail: React.FC<AuditTrailProps> = ({ title, filters, onFilter
   const isRouteActive = useIsRouteActive();
   const isPhone = useIsPhoneViewport();
   const [searchDraft, setSearchDraft] = React.useState(filters.search);
+  const canExport = useCan('export-audit');
   const [isExporting, setIsExporting] = React.useState(false);
   const [openId, setOpenId] = React.useState<number>();
   const filtersRef = React.useRef(filters);
@@ -354,7 +356,7 @@ export const AuditTrail: React.FC<AuditTrailProps> = ({ title, filters, onFilter
     },
   ];
 
-  const exportButton = (
+  const exportButton = canExport && (
     <ToolButton
       icon={<DownloadOutlined />}
       label={t('audit.export')}

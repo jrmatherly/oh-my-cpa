@@ -7,6 +7,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError, apiErrorCode, describeError } from '../../shared/api/client';
 import { DEFAULT_SWR_STALE_TIME_MS } from '../../shared/api/queryKeys';
 import { useIsRouteActive, useIsRoutePollingActive } from '../../shared/performance/routeContract';
+import { useCan } from '../../shared/access/role';
 import { useT } from '../../shared/i18n';
 import type { MessageKey, TFunc } from '../../shared/i18n/catalog';
 import { AppModal } from '../../shared/components/common/AppModal';
@@ -112,6 +113,7 @@ export function RoutingPage() {
   const toast = useToast();
   const queryClient = useQueryClient();
   const isPhone = useIsPhoneViewport();
+  const canOperate = useCan('operate');
   const isRouteActive = useIsRouteActive();
   const isPollingActive = useIsRoutePollingActive();
 
@@ -486,8 +488,8 @@ export function RoutingPage() {
               weights={draft.weights}
               preview={preview}
               isLens={lens !== null}
-              canDrag={!isPhone && !isEditingDisabled}
-              disabled={isEditingDisabled}
+              canDrag={canOperate && !isPhone && !isEditingDisabled}
+              disabled={!canOperate || isEditingDisabled}
               landedKey={landedKey}
               entry={(
                 <SearchSelect
@@ -524,9 +526,9 @@ export function RoutingPage() {
             settings={draft.settings}
             cooldownStatusDraft={cooldownStatusDraft}
             onCooldownStatusDraftChange={setCooldownStatusDraft}
-            disabled={isEditingDisabled}
+            disabled={!canOperate || isEditingDisabled}
             onChange={(settings) => setDraft({ ...draft, settings })}
-            onOpenReleaseSession={() => setIsReleaseSessionOpen(true)}
+            onOpenReleaseSession={canOperate ? () => setIsReleaseSessionOpen(true) : undefined}
           />
         </aside>
       </div>

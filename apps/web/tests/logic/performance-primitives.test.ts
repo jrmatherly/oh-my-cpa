@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import React from 'react';
 import { MutationObserver, QueryClient, QueryObserver } from '@tanstack/react-query';
-import { test } from 'vitest';
+import { test, vi } from 'vitest';
 import { lineSlotChildren } from '../../src/shared/components/ui/line-slot.tsx';
 
 import { ApiError } from '../../src/shared/api/client.ts';
@@ -83,7 +83,9 @@ import {
   prefetchLandingRouteData,
   retryTrendsQuery,
   trendsQuotaParamsFromSearch,
+  warmRouteIntent,
 } from '../../src/routePreload.ts';
+import { setRole } from '../../src/shared/access/role.ts';
 import { readTrendsView, trendsQuotaParams } from '../../src/features/trends/trendsLogic.ts';
 import { buildNavGroupSpecs } from '../../src/shared/types/sidebarNav.ts';
 import { dashboardHeatmapSwr } from '../../src/features/dashboard/components/dashboardQueries.ts';
@@ -1762,6 +1764,18 @@ test('trendsQuotaParamsFromSearch matches readTrendsView + trendsQuotaParams and
   assert.equal(retryTrendsQuery(0, new Error('transient 500')), true);
   assert.equal(retryTrendsQuery(2, new Error('transient 500')), false);
   assert.equal(retryTrendsQuery(0, new ApiError('uncaptured', 404, { code: 'demo_uncaptured' })), false);
+});
+
+test('warming a page a role cannot open loads its code and none of its data', () => {
+  const warmed: [string, boolean][] = [];
+  const spy = vi.spyOn(consoleRouteRegistry, 'warmIntent').mockImplementation((path, context) => { warmed.push([path, context !== undefined]); });
+  const warm = (path: string) => warmRouteIntent(path, { queryClient: new QueryClient(), pathname: path, timeZone: 'UTC' });
+  warm('/config');
+  setRole('auditor');
+  warm('/config');
+  warm('/audit');
+  spy.mockRestore();
+  assert.deepEqual(warmed, [['/config', true], ['/config', false], ['/audit', true]]);
 });
 
 test('settlePendingRouteLoaders stays pending until in-flight imports settle and drains handled rejections cleanly', async () => {

@@ -189,6 +189,7 @@ export default {
   'keys.modal_title_add': 'Add API key',
   'keys.modal_title_edit': 'Edit API key',
   'keys.create': 'Create key',
+  'keys.copy_now': 'Copy this key now. Your role can\'t show it again.',
   'keys.value_change_warning': 'Changing the value revokes it at once for every client still using the old one.',
   'keys.col_name': 'Name',
   'keys.col_last_used': 'Last used',
