@@ -2,7 +2,8 @@ import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { installOmcApi } from './support/omcApi';
 import { renderWithOmc } from './support/render';
-import { UpdateAction, UpdateStatusLine, UpdaterSetup, UPDATER_INSTALL_COMMAND } from '../src/features/system/SystemPage/UpdateControls';
+import { UpdateAction, UpdateProgress, UpdaterSetup, UPDATER_INSTALL_COMMAND } from '../src/features/system/SystemPage/UpdateControls';
+import { UpdateSettings } from '../src/features/settings/components/UpdateSettings';
 import { UPDATER_QUERY_KEY, useConsoleUpdate, type UpdateOutcome } from '../src/features/system/SystemPage/useConsoleUpdate';
 import { UPDATE_STATUS_REFRESH_MS, usePendingUpdates } from '../src/shared/hooks/useUpdateNotice';
 import * as systemLive from '../src/shared/api/systemLive';
@@ -24,7 +25,7 @@ function Card({ onFinished }: { onFinished: (outcome: UpdateOutcome) => void }) 
     <>
       <output data-testid="updater-answers">{JSON.stringify({ progress: updater?.state ?? null, latest: latest?.state ?? null })}</output>
       <UpdateAction version={VERSION} productTitle="Oh My CPA" offer={offer} isSubmitting={submittingProduct === 'omc'} onUpdate={() => void apply('omc')} />
-      <UpdateStatusLine offer={offer} />
+      <UpdateProgress offer={offer} />
       <UpdaterSetup updater={updater} />
     </>
   );
@@ -203,4 +204,41 @@ it('cancels deferred ready revalidation when the page hides and catches up on fo
       delete (document as { visibilityState?: DocumentVisibilityState }).visibilityState;
     }
   }
+});
+
+it('toggles OMC and CPA auto-updates in OMC Settings and restores check interval when enabled from Off', async () => {
+  const omc = installOmcApi({
+    preferences: {
+      omc_update_check: {
+        interval_minutes: 0,
+        plugin_interval_minutes: 60,
+        auto_update_omc: false,
+        auto_update_cpa: false,
+      },
+    },
+  });
+
+  const surface = renderWithOmc(<UpdateSettings />);
+  const omcToggle = await screen.findByRole('switch', { name: 'Auto-update Oh My CPA' });
+  const cpaToggle = await screen.findByRole('switch', { name: 'Auto-update CLIProxyAPI' });
+  await waitFor(() => expect(omcToggle.getAttribute('aria-disabled')).not.toBe('true'));
+  await waitFor(() => expect(omcToggle.hasAttribute('disabled')).toBe(false));
+
+  // Turning on Auto-update OMC while version check is Off automatically enables hourly checks.
+  fireEvent.click(omcToggle);
+  await waitFor(() => expect(omc.state.preferences.omc_update_check).toEqual({
+    interval_minutes: 60,
+    plugin_interval_minutes: 60,
+    auto_update_omc: true,
+    auto_update_cpa: false,
+  }));
+
+  fireEvent.click(cpaToggle);
+  await waitFor(() => expect(omc.state.preferences.omc_update_check).toEqual({
+    interval_minutes: 60,
+    plugin_interval_minutes: 60,
+    auto_update_omc: true,
+    auto_update_cpa: true,
+  }));
+  surface.unmount();
 });

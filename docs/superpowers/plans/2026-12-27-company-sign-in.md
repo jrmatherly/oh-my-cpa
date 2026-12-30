@@ -14,7 +14,7 @@
 
 ## Order
 
-Do the upstream sync of [issue 87](https://github.com/jrmatherly/oh-my-cpa/issues/87) first. It changes `usage_events.go` and `swagger.json`, which this plan changes too.
+The upstream sync to v0.5.7 ([issue 92](https://github.com/jrmatherly/oh-my-cpa/issues/92)) comes before pull request B. It splits OMC Settings into one file per section, and Tasks 5 and 6 below name the new files.
 
 | Pull request | Tasks | Title and labels |
 | --- | --- | --- |
@@ -369,7 +369,7 @@ go test -short ./internal/api -run 'SessionNamesTheRole'
 - [ ] **Step 3: Implement.**
   - **Another identity.** `claimBrowser` keeps the last identity as `omc:identity`. When it is missing or differs, it clears the stored query cache and calls `clearReloadRecoveryState`, because an installed app would otherwise open the last page of the other person. Then, or when the role is not Admin, it removes the mirrored key. Call it at two places, each before the stored cache is read: in `App.tsx` right after `hydrateBootstrapCache` returns true, and at the top of `warmAuthenticatedBootstrap` in `AuthGate`, for a page without a snapshot. `AuthGate` alone would be too late, because `App.tsx` reads the stored cache when its module loads. Call `setRole` at the same two places. `warmAuthenticatedBootstrap` has three callers: a page with a snapshot takes the role from the snapshot, a session check from its reply, and a sign-in from the login reply. Nothing has to wait: clearing removes the stored epoch at once, and IndexedDB entries of an old epoch are refused.
   - **A page the role may not open** shows an `EmptyState` with the title "Your role can't open this page" and a button to the dashboard, and requests no data. Put this check around the outlet in `AppLayout` and around `/authorize/:id`, which is outside of it. The code of a page may still be loaded, because it is public. Its data may not: `warmRouteIntent` and `prefetchLandingRouteData` skip the data of a page that `canVisit` refuses. Otherwise a bookmark of `/config` sends three requests that answer 403.
-  - **Navigation.** One function filters the groups by role. `AppLayout`, `ShellLoading` and `SidebarNavSettings` all build the navigation and use it.
+  - **Navigation.** One function filters the groups by role. `AppLayout`, `ShellLoading` and `SidebarEntriesRow` (`features/settings/components/`) all build the navigation and use it.
   - **Preferences of an Auditor** change the query cache and are not sent. They last until the page is reloaded.
   - **The theme of an Auditor** stays in the browser. `ThemeServerSync` neither sends nor takes over a theme, and leaves nothing marked as unsent.
   - **`AppLayout`** asks for plugins only as an Admin.
@@ -400,7 +400,7 @@ A control that a role cannot use is left out and not disabled. A form that is on
 | Request records | viewing and downloading the request log, its `logs/status` query, "Enable request log" | collect now, set a price |
 | Ranking | joining, settings, sync, reset, withdraw | |
 | System | backups (do not mount the card), restore, diagnostics, maintenance, check and apply updates, links to the GitHub token | dismissing an update |
-| OMC settings | outbound proxy, GitHub token, data retention, update checks, the plugin source switch | the rest of the page |
+| OMC settings | outbound proxy, GitHub token, data retention, update checks, automatic updates, the plugin source switch | the rest of the page |
 | Dashboard | | editing the board, refresh quota, connect, set a price |
 | Trends | | refresh quota |
 | Audit trail | the export needs `export-audit` (Admin, Auditor) | |
@@ -413,7 +413,7 @@ Some requests start by themselves on pages that a role may open, and would answe
 | `POST system/check-updates` when the page opens | `SystemPage.tsx` | Admin |
 | `GET database-backup-automation` | `routePreload.ts`, `DatabaseBackups.tsx` | Admin |
 | `GET github-token`, `GET outbound-proxy` | `routePreload.ts` | Admin |
-| `GET plugins` | `SidebarNavSettings.tsx`, `OAuthManagementPage.tsx` | Admin |
+| `GET plugins` | `SidebarEntriesRow.tsx`, `OAuthManagementPage.tsx` | Admin |
 | `GET management/config` for Claude and Google Ultra | `OAuthConnectPanel.tsx` | Admin. An Operator gets no hint about the scope |
 
 These points make the work smaller, or prevent a mistake:
@@ -423,6 +423,7 @@ These points make the work smaller, or prevent a mistake:
 - `onMove`, `onRefreshBalance` and `onRefreshQuota` are optional, and a control without its handler is hidden.
 - On OAuth management, a role other than Admin takes the plugins from the identity directory.
 - On API connections, a row does not open for a role other than Admin, and `?provider=` leads to the list. `?action=add` needs `administer`, and `?action=connect` needs `operate`.
+- Each OMC setting is a row in `OMC_SETTINGS_SECTIONS` (`shared/types/omcSettings.ts`), which the page and the search of `CommandPalette.tsx` both read. Leave a setting out for a role in both, and leave out a section without settings, such as Network for an Operator.
 - On API keys, `buildKeyRecords` joins by the text of the key. Masks of short keys are all alike, so names and usage would land on the wrong rows. Join by `index`, which the reply has. `ApiKeysPage.tsx` looks keys up by their text in five more places, for example when it saves a name, and they need the fingerprint instead. No test covers `buildKeyRecords` yet. Add a case with two equal masks to `mask-key.test.ts`.
 
 - [ ] **Step 1: Write the failing acceptance step.** `sweepAs(role)` opens every page that `canVisit` allows, with the suite's `auditRoutes` and `attachPageListeners`, which already fail on an unexpected 403. `/insights` and `/ranking` are missing from the suite's route list and need entries. A short list in the sweep names one selector for each control above that shows without a click. Each must be **there as Admin** and absent for a role that lacks it, so a selector that no longer matches fails too. Also open `/config` as an Auditor, which must show the refusal and send nothing that answers 403. Open the Claude sign-in panel, a request's diagnostics and the command palette. The sweep runs in the smoke suite, because pull requests run only that.

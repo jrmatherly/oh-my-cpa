@@ -142,6 +142,7 @@ it('keeps targeted recovery pinned across failure/minimizing and verifies creden
     name: 'selected.json', auth_index: 'selected', provider: 'codex', disabled: false, unavailable: false, runtime_only: false,
     success: 0, failed: 0, recovery_supported: true, requires_sign_in: false, renewal_state: 'awaiting_first_renewal',
     recovery_stage: 'loaded', adopted: true, inference_verified: false, renewal_verified: false,
+    last_refresh: '2026-11-01T08:30:00Z',
   };
   const surface = renderWithOmc(<>
     <ConnectWorkspace recovery={recovery} />
@@ -150,6 +151,9 @@ it('keeps targeted recovery pinned across failure/minimizing and verifies creden
   const start = () => surface.baseElement.querySelector<HTMLButtonElement>('[data-oauth-start]')!;
   const verification = () => screen.getByRole('checkbox', { name: /Verify inference after sign-in/ });
   try {
+    const recoveryPanel = screen.getByTestId('credential-recovery');
+    expect(within(recoveryPanel).getByText('Last refreshed')).toBeTruthy();
+    expect(within(recoveryPanel).getByText('2026-11-01 08:30:00')).toBeTruthy();
     expect(verification().getAttribute('aria-checked')).toBe('false');
     fireEvent.click(start());
     await waitFor(() => {
@@ -649,5 +653,193 @@ it('guides operators to Config when Google AI Ultra settings are missing and run
     expect(session().status).toBe('success');
   } finally {
     configuredSurface.unmount();
+  }
+});
+
+it('surfaces CPA v8 saved/adopted, saved-not-adopted and adoption-failed outcomes from OAuth status', async () => {
+  vi.useFakeTimers();
+  const t = makeT('en');
+  const server = installOmcApi();
+  let statusPayload: Record<string, unknown> = {
+    status: 'ok',
+    outcome: {
+      credential: { name: 'claude-team.json', auth_index: 'idx-claude-1' },
+      saved: true,
+      adopted: true,
+      recovery_stage: 'loaded',
+    },
+  };
+  server.on('POST', '/management/oauth/start', () => ({
+    url: 'https://auth.example.test/claude',
+    state: 'claude-state-1',
+    session_id: 'claude-state-1',
+    provider: 'anthropic',
+  }));
+  server.on('GET', '/management/oauth/status', () => statusPayload);
+
+  const completedOutcomes: unknown[] = [];
+  function OutcomeHarness() {
+    const choices = builtinOAuthProviderChoices(useT());
+    const [feedback, setFeedback] = React.useState<{ tone: 'success' | 'warning' | 'error'; title: string; detail?: string }>();
+    const sessions = useOAuthSessions(choices, (_providerId, _recovery, outcome) => {
+      completedOutcomes.push(outcome);
+      if (outcome?.adopted === false) {
+        setFeedback({
+          tone: outcome.saved ? 'warning' : 'error',
+          title: t(outcome.saved ? 'omc.oauth_success_saved_not_adopted' : 'omc.oauth_success_adoption_failed'),
+          detail: outcome.adoption_error,
+        });
+      }
+    }, { shouldNotifyCompletion: false });
+    return (
+      <OAuthConnectPanel
+        open
+        choices={choices}
+        selectedProviderId="anthropic"
+        completionFeedback={feedback}
+        onSelectProvider={() => {}}
+        onClose={() => {}}
+        onViewCredentials={() => {}}
+        sessions={sessions}
+      />
+    );
+  }
+
+  const surface = renderWithOmc(<OutcomeHarness />, { route: '/omc/oauth-management', isStrict: true });
+  try {
+    await act(async () => {
+      fireEvent.click(surface.baseElement.querySelector('[data-oauth-start="anthropic"]')!);
+    });
+    await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+    expect(completedOutcomes).toHaveLength(1);
+    expect(completedOutcomes[0]).toMatchObject({
+      credential: { name: 'claude-team.json', auth_index: 'idx-claude-1' },
+      saved: true,
+      adopted: true,
+    });
+    const adoptedBox = surface.baseElement.querySelector('[data-oauth-completion-tone="success"]');
+    expect(adoptedBox?.textContent).toContain(t('omc.oauth_success_adopted'));
+
+    // Saved to storage but not adopted into active runtime surfaces the adoption error and survives idle reset.
+    statusPayload = {
+      status: 'ok',
+      outcome: {
+        saved: true,
+        adopted: false,
+        recovery_stage: 'credential_saved',
+        adoption_error: 'Credential saved to storage, but runtime adoption failed',
+      },
+    };
+    await act(async () => {
+      fireEvent.click(surface.baseElement.querySelector('[data-oauth-start="anthropic"]')!);
+    });
+    await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+    const warnBox = surface.baseElement.querySelector('[data-oauth-completion-tone="warning"]');
+    expect(warnBox?.textContent).toContain(t('omc.oauth_success_saved_not_adopted'));
+    expect(warnBox?.textContent).toContain('Credential saved to storage, but runtime adoption failed');
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_500); });
+    expect(surface.baseElement.querySelector('[data-oauth-completion-tone="warning"]')?.textContent).toContain(
+      'Credential saved to storage, but runtime adoption failed',
+    );
+
+    // Adoption failed without saved confirmation renders the error tone and error detail.
+    statusPayload = {
+      status: 'ok',
+      outcome: {
+        saved: false,
+        adopted: false,
+        adoption_error: 'Runtime rejected credential',
+      },
+    };
+    await act(async () => {
+      fireEvent.click(surface.baseElement.querySelector('[data-oauth-start="anthropic"]')!);
+    });
+    await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+    const errBox = surface.baseElement.querySelector('[data-oauth-completion-tone="error"]');
+    expect(errBox?.textContent).toContain(t('omc.oauth_success_adoption_failed'));
+    expect(errBox?.textContent).toContain('Runtime rejected credential');
+  } finally {
+    surface.unmount();
+  }
+
+  // Targeted recovery with saved:true, adopted:false keeps the retry button and proxy input available after idle reset,
+  // while adopted recovery marks recovery complete and hides those controls.
+  const recoveryTarget = { name: 'claude-team.json', auth_index: 'idx-claude-1' };
+  statusPayload = {
+    status: 'ok',
+    outcome: {
+      saved: true,
+      adopted: false,
+      recovery_stage: 'credential_saved',
+      adoption_error: 'Credential saved to storage, but runtime adoption failed',
+    },
+  };
+  function RecoveryOutcomeHarness() {
+    const choices = builtinOAuthProviderChoices(useT());
+    const [feedback, setFeedback] = React.useState<{ tone: 'success' | 'warning' | 'error'; title: string; detail?: string }>();
+    const sessions = useOAuthSessions(choices, (_providerId, _recovery, outcome) => {
+      if (outcome?.adopted === false) {
+        setFeedback({
+          tone: 'warning',
+          title: t('omc.oauth_success_saved_not_adopted'),
+          detail: outcome.adoption_error,
+        });
+      } else {
+        setFeedback(undefined);
+      }
+    }, { shouldNotifyCompletion: false });
+    return (
+      <OAuthConnectPanel
+        open
+        choices={choices}
+        selectedProviderId="anthropic"
+        recoveryTarget={recoveryTarget}
+        isRecoverySupported
+        completionFeedback={feedback}
+        onSelectProvider={() => {}}
+        onClose={() => {}}
+        onViewCredentials={() => {}}
+        sessions={sessions}
+      />
+    );
+  }
+  const recoverySurface = renderWithOmc(<RecoveryOutcomeHarness />, { route: '/omc/oauth-management', isStrict: true });
+  try {
+    await act(async () => {
+      fireEvent.click(recoverySurface.baseElement.querySelector('[data-oauth-start="anthropic"]')!);
+    });
+    await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+    expect(recoverySurface.baseElement.querySelector('[data-oauth-completion-tone="warning"]')?.textContent).toContain(
+      t('omc.oauth_success_saved_not_adopted'),
+    );
+    expect(recoverySurface.baseElement.querySelector('[data-oauth-start="anthropic"]')).toBeTruthy();
+    expect(recoverySurface.baseElement.querySelector('#oauth-connect-proxy')).toBeTruthy();
+
+    // After the session resets to idle, warning stays visible and recovery remains retryable.
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_500); });
+    expect(recoverySurface.baseElement.querySelector('[data-oauth-completion-tone="warning"]')).toBeTruthy();
+    expect(recoverySurface.baseElement.querySelector('[data-oauth-start="anthropic"]')).toBeTruthy();
+    expect(recoverySurface.baseElement.querySelector('#oauth-connect-proxy')).toBeTruthy();
+
+    // Retrying recovery and succeeding with adopted:true hides retry controls as completed recovery.
+    statusPayload = {
+      status: 'ok',
+      outcome: {
+        credential: recoveryTarget,
+        saved: true,
+        adopted: true,
+        recovery_stage: 'loaded',
+      },
+    };
+    await act(async () => {
+      fireEvent.click(recoverySurface.baseElement.querySelector('[data-oauth-start="anthropic"]')!);
+    });
+    await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+    expect(recoverySurface.baseElement.querySelector('[data-oauth-completion-tone="success"]')).toBeTruthy();
+    expect(recoverySurface.baseElement.querySelector('[data-oauth-start="anthropic"]')).toBeNull();
+    expect(recoverySurface.baseElement.querySelector('#oauth-connect-proxy')).toBeNull();
+  } finally {
+    recoverySurface.unmount();
+    vi.useRealTimers();
   }
 });

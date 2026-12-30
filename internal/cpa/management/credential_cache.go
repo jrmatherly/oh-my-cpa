@@ -877,6 +877,7 @@ func credentialModelsWatermark(file AuthFile) (string, bool) {
 		canonicalJSONToken(file.UpdatedAt),
 		canonicalJSONToken(file.ModTime),
 		canonicalJSONToken(file.LastRefresh),
+		file.SafeLastRefresh(),
 	), true
 }
 

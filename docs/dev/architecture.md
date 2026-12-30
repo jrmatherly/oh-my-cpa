@@ -261,10 +261,10 @@ host's authority. Secret input goes through private operator forms, never model-
 arguments. Read-only SQL uses schema classification and a read-only connection;
 redaction after a query is not a substitute for denying sensitive columns.
 
-### Container updates
+### Console updates
 
-The console is socket-free, read-only and unprivileged. Only the updater sidecar has
-Docker authority. Its authenticated API accepts a product name, the signed manifest and the selected
+The console never opens the Docker socket, and in a container it is read-only and
+unprivileged. Only the updater sidecar has Docker authority. Its authenticated API accepts a product name, the signed manifest and the selected
 outbound route; the updater chooses the image and container.
 OMC replacements verify the signed manifest using the
 compiled-in public key and pull its digest; a missing/invalid key never falls back

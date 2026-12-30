@@ -409,6 +409,14 @@ func TestQuotaPoliciesAreAudited(t *testing.T) {
 			}
 		}
 	}
+	_, admin := signInAs(t, handler, access.RoleAdmin)
+	if recorder := serveWith(router, admin, http.MethodPut, "/api/v1/preferences/"+repository.PreferenceUpdateCheck, `{"interval_minutes":60,"auto_update_omc":true}`); recorder.Code != http.StatusOK {
+		t.Fatalf("automatic updates: %d %s", recorder.Code, recorder.Body)
+	}
+	if events, err := handler.repo.ListAuditEvents(t.Context(), 1); err != nil || len(events) != 1 || events[0].TargetID != repository.PreferenceUpdateCheck ||
+		events[0].Details["auto_update_omc"] != true || events[0].Details["auto_update_cpa"] != false {
+		t.Fatalf("automatic updates recorded %+v, %v", events, err)
+	}
 	latest := func() repository.AuditEvent {
 		t.Helper()
 		events, err := handler.repo.ListAuditEvents(t.Context(), 1)

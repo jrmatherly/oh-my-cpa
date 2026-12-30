@@ -125,8 +125,8 @@ quietly. It is not a legal disclaimer, an architecture manual, or an agent safet
      sentinel value has non-obvious meaning (`0` meaning "keep for the life of the session" rather
      than "zero days"), state that specific meaning concisely.
 7. **Omission beats redundancy.** If the label, placeholder, unit, or options already explain the
-   setting ("Port", "TLS certificate path", "Debug mode", "Enable connection pool", "TPS
-   calculation" beside "Include first-token latency / Exclude first-token latency"), omit both
+   setting ("Port", "TLS certificate path", "Debug mode", "Enable connection pool", "Theme
+   mode" beside "Light / Dark / System"), omit both
    subtitle and hint.
 
 ### Bad and good examples

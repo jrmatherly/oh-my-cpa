@@ -350,13 +350,16 @@ func (h *Handler) putPreference(writer http.ResponseWriter, request *http.Reques
 			return
 		}
 	}
+	var auditDetails map[string]any
 	// The update check intervals decide how often the background sweeps read GitHub and
 	// the plugin store, so they are validated strictly on write.
 	if key == repository.PreferenceUpdateCheck {
-		if _, err := release.ParseUpdateCheckSettings(body); err != nil {
+		settings, err := release.ParseUpdateCheckSettings(body)
+		if err != nil {
 			writeError(writer, http.StatusBadRequest, release.ErrInvalidUpdateCheckSettings.Error())
 			return
 		}
+		auditDetails = map[string]any{"auto_update_omc": settings.AutoUpdateOMC, "auto_update_cpa": settings.AutoUpdateCPA}
 	}
 	// The exchange-rate refresh schedule controls how often display FX rates are fetched.
 	if key == repository.PreferenceExchangeRateRefresh {
@@ -448,10 +451,12 @@ func (h *Handler) putPreference(writer http.ResponseWriter, request *http.Reques
 		}
 		releaseProviderGate = h.providerWrites.release
 	}
-	// These two make the server act on credentials by itself, so the trail says who set them.
-	isAudited := key == repository.PreferenceQuotaAutoPause || key == repository.PreferenceQuotaAutoRefresh
+	// These make the server act by itself, on credentials or by installing updates, so the trail
+	// says who set them.
+	isAudited := key == repository.PreferenceQuotaAutoPause || key == repository.PreferenceQuotaAutoRefresh ||
+		key == repository.PreferenceUpdateCheck
 	if isAudited {
-		if err := h.recordAudit(request, "preference.update", "preference", key, "attempt", nil); err != nil {
+		if err := h.recordAudit(request, "preference.update", "preference", key, "attempt", auditDetails); err != nil {
 			writeError(writer, http.StatusInternalServerError, "audit log failure; preference not saved")
 			return
 		}
@@ -468,7 +473,7 @@ func (h *Handler) putPreference(writer http.ResponseWriter, request *http.Reques
 		if err != nil {
 			result = "failure"
 		}
-		_ = h.recordAudit(request, "preference.update", "preference", key, result, nil)
+		_ = h.recordAudit(request, "preference.update", "preference", key, result, auditDetails)
 	}
 	if err != nil {
 		if releaseProviderGate != nil {

@@ -70,9 +70,9 @@ all parent packages resolve to a patched version without it. Use
 the resolved graph. The KaTeX override crosses the minor version requested by its
 parents, so check their mathematical rendering when changing it. The zod override
 crosses the major version the same way — `@ag-ui/core@0.0.53` asks for `^3.22.4` —
-so Agent and Playground event parsing is what to exercise when changing it. The parse5
-override crosses the major version `hast-util-from-html` asks for; run `pnpm test:components`
-when changing it. It does not reach the console, which parses with the browser's own
+so Agent and Playground event parsing is what to exercise when changing it. parse5
+is held at its patched 8.x, and `hast-util-from-html` at the 2.1 release that asks for 8.x; run
+`pnpm test:components` when changing either. They do not reach the console, which parses with the browser's own
 `DOMParser`, or the API reference page, which ships Scalar's prebuilt bundle.
 
 ## Trusted plugin pages
