@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -102,6 +103,65 @@ func groupKeys(group map[string]any) []map[string]any {
 		keys = append(keys, key.(map[string]any))
 	}
 	return keys
+}
+
+// The provider list reads every family at once when it cannot use a single view, and CPA parses its
+// whole file for each read of the view. The gateway answers only after every reader has joined, so
+// the result does not depend on how fast they start.
+func TestFamiliesReadTogetherShareOneConfigView(t *testing.T) {
+	t.Parallel()
+	var viewReads atomic.Int32
+	release := make(chan struct{})
+	server := newV8Server(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		viewReads.Add(1)
+		<-release
+		_, _ = writer.Write([]byte(`{"config-version":8,"api-keys":{}}`))
+	}))
+	defer server.Close()
+	answer := sync.OnceFunc(func() { close(release) })
+	defer answer()
+	client, err := NewClient(server.URL, "management-secret", 10*time.Second, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	readers := len(ConfigKeyFamilies) + 1
+	errs := make(chan error, readers)
+	for _, family := range ConfigKeyFamilies {
+		go func() {
+			_, err := client.EditableConfigAPIKeys(context.Background(), family)
+			errs <- err
+		}()
+	}
+	go func() {
+		_, err := client.EditableOpenAICompatibility(context.Background())
+		errs <- err
+	}()
+
+	flight := &client.credentialCache().gateway(client.cacheScope(), true).configViewFlight
+	joined := func() int {
+		flight.mu.Lock()
+		defer flight.mu.Unlock()
+		waiters := 0
+		for _, call := range flight.calls {
+			waiters += call.waiters
+		}
+		return waiters
+	}
+	for deadline := time.Now().Add(5 * time.Second); joined() < readers; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("%d of %d readers joined a shared read; CPA got %d requests", joined(), readers, viewReads.Load())
+		}
+	}
+	answer()
+	for range readers {
+		if err := <-errs; err != nil {
+			t.Error(err)
+		}
+	}
+	if got := viewReads.Load(); got != 1 {
+		t.Fatalf("%d families read together sent %d requests, want 1", readers, got)
+	}
 }
 
 func TestUpdateConfigAPIKeysRemovesAnEmptiedFamily(t *testing.T) {
