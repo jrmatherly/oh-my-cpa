@@ -146,6 +146,26 @@ func (db *DB) Cipher() *appcrypto.Cipher {
 	return db.cipher
 }
 
+// SetSQLiteTempDirectory names the directory SQLite stages VACUUM and table-rebuild work
+// in, unless the operator set SQLITE_TMPDIR. Containers run with a read-only root filesystem
+// and one writable data volume, so the default /tmp cannot hold those files. The driver
+// copies the environment once, on Linux at the process's first connection, so a later call
+// has no effect there: whatever opens a database without Open must come after this.
+func SetSQLiteTempDirectory(directory string) error {
+	// Under `go test` the process-global value would stay on the first test's t.TempDir(),
+	// which fails with ENOENT after that test deletes it.
+	if testing.Testing() {
+		return nil
+	}
+	if os.Getenv("SQLITE_TMPDIR") != "" {
+		return nil
+	}
+	if err := os.Setenv("SQLITE_TMPDIR", directory); err != nil {
+		return fmt.Errorf("set SQLite temporary directory: %w", err)
+	}
+	return nil
+}
+
 func Open(ctx context.Context, databasePath string, options ...OpenOption) (*DB, error) {
 	if strings.TrimSpace(databasePath) == "" {
 		return nil, fmt.Errorf("database path is required")
@@ -159,17 +179,9 @@ func Open(ctx context.Context, databasePath string, options ...OpenOption) (*DB,
 			return nil, fmt.Errorf("configure database: %w", err)
 		}
 	}
-	// SQLite stages table-rebuild work in a temporary directory; migration 046
-	// rebuilds usage_events. Containers run with a read-only root filesystem and one
-	// writable data volume, so the default /tmp cannot hold those files. SQLite
-	// consults SQLITE_TMPDIR before TMPDIR; keep an explicit operator setting.
-	// Under `go test`, setting process-global SQLITE_TMPDIR pins it to the first
-	// test's t.TempDir(), which fails with ENOENT after that subtest deletes it.
-	if !testing.Testing() && isFileDatabase(databasePath) {
-		if _, configured := os.LookupEnv("SQLITE_TMPDIR"); !configured {
-			if err := os.Setenv("SQLITE_TMPDIR", filepath.Dir(databasePath)); err != nil {
-				return nil, fmt.Errorf("set SQLite temporary directory: %w", err)
-			}
+	if isFileDatabase(databasePath) {
+		if err := SetSQLiteTempDirectory(filepath.Dir(databasePath)); err != nil {
+			return nil, err
 		}
 	}
 
