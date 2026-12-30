@@ -1,6 +1,6 @@
 # Company access: people, roles and load
 
-**Status:** proposed on 2026-12-25 and reviewed against the code the same day. The owner's decisions below are settled. Phases 1 to 4 are done, by the plans `docs/superpowers/plans/completed/2026-12-25-console-load.md`, `docs/superpowers/plans/completed/2026-12-26-audit-actor-and-roles.md`, `docs/superpowers/plans/completed/2026-12-26-gateway-identity-trial.md` and `docs/superpowers/plans/completed/2026-12-27-company-sign-in.md`. Phase 3 was a trial, and its plugin was not kept as code. Phase 5 is planned in `docs/superpowers/plans/2026-12-30-own-usage-and-keys.md`, which has five questions for the owner. Phases 5 to 7 are not built.
+**Status:** proposed on 2026-12-25 and reviewed against the code the same day. The owner's decisions below are settled. Phases 1 to 4 are done, by the plans `docs/superpowers/plans/completed/2026-12-25-console-load.md`, `docs/superpowers/plans/completed/2026-12-26-audit-actor-and-roles.md`, `docs/superpowers/plans/completed/2026-12-26-gateway-identity-trial.md` and `docs/superpowers/plans/completed/2026-12-27-company-sign-in.md`. Phase 3 was a trial, and its plugin was not kept as code. Phase 5 is planned in `docs/superpowers/plans/2026-12-30-own-usage-and-keys.md` and was reviewed against the code. Phases 5 to 7 are not built.
 
 ## Goal
 
@@ -34,6 +34,17 @@ Settled 2026-12-27, for phase 4. The plan of that phase holds the evidence.
 | D4 | An Auditor reads the preferences that an Operator reads. |
 | D5 | Disabling or deleting a person, or the loss of their role, ends their sessions for good. |
 | D6 | Only an Admin changes the text of a client key. |
+
+Settled 2026-12-30, for phase 5. The plan of that phase holds the evidence.
+
+| # | Decision |
+| --- | --- |
+| E1 | When the last client key goes, a random key that nobody knows takes its place. Without any key, CPA serves everybody. |
+| E2 | Only an Admin assigns an existing key to a person, and only a key without an owner. |
+| E3 | Losing every group ends a person's sessions and not their keys. The People page warns about the keys. |
+| E4 | Deleting a person revokes their keys, as disabling does. |
+| E5 | A User sees the estimated cost of their own requests. |
+| E6 | Keys have no expiry date. The People page warns about working keys of somebody who has not signed in for 90 days. |
 
 ## Not in this design
 
@@ -190,11 +201,11 @@ The page of a User reads once a minute and does not follow live updates. Hundred
 ### Own keys
 
 - The server generates the key, adds it to CPA, and shows it once. It stores the fingerprint and the owner, never the key. Today the browser supplies the key, so the generation is new code in `internal/operations`.
-- Creating a key waits until CPA has accepted it, and only then records the owner. The usual configuration write answers before CPA has the change (`X-OMC-Sync` selects the other path), which could show a person a key that never works.
+- The owner is recorded first, and the answer waits until CPA has accepted the key. No key can then work without an owner, and the list of working keys comes from CPA, so nobody sees a key that never works. The usual configuration write answers before CPA has the change (`X-OMC-Sync` selects the other path).
 - Revoking uses the fingerprint. The existing route deletes by position in the list, which could remove a colleague's key after a reorder. The server finds the position inside the write lock and refuses a key that the person does not own.
 - A person can have at most 10 keys. The limit is a constant until somebody needs another number.
-- Disabling a person revokes their keys, after a confirmation that lists them.
-- Existing keys have no owner. An Operator can assign one, and past usage of that key then belongs to that person. Replacing the value of a key ends its link to the person.
+- Disabling or deleting a person revokes their keys, after a confirmation that lists them (E4).
+- Existing keys have no owner. An Admin can assign one (E2), and past usage of that key then belongs to that person. Replacing the value of a key ends its link to the person.
 
 ### People who come through the gateway
 
