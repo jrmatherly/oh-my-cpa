@@ -64,6 +64,6 @@ The GitHub Actions workflows (`.github/workflows/`) are the executable source of
 
 - **Dependencies**: `pnpm install --frozen-lockfile`
 - **Chromium**: `node scripts/verify/install-chromium.mjs`
-- **Docs link & fragment checker**: `pnpm check-docs` (automatically fetches and caches the pinned `lychee` binary under `.tools/` and runs offline against `*.md`, `docs/**/*.md`, `scripts/README.md`, and `apps/web/src/shared/i18n/*.md`)
+- **Docs link, environment and inventory checker**: `pnpm check-docs` (automatically fetches and caches the pinned `lychee` binary under `.tools/` and runs offline against `*.md`, `docs/**/*.md`, `scripts/README.md`, and `apps/web/src/shared/i18n/*.md`; also compares `docs/reference/environment.md` and the inventory in `scripts/README.md` with the code)
 - **Workflow lint**: `pnpm verify:workflow:lint` (`actionlint` + supply-chain policy)
 - **Go lint**: `pnpm lint:go` (`golangci-lint`)
