@@ -15,11 +15,8 @@ case "$file_path" in
     fi ;;
   */apps/web/src/shared/i18n/locales/*/*.ts)
     locale=$(basename "$(dirname "$file_path")")
-    if [ "$locale" = en ]; then
-      ctx="The English catalog changed. It is this fork's only catalog and the typed source of every message id; 'pnpm check-i18n' verifies placeholders, plurals and unused keys."
-    else
-      ctx="This fork reads English only: apps/web/src/shared/i18n/locales/$locale must not exist. Put the copy in locales/en, or run .claude/skills/upstream-review/scripts/english-only.sh after an upstream merge."
-    fi
+    [ "$locale" = en ] && exit 0
+    ctx="This fork reads English only: apps/web/src/shared/i18n/locales/$locale must not exist. Put the copy in locales/en, or run .claude/skills/upstream-review/scripts/english-only.sh after an upstream merge."
     jq -n --arg ctx "$ctx" \
       '{hookSpecificOutput:{hookEventName:"PostToolUse",additionalContext:$ctx}}' ;;
 esac

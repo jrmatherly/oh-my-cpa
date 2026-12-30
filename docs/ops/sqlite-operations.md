@@ -21,7 +21,7 @@ This runbook is intended for system administrators and operators running Oh My C
    - Concurrent writes are serialized inside the application process rather than relying on SQLite lock retries.
 
 4. **Demo mode is outside every rule above, and the runbook is not about it**:
-   - A deployment with `OMCPA_DEMO_MODE=true` uses its own file, `oh-my-cpa-demo.db`, in the data directory (a temporary one when `OMCPA_DATA_DIR` is unset), and deletes it plus its WAL siblings on every boot. Nothing in it is worth backing up, restoring or migrating, and the file has its own name so that a demo pointed at a directory holding real data cannot have that data deleted with it (`internal/demo.ResetDatabase`);
+   - A deployment with `OMCPA_DEMO_MODE=true` uses its own file, `oh-my-cpa-demo.db`, in the data directory (a temporary one when `OMCPA_DATA_DIR` is unset), and deletes it plus its WAL siblings on every boot. Nothing in it is worth backing up, restoring or migrating, and the file has its own name so that a demo pointed at a directory holding real data cannot have that data deleted with it;
    - The rest of this runbook describes the self-hosted database. Keep `docs/ops/cloudflare-demo.md` for the demo's own operations.
 
 ---
@@ -30,7 +30,7 @@ This runbook is intended for system administrators and operators running Oh My C
 
 ### 2.1 Online Backups via SQLite `VACUUM INTO`
 
-While the service continues processing read and write requests, a consistent snapshot can be generated using SQLite's `VACUUM INTO` command. Note that the minimal production Alpine container does not include the `sqlite3` CLI; run this command on the host targeting the volume mount directory, or from an administrative sidecar container:
+While the service continues processing read and write requests, a consistent snapshot can be generated using SQLite's `VACUUM INTO` command. Note that the minimal production Alpine container does not include the `sqlite3` CLI; run this command on the host targeting the volume mount directory, or from an administrative sidecar container. On Docker Desktop the default volume is not a directory on the host, so use a console backup (2.3) instead:
 
 ```bash
 # Executed on the host targeting the volume mount directory:
@@ -46,15 +46,14 @@ chmod 600 "${BACKUP_DIR}/oh-my-cpa-backup-${TIMESTAMP}.db"
 
 ### 2.2 Cold Backup Procedure (Scheduled Maintenance)
 
-When performing scheduled maintenance during an offline window, select your deployment's
-Compose project explicitly with `-p <project>` (or `COMPOSE_PROJECT_NAME`). Fresh
-installs using `deploy/compose/compose.full.yml` default to project `compose` with
-`--env-file deploy/compose/.env`; existing deployments created from the earlier
-`deploy/compose.full.yml` layout use `-p deploy --env-file deploy/.env`:
+Run the Compose commands in this guide in the directory that holds your Compose file.
+From a repository checkout, add the options in
+[By hand](../install/upgrade.md#by-hand), so that they reach your data and not an empty
+directory.
 
 1. Gracefully stop the Oh My CPA service container:
    ```bash
-   docker compose -p <project> --env-file deploy/compose/.env -f deploy/compose/compose.full.yml stop oh-my-cpa
+   docker compose stop oh-my-cpa
    ```
 2. Wait for the process to exit completely. On `SIGTERM`, the Go process stops accepting HTTP traffic and closes the database connection; SQLite checkpoints pending WAL pages and cleans up `-wal` and `-shm` files upon closing the final handle.
 3. Archive the entire data directory to a destination outside the source data directory:
@@ -146,8 +145,20 @@ oh-my-cpa database restore --rollback-id <restore-job-id> --confirm
 ```
 
 For Docker Compose installations, stop the OMC service and run the same command
-through its existing service definition, preserving its environment and data mount:
-`docker compose -p <project> --env-file deploy/compose/.env -f deploy/compose/compose.full.yml run --rm --no-deps oh-my-cpa database cancel`, for example.
+through its service definition, which keeps its environment and data mount. The container
+sees only `/data`, so mount the directories that hold the backup and the passphrase. The
+container user (`OMCPA_USER`, `10001:10001` unless you set it) must own the passphrase
+file, with mode `0600`, because the command refuses a file that others can read. The same
+user must be able to read the backup, and to write to its directory for an export.
+`SQLITE_TMPDIR` is needed because the container's own file system is read-only: without it
+these commands stop with `disk I/O error (6410)`. If a command then says
+that a restore is already pending, run `cancel` first:
+
+```bash
+docker compose run --rm --no-deps -e SQLITE_TMPDIR=/data \
+  -v /path/to/backups:/backup -v /path/to/secrets:/secure:ro \
+  oh-my-cpa database restore --file /backup/omc.omcbackup --passphrase-file /secure/backup-passphrase --confirm
+```
 
 A restore into an existing database refuses to proceed if its rollback snapshot
 cannot be created. For a damaged database that cannot be read, preserve the stopped
@@ -179,16 +190,6 @@ read-back transfer; account for provider traffic charges. Failed uploads do not
 prune existing remote copies. The console shows the last complete success and a
 failed-run notice rather than treating a partial delivery as full success.
 
-Cloud transport embeds the pinned rclone Go module and only the backends imported
-by [`rclone_destination.go`](../../internal/backup/rclone_destination.go). The
-[`Destination`](../../internal/backup/destination.go) boundary receives completed
-encrypted artifacts, never a database handle. This keeps Docker and native
-installations self-contained, with no additional Compose service, executable,
-mount capability or port. Rclone does not promise a stable Go API: dependency
-updates must exercise the adapter and no-CGO target builds. Its module constraints
-also raise the SQLite driver version; migration and repository tests cover that
-integration rather than assuming the change affects only networking.
-
 Add a destination using the fields for that storage service. Root paths are
 provider-specific: S3/R2 uses `bucket/prefix`, SMB uses `share/path`, and WebDAV
 uses a directory below its configured URL. Connection credentials, the backup
@@ -196,7 +197,6 @@ passphrase and refreshed OAuth tokens are encrypted in a dedicated database reco
 Ordinary responses return summaries only, and read-only SQL cannot query that
 record. Blank connection fields preserve their saved values. Changing the backup
 passphrase affects only future files; retain earlier passphrases for older copies.
-The accepted transport options are restricted in the adapter source.
 
 Google Drive and OneDrive use the **Connect account** wizard. The default uses the
 application identity registered by the embedded rclone backend; the cloud consent
@@ -276,9 +276,9 @@ When recovering from host failures or database corruption, choose the procedure 
 
 ### 3.1 Restoring from a `VACUUM INTO` Snapshot (`.db`)
 
-1. **Stop the service container** (using your deployment's Compose project name, e.g. `compose` for `deploy/compose/` or `deploy` for earlier `deploy/compose.full.yml` layouts):
+1. **Stop the service container**:
    ```bash
-   docker compose -p <project> --env-file deploy/compose/.env -f deploy/compose/compose.full.yml stop oh-my-cpa
+   docker compose stop oh-my-cpa
    ```
 
 2. **Verify snapshot integrity on the host**:
@@ -300,18 +300,18 @@ When recovering from host failures or database corruption, choose the procedure 
    - If the raw snapshot came from a restored installation with a `.key` envelope,
      copy that matching envelope to `/path/to/data/oh-my-cpa.db.key` as well and
      retain the deployment master key that protects it.
-   - Set ownership to the container user (`10001:10001` per Dockerfile) and restrict permissions:
+   - Set ownership to the container user (`OMCPA_USER`, `10001:10001` unless you set it) and restrict permissions:
      ```bash
-     chown -R 10001:10001 /path/to/data
+     chown -R <uid>:<gid> /path/to/data
      chmod 700 /path/to/data
      chmod 600 /path/to/data/oh-my-cpa.db
      ```
 
 ### 3.2 Restoring from a Cold Tarball (`.tar.gz`)
 
-1. **Stop the service container** (with the same `-p <project>` and `--env-file` used by your deployment):
+1. **Stop the service container**:
    ```bash
-   docker compose -p <project> --env-file deploy/compose/.env -f deploy/compose/compose.full.yml stop oh-my-cpa
+   docker compose stop oh-my-cpa
    ```
 
 2. **Verify archive checksum**:
@@ -329,7 +329,7 @@ When recovering from host failures or database corruption, choose the procedure 
    - Extract the verified tarball:
      ```bash
      tar -xzf /path/to/backups/omc-data-YYYYMMDD_HHMMSS.tar.gz -C /path/to/data
-     chown -R 10001:10001 /path/to/data
+     chown -R <uid>:<gid> /path/to/data
      chmod 700 /path/to/data
      ```
 
@@ -337,20 +337,21 @@ When recovering from host failures or database corruption, choose the procedure 
 
 Migration backups under `OMCPA_DATA_DIR/backups/` are encrypted with the application's
 active database cipher (see section 4), with a `.sha256` sidecar. They cannot be
-opened directly by `sqlite3`. New backups use a versioned streaming `age` payload
-whose file key is wrapped with the database cipher; the reader still accepts the
-older AES-GCM JSON format. Older OMC versions cannot read the streaming format.
-These internal migration recovery points are separate from passphrase-protected
-`.omcbackup` exports.
+opened directly by `sqlite3`, and no command restores them. To be able to go back to an
+older version, take a `.omcbackup` export or a cold backup before you upgrade.
+
+Restore a `.omcbackup` with the older version, because a newer one migrates it again. The
+older version refuses to replace a database that a newer one has migrated. With OMC
+stopped, first move `oh-my-cpa.db` and its `-wal`, `-shm` and `.key` files out of the data
+directory, and keep them.
 
 ### 3.4 Verify Service Readiness After Restoration
 
 Start the container, read its normalized mount path, and inspect the health endpoint:
 
 ```bash
-docker compose -p <project> --env-file deploy/compose/.env -f deploy/compose/compose.full.yml start oh-my-cpa
-BASE_PATH=$(docker compose -p <project> --env-file deploy/compose/.env -f deploy/compose/compose.full.yml \
-  exec -T oh-my-cpa sh /usr/local/bin/omc-base-path)
+docker compose start oh-my-cpa
+BASE_PATH=$(docker compose exec -T oh-my-cpa sh /usr/local/bin/omc-base-path)
 ```
 
 - When accessing via an operator-owned HTTPS ingress, where `BASE_PATH` is the container's normalized `OMCPA_BASE_PATH` (empty at the site root):
@@ -364,7 +365,7 @@ BASE_PATH=$(docker compose -p <project> --env-file deploy/compose/.env -f deploy
   ```
 - Or via container exec:
   ```bash
-  docker compose -p <project> --env-file deploy/compose/.env -f deploy/compose/compose.full.yml exec -T oh-my-cpa \
+  docker compose exec -T oh-my-cpa \
     sh -c 'path=$(sh /usr/local/bin/omc-base-path); wget -q -O - "http://127.0.0.1:8080${path}/api/healthz"' | jq .
   ```
 
@@ -399,20 +400,14 @@ When upgrading Oh My CPA, the application automatically inspects and applies une
    - **Restart Cleanup and Disk Space**: Before checking space or taking another snapshot, startup removes abandoned migration workspaces and prunes excess migration backups. The default space estimate covers a snapshot or restored copy alongside the encrypted artifact, including committed WAL pages and encryption overhead; the policy lives in [`internal/repository/migration_backup.go`](../../internal/repository/migration_backup.go);
    - **Pre-Migration Encrypted Backup**: Existing databases with recorded migrations receive a `VACUUM INTO` snapshot, including committed WAL frames even when a reader blocks checkpointing. Encryption and restore verification stream through bounded buffers rather than loading the whole database into Go memory. Work stays in a private directory on the writable backup volume (permissions `0700/0600`), so a read-only root needs no writable `/tmp`;
    - **Restore Smoke Test and Publication**: The encrypted artifact and checksum are verified, and the decrypted SQLite schema must be readable, before a backup is published or any migration runs. The snapshot is removed before restore verification to avoid holding two plaintext copies on disk. Failure aborts migration; an interrupted attempt's workspace is removed on the next attempt. Previously completed recovery points are retained while the new copy is checked;
-   - **Retention**: The policy supplied to `repository.WithMigrationBackup` runs before each attempt and after publication. A restart during verification cannot accumulate new published backups; a restart just after publication is brought back within retention before another copy is made;
    - **Startup Diagnostics**: Service logs identify cleanup, snapshot, encryption, verification and completion stages, followed by start/completion records for each migration.
-2. **Expand / Contract Schema Evolution**:
-   - Schema modifications strictly adhere to expand-first principles, avoiding breaking older query shapes.
-3. **Forward-Only Rollbacks**:
-   - In production, rolling back by manually editing `schema_migrations` or rewinding schema files is strictly prohibited;
-   - If a defect is discovered in a migration, deploy a forward-fixing migration (e.g. `008_fix_xxx.sql`) to correct the schema.
+2. **No Manual Rollback**: Never edit `schema_migrations` or rewind schema files. Migrations only go forward; to go back, restore a backup taken before the upgrade.
 
 ---
 
 ## 6. Data Retention & Periodic Maintenance
 
-1. **Usage data lifecycle (`internal/repository/lifecycle.go`)**:
-   - Every table declares its lifecycle in `TABLE_LIFECYCLES` (`permanent`, `rolling`, `owner_bounded` or `replaced`), enforced by `TestEveryTableDeclaresItsLifecycle`.
+1. **Usage data lifecycle**:
    - **Permanent (`usage_facts_15m`, `usage_facts_daily`, `usage_facts_local_daily`)**: Aggregated dashboard and Insights buckets. They grow with distinct model/credential/key combinations per bucket rather than raw request volume, and are never pruned. `usage_facts_local_daily` is rebuilt from `usage_facts_15m` whenever the OMC Time Zone changes.
    - **Rolling request records (`OMCPA_USAGE_RETENTION_DAYS`, default `90`, `0` keeps all)**: Applies to `usage_events`, `error_events`, `ingest_gaps`, discarded payloads and the client attribution rollups (`usage_client_facts_15m`, `usage_client_facts_daily`). Editable live in **OMC Settings → Data → Request record retention** (`usage_retention_settings`). A request record (`usage_events`) is pruned only after the permanent facts have absorbed it; the other tables are pruned by age alone.
    - **Rolling captured payloads (`OMCPA_USAGE_INBOX_RETENTION_DAYS`, default `7`, `0` follows request horizon)**: Applies to decoded payloads in `usage_inboxes` (the largest part of the database).
@@ -430,7 +425,7 @@ When upgrading Oh My CPA, the application automatically inspects and applies une
      ```bash
      oh-my-cpa database rebuild
      # Docker Compose:
-     docker compose -p <project> --env-file deploy/compose/.env -f deploy/compose/compose.full.yml run --rm --no-deps oh-my-cpa database rebuild
+     docker compose run --rm --no-deps -e SQLITE_TMPDIR=/data oh-my-cpa database rebuild
      ```
    - For offline compaction only (without changing page size on a WAL database), when the host has `sqlite3` installed, stop OMC and run:
      ```bash

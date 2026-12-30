@@ -22,7 +22,7 @@ also forwarded under that service's `environment:` in your Compose file.
 | `OMCPA_CPA_MANAGEMENT_KEY` | CPA's plaintext management key. Also the console's sign-in password |
 | `OMCPA_MASTER_KEY` | At-rest encryption key: a 64-character hex key (`openssl rand -hex 32`) or at least 32 bytes |
 
-`compose.full.yml` asks for `CPA_MANAGEMENT_KEY` instead of the last two CPA settings: it sets both the new CPA's `MANAGEMENT_PASSWORD` and OMC's `OMCPA_CPA_MANAGEMENT_KEY`, and the base URL points at the bundled CPA.
+`compose.full.yml` asks for `CPA_MANAGEMENT_KEY` instead of the first two settings: it sets both the new CPA's `MANAGEMENT_PASSWORD` and OMC's `OMCPA_CPA_MANAGEMENT_KEY`, and the base URL points at the bundled CPA.
 
 ## Compose files
 
@@ -144,6 +144,8 @@ none of them; see [Updates](../operate/updates.md#console-updates).
 | `OMCPA_UPDATER_SELF_CONTAINER` | found from hostname or a unique updater | This updater's own container name or ID. Handover sets it to the successor's stable name because shared network namespaces inherit the owner's hostname |
 | `OMCPA_UPDATER_LINK_NETWORK` | empty | Set by `updater install`: the network the updater keeps the console attached to. Empty when both are services of one Compose file |
 | `OMCPA_UPDATER_HEALTH_TIMEOUT` | `5m` (`90s` default for native CPA) | How long the updater waits for a replacement container or native executable to become healthy; setting it explicitly overrides the timeout for containers (also waiting past an image's `start-period`), native OMC, and native CPA |
+| `OMCPA_UPDATER_STATE_DIR` | `updater` in the data directory | Standalone native updater only: where it keeps its job state |
+| `OMCPA_UPDATER_CPA_ONLY` | `false` | `true` limits the updater to CLIProxyAPI. `updater install --cpa-only` sets it |
 | `OMCPA_UPDATER_OMC_BINARY` | empty | Standalone native updater (`updater serve --mode native`) only: explicit path to the `oh-my-cpa` binary to manage (required to enable OMC updates in standalone mode) |
 | `OMCPA_UPDATER_OMC_HEALTH_URL` | derived from `OMCPA_LISTEN_ADDR` and `OMCPA_BASE_PATH` | Standalone native updater only: health check URL verified after restarting OMC before deleting the previous binary backup |
 | `OMCPA_UPDATER_PUBLIC_KEY` | built in | Base64 Ed25519 public key that replaces the built-in release key, for a fork that signs its own releases |
@@ -161,7 +163,7 @@ none of them; see [Updates](../operate/updates.md#console-updates).
 ## MCP bridge
 
 The stdio bridge (`oh-my-cpa mcp`) reads `OMCPA_SERVER_URL`, `OMCPA_CPA_MANAGEMENT_KEY`
-and the optional `OMCPA_VERSION` only; the remote MCP endpoint has no setting of its own.
+and the optional `OMCPA_MCP_PROFILE` and `OMCPA_VERSION`; the remote MCP endpoint has no setting of its own.
 See [Agent and MCP](../features/agent.md).
 
 ## Demo mode

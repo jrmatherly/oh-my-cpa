@@ -1,6 +1,6 @@
 # CPA integration contract
 
-OMC requires **CLIProxyAPI (CPA) v8.1.29 or later** and communicates exclusively with its
+OMC requires **CLIProxyAPI (CPA) v8.1.29 or later** and manages it only through its
 `/v8/management` API (aside from CPA's exempted plugin-hosting paths). A gateway can run
 CPA v8.1.29+ while still storing a legacy-layout configuration file; these are independent
 facts. This guide covers the integration boundary, not a second catalog of CPA settings or
@@ -14,7 +14,7 @@ to its v8 contract (minimum CPA **v8.1.29**):
 | Retired `/v0/management` read | v8 replacement | Notes |
 | --- | --- | --- |
 | `GET /v0/management/config.yaml` | `GET /v8/management/config.yaml?raw=true` | Added in CPA v8.1.29; returns untouched on-disk YAML bytes with strong `ETag` (`If-Match`-compatible), `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, and `X-CPA-SERVER-ID` for legacy layout detection and encrypted pre-write backups. |
-| `GET /v0/management/config` | `GET /v8/management/config` / `GET /v8/management/config/config-version` (`If-None-Match`) / `GET /v8/management/config.yaml` | When `/v8/management/config` returns an authoritative v8 document (`"config-version": 8` with a strong SHA-256 `ETag`), OMC decomposes all 7 `api-keys.*` families, `openai-compatibility`, and all 3 `oauth.*` rule maps from that one reply, reading a section it omits as unset. `StateCoordinator` reconciles via v8 config ETag / YAML revision checks with a bounded 30-second post-change reload-catchup deadline and 2-minute periodic runtime identity recheck; when CPA's live RESP `SUBSCRIBE usage` stream confirms `{"support_refresh":true}`, scheduled idle polling relaxes to a 60-second safety net while CPA's real-time `{"refresh":true}` frames wake reconciliation and invalidate cached credential models and auth-file lists immediately while keeping the bounded 30-second post-write `configWriteReloadGrace` safeguard intact. |
+| `GET /v0/management/config` | `GET /v8/management/config` / `GET /v8/management/config/config-version` (`If-None-Match`) / `GET /v8/management/config.yaml` | When `/v8/management/config` returns an authoritative v8 document (`"config-version": 8` with a strong SHA-256 `ETag`), OMC decomposes all 7 `api-keys.*` families, `openai-compatibility`, and all 3 `oauth.*` rule maps from that one reply, reading a section it omits as unset. |
 | `GET /v0/management/debug` | `GET /v8/management/config/config-version` | Probed directly with no `/v0/management` fallback: `404`/`405`/`501` reports `cpa_management_disabled`; `2xx` bodies other than integer `8` report `cpa_v8_required`; transient/401/5xx errors remain undecided. |
 | `GET /v0/management/<family>-api-key`, `GET /v0/management/openai-compatibility` | `GET /v8/management/config` | Since CPA v8.1.7, v8 JSON reads inject `auth_index` directly on each key (and on keyless `openai-compatibility` groups); OMC decomposes all families from a single authoritative root `/v8/management/config` response and strips `auth_index` before writing groups back. |
 | Plugin routes `/v0/management/<plugin>/*` & resources `/v0/resource/plugins/<id>/*` | Exempted by CPA | Preserved exclusively inside OMC's trusted Plugin Host boundary (`internal/cpa/management/client_plugin_host.go`, `internal/api/management_plugin_host.go`). |
@@ -159,7 +159,7 @@ active bounded 30-second post-write `configWriteReloadGrace` safeguard intact (s
 `{"refresh":true}` does not identify a config revision), relaxes scheduled idle
 `config-version` probes to a 60-second defensive safety net, and backs off empty
 pull-queue backfill sweeps progressively.
-When push refresh is inactive (for example `usage.mode = pull` or `off`), `StateCoordinator`
+When push refresh is inactive, `StateCoordinator`
 reconciles on its 5-second interval via conditional `config-version` probes and keeps a
 bounded 30-second reload-catchup deadline after startup or any ETag or revision change
 during which unchanged `304` ticks still re-check runtime credential and API-key identity

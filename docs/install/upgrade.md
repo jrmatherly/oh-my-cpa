@@ -1,9 +1,10 @@
 # Upgrading
 
 Upgrades migrate the database and there is no downgrade: the way back to an older
-version is to restore a backup. OMC takes an encrypted backup automatically before it
-applies a schema migration; [backup and restore runbook](../ops/sqlite-operations.md)
-is the runbook for manual or scheduled backups and restores. Back up `.env` separately.
+version is to restore a backup that you took before the upgrade. The
+[backup and restore runbook](../ops/sqlite-operations.md) says how. The encrypted copy
+that OMC makes before a schema migration is not one: no command restores it. Back up
+`.env` separately.
 
 
 ## From the console
@@ -29,9 +30,11 @@ to scheduled automatic updates for OMC and CPA under **OMC Settings → Updates 
 - **Hybrid or remote deployments** (Docker OMC + host/remote native CPA, native OMC +
   Docker CPA, or remote CPA on another host): run an updater on the CPA host and point
   OMC at it via `OMCPA_CPA_UPDATER_URL` and `OMCPA_CPA_UPDATER_TOKEN` (so
-  `OMCPA_MASTER_KEY` never leaves the OMC host). A Docker console also needs its own
+  `OMCPA_MASTER_KEY` never leaves the OMC host). In Docker, add both under the
+  `environment:` of `oh-my-cpa`, because the supplied Compose files do not pass them on.
+  A Docker console also needs its own
   `oh-my-cpa-updater` running. Both commands bind `127.0.0.1:8090` by
-  default; for cross-host access, forward it over an encrypted tunnel (SSH / WireGuard /
+  default, which a container cannot reach either; for access from one or from another host, forward it over an encrypted tunnel (SSH / WireGuard /
   Tailscale) or put it behind a TLS reverse proxy and bind an internal address. Never
   send updater bearer tokens over plaintext HTTP on an untrusted network:
   - Native CPA host: set `OMCPA_UPDATER_TOKEN` (or `OMCPA_MASTER_KEY`), and
@@ -112,7 +115,7 @@ The updater container holds the Docker socket, which amounts to control of Docke
 that host. It runs with a read-only filesystem and no capabilities, publishes no port,
 and accepts only two requests from the console: report status, and update Oh My CPA or
 CLIProxyAPI. Meanwhile, `oh-my-cpa` itself never mounts the Docker socket and remains
-non-root (`10001:10001`). `docs/operations.md` describes the security boundary.
+non-root (`10001:10001`). [Updates](../operate/updates.md) describes the security boundary.
 
 A Compose file that later declares the `oh-my-cpa-updater` service itself conflicts with
 the installed container's name: remove the standalone updater container first with

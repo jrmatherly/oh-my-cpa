@@ -26,7 +26,7 @@ Spelling is US English (`color`, `itemized`, `authorize`, `behavior`). No courte
   `{n, plural, one {# key} other {# keys}}`. Every plural keeps `other`.
 - **No leading or trailing whitespace**, and no double space. The layout owns spacing.
 - **No middle dot (`·`) between parts.** A catalog sentence relates its parts in words, a
-  comma or parentheses: `Page {page} of {n} records`, `Auto ({model})`, `Cache write (5 min)`. Two
+  comma or parentheses: `Page {page}, {n} records`, `Auto ({model})`. Two
   facts that are not one phrase are two catalog entries the layout sets apart (`MetaLine`, a
   tooltip card). `pnpm check:feedback` refuses the dot in the catalog too.
 
@@ -49,7 +49,7 @@ is only about how a sentence around it is written.
   its page heading is `Community Ranking`.
 - **Cross-references keep the page's canonical name.** Buttons, hints, and empty states that refer
   to a console page by name preserve its Title Case name inside an otherwise sentence-case phrase
-  (e.g. `Open Key Management`, `Go to OAuth Management`).
+  (e.g. `Open Key Management`, `Open OAuth Management`).
 - **Ordinary UI chrome stays in sentence case.** Form labels, tooltips, buttons, empty states,
   status text, and sibling section headings on a page use sentence case (never mix Title Case and
   sentence case across sibling sections on the same screen).
@@ -86,7 +86,7 @@ quietly. It is not a legal disclaimer, an architecture manual, or an agent safet
 ### Where secondary copy belongs
 
 - **Field- and section-level explanations (every surface across the console — OMC Settings, CPA Configuration, plugin settings, drawers, modals, and forms):** Default to **no description**. When a control or subsection has non-obvious scope, protocol mechanics, precedence, trigger rules, syntax constraints, or caveats, move the explanation onto an `InfoHint` icon button beside the label or heading via the shared primitives (`SettingRow`'s `hint`, `Field`'s `hint`, or `SectionHeading`'s `hint`) rather than printing inline prose underneath. On searchable configuration pages, reveal a matched hint inline only while the active search query hits that hint rather than the label.
-- **Inline visible copy:** Reserve inline text strictly for (1) one-line group orientation on `SectionHeading`'s `description`, (2) dynamic live values/state (`SettingRow`'s `description`, `Field`'s `extra` for live state or interactive links), and (3) active warnings, validation errors, or destructive consequences (`Notice`, active `.is-warn` text, `Field`'s `error`, or confirmation copy) — never hide hazards inside tooltips.
+- **Inline visible copy:** Reserve inline text strictly for (1) one-line group orientation on `SectionHeading`'s `description`, (2) dynamic live values/state (`SettingRow`'s `value`, `Field`'s `extra` for live state or interactive links), and (3) active warnings, validation errors, or destructive consequences (`Notice`, active `.is-warn` text, `Field`'s `error`, or confirmation copy) — never hide hazards inside tooltips.
 
 ### Invariants for secondary copy
 

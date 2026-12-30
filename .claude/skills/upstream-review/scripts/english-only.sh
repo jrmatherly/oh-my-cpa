@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # english-only.sh - re-apply the mechanical half of this fork's English-only deviation.
 #
-# Upstream ships four reading languages with Simplified Chinese as the typed source. This fork
+# Upstream ships several reading languages with Simplified Chinese as the typed source. This fork
 # ships English only, with English as the source. Upstream keeps editing the catalogs it still
 # has, so after every merge the removed ones come back as conflicts and the English files regain
 # their link to the Chinese source. Run this after `git merge` (conflicts and all) and it

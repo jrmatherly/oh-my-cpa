@@ -55,23 +55,19 @@ table says why each override with a recorded advisory exists.
 
 | Dependency | Advisory | Dependency path |
 | --- | --- | --- |
-| KaTeX | GHSA-238p-pmpm-9mq7 | Markdown math rendering through OpenUI |
-| parse5 | GHSA-wp8c-jm64-5g84 | jsdom, the DOM the component tests render into, and `rehype-katex` outside a browser |
+| parse5 | GHSA-wp8c-jm64-5g84 | jsdom, the DOM the component tests render into, and the HTML parsers behind `@scalar/markdown` (`rehype-raw` and `rehype-parse`) |
 | semver 6 and 7 | GHSA-rfgr-cjwv-66j6 | `@babel/core` and sharp build tooling |
 | sharp | GHSA-wq5f-xc86-pv6w | Wrangler / Miniflare demonstration tooling and the Next.js docs site |
 | source-map-js | GHSA-68fv-2mgg-jv7q | Vite / PostCSS source-map processing |
 | undici 7 | GHSA-xjj6-f33q-929c | Wrangler / Miniflare demonstration tooling |
 | undici 8 | GHSA-xjj6-f33q-929c, GHSA-4qv8-2p9j-2685, GHSA-f72v-6w45-q472 | jsdom, the DOM the component tests render into |
 | ws | GHSA-37g9-w4hg-h9qr | Wrangler / Miniflare demonstration tooling |
-| zod | GHSA-mrhx-c7xc-m3w5 | Agent and Playground event schemas through OpenUI's `@ag-ui/core` 0.0.x |
+| zod | GHSA-mrhx-c7xc-m3w5 | The Agent's interface schemas, directly and through `@openuidev/react-lang`; also `@ag-ui/core` |
 
 These overrides apply to every consumer in the workspace. Remove one only after
 all parent packages resolve to a patched version without it. Use
 `pnpm why <package> --recursive` to inspect consumers and `pnpm audit` to inspect
-the resolved graph. The KaTeX override crosses the minor version requested by its
-parents, so check their mathematical rendering when changing it. The zod override
-crosses the major version the same way — `@ag-ui/core@0.0.53` asks for `^3.22.4` —
-so Agent and Playground event parsing is what to exercise when changing it. parse5
+the resolved graph. parse5
 is held at its patched 8.x, and `hast-util-from-html` at the 2.1 release that asks for 8.x; run
 `pnpm test:components` when changing either. They do not reach the console, which parses with the browser's own
 `DOMParser`, or the API reference page, which ships Scalar's prebuilt bundle.
@@ -82,9 +78,8 @@ Installing a plugin authorizes its same-origin page to act as the signed-in oper
 The authenticated Plugin Host intentionally exposes native v0/v8 management responses,
 including provider and client secrets. A plugin page written for CPAMC expects the
 management credential in browser storage, so the console mirrors the stored key into
-CPAMC's own connection entry (`cli-proxy-auth`) before the frame loads. Sign-out, a
-refused session check and the next sign-in withdraw it; a session that expires while no
-console tab is open leaves the entry in browser storage until the console is next opened.
+CPAMC's own connection entry (`cli-proxy-auth`) before the frame loads. When it is
+withdrawn is in [Architecture](docs/dev/architecture.md#trusted-plugin-pages).
 That entry is the only copy of the key the browser holds. An
 explicit page management credential is compared with the stored key inside OMC and
 never forwarded, so a wrong one cannot spend CPA's failed-attempt ban;

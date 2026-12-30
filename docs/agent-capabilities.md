@@ -32,8 +32,8 @@ MCP adapters ──────┘      validate / authorize / prepare / approve
    handoff. Increment the declaration version when pending-operation meaning changes.
 4. Return bounded, secret-free data with display labels alongside identifiers. Put
    reusable structured rows in results rather than packing measurements into prose.
-5. Add the capability title and description to every registered locale catalog under
-   `apps/web/src/shared/i18n/locales/`. Test the new risk or behavior in its owning layer, following
+5. Add the capability title and description to the English catalog under
+   `apps/web/src/shared/i18n/locales/en/`. Test the new risk or behavior in its owning layer, following
    [Testing](dev/testing.md).
 
 A prepared operation binds canonical arguments, principal, adapter, version and the
@@ -127,23 +127,6 @@ until the reader asks for it.
 
 ## Connecting external clients
 
-Streamable HTTP is served at `<console URL>/api/mcp`, including the deployment's base
-path. It accepts the CPA management key as a bearer credential, not a browser session
-cookie, and is disabled in demo mode. Pass `?profile=standard` (default, 17 tools),
-`?profile=core` (11 tools: reads plus common safe adjustments), or `?profile=readonly`
-(7 read-only tools, omitting `omc_operation_status`) to tune external agent context
-overhead. The server also exposes MCP Resources (`omc://overview`, `omc://routing/audit`,
-`omc://quota/urgent`, `omc://docs/credential-fields`, `omc://docs/pricing-tiers`),
-Resource Templates (`omc://providers/{id}`, `omc://requests/{id}`,
-`omc://quota/{authIndex}/capacity`), and 5 operational Prompts, and wakes
-`omc_operation_status` waiters immediately when an operator approves or denies a pending
-operation. Use the Agent page's **Connect** drawer for the actual deployment URL, live
-status, and current client configuration; keep the key in the client's private
-configuration, not a checked-in example.
-
-For stdio clients, run `oh-my-cpa mcp` with `OMCPA_SERVER_URL`,
-`OMCPA_CPA_MANAGEMENT_KEY`, and optional `OMCPA_MCP_PROFILE` (`standard`, `core`, or
-`readonly`) in its private environment. This bridge opens no OMC database. Non-loopback
-targets require HTTPS; redirects are refused. Both transports expose the same authorized
-registry and human-approval behavior. Operator configuration and recovery are in
-[Agent and MCP](features/agent.md).
+External agents use the same authorized registry and human-approval behavior over MCP, by
+Streamable HTTP or the `oh-my-cpa mcp` stdio bridge. Addresses, credentials, profiles and
+limits are in [Agent and MCP](features/agent.md).

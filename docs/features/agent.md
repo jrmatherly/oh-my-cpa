@@ -10,7 +10,7 @@ over MCP.
 page and its upstream provider; the page states this beneath the message box, and the
 choice of key, model, reasoning effort and endpoint is remembered in that browser.
 A message may carry up to four PNG, JPEG or WebP images of at most 5 MiB each, beside up
-to four text files (40 KiB together). Images are stored encrypted in `agent_documents`
+to four text files (40 KiB together). Images are stored encrypted
 for as long as their turn is part of the conversation, are sent to the model with every
 round while they are among the conversation's newest eight, and are read back by the
 console from `GET /api/v1/agent/images/{id}` under the console session only.
@@ -41,6 +41,11 @@ MCP Resources, Resource Templates and operational Prompts, in one of two ways:
 | --- | --- | --- |
 | Streamable HTTP, served by the console | `<console URL>/api/mcp` (optional `?profile=standard\|core\|readonly`) | `Authorization: Bearer <CPA management key>` |
 | stdio, the `oh-my-cpa mcp` bridge process | `OMCPA_SERVER_URL` (optional `OMCPA_MCP_PROFILE`) | `OMCPA_CPA_MANAGEMENT_KEY` |
+
+The profile sets which tools a client sees. `standard`, the default, offers all of them.
+`core` offers the read-only tools and the ones that update OMC settings, refresh quota and
+change routing. `readonly` offers only tools that read, without `omc_operation_status`. A profile
+shortens the list; it does not limit what the key can do.
 
 The HTTP endpoint needs nothing installed where the agent runs; the **Connect** drawer at
 the top of `/agent` (backed by `GET /api/v1/agent/mcp`) reports live server readiness, tool
