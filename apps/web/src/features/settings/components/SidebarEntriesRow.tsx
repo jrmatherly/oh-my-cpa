@@ -53,7 +53,7 @@ export const SidebarEntriesRow: React.FC = () => {
     staleTime: 60_000,
   });
   const navGroups = React.useMemo(() => navGroupsFor(role, buildNavGroups(collectPluginPages(pluginList?.plugins))), [pluginList, role]);
-  const { hidden, isHidden, loaded, order, orderedGroups, toggle, showAll, move, step, resetOrder } = useNavLayout(navGroups);
+  const { hidden, isHidden, loaded, orderedGroups, toggle, showAll, move, step, hasCustomOrder, resetOrder } = useNavLayout(navGroups);
   // The stored document can name a key the current model does not draw - a plugin page whose
   // plugin stopped, for one - and such a key is not an entry the operator took out of the rail.
   // The row and the panel's reset both count what the rail would draw, so neither reports a
@@ -62,7 +62,6 @@ export const SidebarEntriesRow: React.FC = () => {
     const drawn = new Set(orderedGroups.flatMap((group) => group.items.map((entry) => entry.key)));
     return hidden.filter((key) => drawn.has(key)).length;
   }, [hidden, orderedGroups]);
-  const hasCustomOrder = Object.keys(order).length > 0;
 
   return (
     <>

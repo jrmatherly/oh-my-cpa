@@ -11,11 +11,6 @@
 //
 //	seed-usage -db <path>
 //	seed-usage -db <path> -rows <n> -days <n> -people <n>   # history for scripts/verify/load-test.mjs
-//	seed-usage -db <path> -session-role <role> -management-key <key> -base-path <path>
-//
-// The last form stores a person with a role instead of requests and prints a cookie of their
-// session, because the console has no sign-in for people yet. Run it before the app starts,
-// which reads everybody once.
 package main
 
 import (
@@ -23,13 +18,10 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"time"
 
-	"github.com/oh-my-cpa/oh-my-cpa/internal/access"
-	"github.com/oh-my-cpa/oh-my-cpa/internal/auth"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/crypto"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/domain"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/pricing"
@@ -96,9 +88,6 @@ func main() {
 	rows := flag.Int("rows", 0, "write this many records of load-test history instead of the acceptance list")
 	days := flag.Int("days", 90, "days the load-test history covers")
 	people := flag.Int("people", 200, "distinct caller keys in the load-test history")
-	sessionRole := flag.String("session-role", "", "store a person with this role and print a session cookie of theirs, instead of writing requests")
-	managementKey := flag.String("management-key", "", "management key the application will run with, which signs the session")
-	basePath := flag.String("base-path", "", "base path the application will run under")
 	flag.Parse()
 	if *databasePath == "" {
 		fail(errors.New("-db is required"))
@@ -125,15 +114,6 @@ func main() {
 	defer db.Close()
 	repo := repository.New(db)
 
-	if *sessionRole != "" {
-		cookie, err := seedSession(ctx, repo, access.Role(*sessionRole), *managementKey, *basePath)
-		if err != nil {
-			fail(err)
-		}
-		fmt.Println("SEED_SESSION_COOKIE", cookie)
-		return
-	}
-
 	if err := ensureInstance(ctx, repo); err != nil {
 		fail(err)
 	}
@@ -149,35 +129,6 @@ func main() {
 		fail(err)
 	}
 	fmt.Println("SEED_USAGE_OK")
-}
-
-// seedSession stores a person and returns the value of a session cookie the app accepts for them.
-func seedSession(ctx context.Context, repo *repository.Repository, role access.Role, managementKey, basePath string) (string, error) {
-	if role != access.RoleAdmin && role != access.RoleOperator && role != access.RoleAuditor {
-		return "", fmt.Errorf("-session-role %q is not a role of the console", role)
-	}
-	people, err := access.NewPeople(ctx, repo)
-	if err != nil {
-		return "", fmt.Errorf("read fixture people: %w", err)
-	}
-	person, err := people.SignIn(ctx, access.Person{
-		Issuer:  "https://sign-in.acceptance.test",
-		Subject: string(role),
-		Name:    "Acceptance " + string(role),
-		Role:    role,
-	})
-	if err != nil {
-		return "", fmt.Errorf("store fixture person: %w", err)
-	}
-	sessions, err := auth.New(managementKey, basePath, "")
-	if err != nil {
-		return "", fmt.Errorf("create fixture sessions: %w", err)
-	}
-	reply := httptest.NewRecorder()
-	if err := sessions.IssuePerson(reply, person.ID); err != nil {
-		return "", fmt.Errorf("issue fixture session: %w", err)
-	}
-	return reply.Result().Cookies()[0].Value, nil
 }
 
 // ensureInstance creates the CPA instance row the records reference. The app

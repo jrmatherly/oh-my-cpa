@@ -19,6 +19,7 @@ const ROUTE_MODULE_MAP = {
   'apps/web/src/features/oauth/OAuthManagementPage.tsx': '/oauth-management',
   'apps/web/src/features/logs/LogsPage.tsx': '/logs',
   'apps/web/src/features/audit/AuditPage.tsx': '/audit',
+  'apps/web/src/features/people/PeoplePage.tsx': '/people',
   'apps/web/src/features/pricing/PricingPage.tsx': '/pricing',
   'apps/web/src/features/config/ConfigPage.tsx': '/config',
   'apps/web/src/features/settings/OmcSettingsPage.tsx': '/omc-settings',

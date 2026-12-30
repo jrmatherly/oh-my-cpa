@@ -140,7 +140,7 @@
     },
     "/auth/logout": {
       "post": {
-        "description": "Clear the console session cookie.",
+        "description": "Clear the console session cookie. Somebody with a company account is signed out in every browser.",
         "produces": [
           "application/json"
         ],
@@ -157,6 +157,102 @@
           },
           "403": {
             "description": "Forbidden",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          }
+        }
+      }
+    },
+    "/auth/oidc/callback": {
+      "get": {
+        "description": "Receive the answer of the OpenID Connect provider and open a session. The page it returns leads to the console.",
+        "produces": [
+          "text/html"
+        ],
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Complete a company sign-in",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "State of the sign-in",
+            "name": "state",
+            "in": "query",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "Authorization code",
+            "name": "code",
+            "in": "query"
+          },
+          {
+            "type": "string",
+            "description": "Error code of the provider",
+            "name": "error",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Signed in, and the page leads to the console",
+            "schema": {
+              "type": "string"
+            }
+          },
+          "303": {
+            "description": "Redirect to the console, which then shows why the sign-in failed",
+            "schema": {
+              "type": "string"
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          }
+        }
+      }
+    },
+    "/auth/oidc/start": {
+      "get": {
+        "description": "Send the browser to the OpenID Connect provider. The return address must be a page of this console.",
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Start a company sign-in",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "Console path to open afterwards",
+            "name": "return_to",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "Redirect to the provider",
+            "schema": {
+              "type": "string"
+            }
+          },
+          "303": {
+            "description": "Redirect to the console, which then shows why the sign-in could not start",
+            "schema": {
+              "type": "string"
+            }
+          },
+          "404": {
+            "description": "Not Found",
             "schema": {
               "$ref": "#/definitions/api.ErrorResponseDTO"
             }
@@ -6963,6 +7059,165 @@
           },
           "500": {
             "description": "Internal Server Error",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          }
+        }
+      }
+    },
+    "/v1/management/people": {
+      "get": {
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "description": "List everybody who signed in with a company account.",
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "People"
+        ],
+        "summary": "List people",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/api.PeopleResponseDTO"
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          }
+        }
+      }
+    },
+    "/v1/management/people/{id}": {
+      "delete": {
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "description": "Remove a person and end their sessions. They can sign in again while a group gives them a role.",
+        "tags": [
+          "People"
+        ],
+        "summary": "Delete a person",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "Person ID",
+            "name": "id",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "description": "Unauthorized",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          }
+        }
+      }
+    },
+    "/v1/management/people/{id}/status": {
+      "put": {
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "description": "Disabling ends every session of the person and refuses their next sign-in.",
+        "consumes": [
+          "application/json"
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "People"
+        ],
+        "summary": "Disable or enable a person",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "Person ID",
+            "name": "id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "description": "The new state",
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/api.PersonStatusRequestDTO"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/api.PersonDTO"
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
             "schema": {
               "$ref": "#/definitions/api.ErrorResponseDTO"
             }
@@ -17188,6 +17443,14 @@
         },
         "role": {
           "$ref": "#/definitions/access.Role"
+        },
+        "sign_in_error": {
+          "description": "SignInError is there once, after a company sign-in that failed.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/api.SignInErrorDTO"
+            }
+          ]
         }
       }
     },
@@ -18977,6 +19240,48 @@
         },
         "total": {
           "type": "integer"
+        }
+      }
+    },
+    "api.PeopleResponseDTO": {
+      "type": "object",
+      "properties": {
+        "people": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/api.PersonDTO"
+          }
+        }
+      }
+    },
+    "api.PersonDTO": {
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "is_disabled": {
+          "type": "boolean"
+        },
+        "last_sign_in_ms": {
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "role": {
+          "$ref": "#/definitions/access.Role"
+        }
+      }
+    },
+    "api.PersonStatusRequestDTO": {
+      "type": "object",
+      "properties": {
+        "is_disabled": {
+          "type": "boolean"
         }
       }
     },
@@ -21206,6 +21511,21 @@
         },
         "status": {
           "type": "string"
+        }
+      }
+    },
+    "api.SignInErrorDTO": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "groups": {
+          "description": "Groups are the first ones the provider sent, when none of them has a role.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       }
     },

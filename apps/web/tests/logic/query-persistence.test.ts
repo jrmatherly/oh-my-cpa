@@ -304,6 +304,7 @@ function createMemoryIndexedDB(records: Map<string, PersistedQueryEntry>) {
 
 // The module listens for storage events once, on the first window it meets.
 const storageListeners: ((event: Partial<StorageEvent>) => void)[] = [];
+const unloadListeners: ((event: Pick<Event, 'stopImmediatePropagation'>) => void)[] = [];
 
 describe('claiming a shared browser', () => {
   const MIRRORED_KEY = 'cli-proxy-auth';
@@ -322,8 +323,9 @@ describe('claiming a shared browser', () => {
       sessionStorage,
       indexedDB: createMemoryIndexedDB(records),
       location: { reload },
-      addEventListener: (type: string, listener: (event: Partial<StorageEvent>) => void) => {
+      addEventListener: (type: string, listener: (event: unknown) => void) => {
         if (type === 'storage') storageListeners.push(listener);
+        if (type === 'beforeunload') unloadListeners.push(listener);
       },
     });
   });
@@ -417,7 +419,13 @@ describe('claiming a shared browser', () => {
     send({ key: `${key}/another-console`, newValue: 'auditor:p-1' });
     send({ key, newValue: null });
     expect(reload).not.toHaveBeenCalled();
+    // A page may ask about unsaved work before every reload but the one for somebody else.
+    const unload = { stopImmediatePropagation: vi.fn() };
+    unloadListeners.forEach((listener) => listener(unload));
+    expect(unload.stopImmediatePropagation).not.toHaveBeenCalled();
     send({ key, newValue: 'auditor:p-1' });
     expect(reload).toHaveBeenCalledOnce();
+    unloadListeners.forEach((listener) => listener(unload));
+    expect(unload.stopImmediatePropagation).toHaveBeenCalledOnce();
   });
 });

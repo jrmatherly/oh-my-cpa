@@ -151,6 +151,7 @@ test('frontend-only changes skip Go unit tests while keeping browser and fronten
     'scripts/build/sync-lobe-icons.mjs',
     'scripts/dev/api-target.mjs',
     'scripts/dev/dev-base-redirect.mjs',
+    'scripts/dev/fake-oidc.mjs',
     'scripts/build/build-demo.mjs',
     'scripts/build/generate-demo-data.mjs',
     'scripts/verify/bundle-reference.json',

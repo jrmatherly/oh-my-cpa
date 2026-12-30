@@ -12,8 +12,7 @@ import { LanguageSelect } from './LanguageSelect';
 import { MetaLine } from './MetaLine';
 import { PreferenceMenus } from './PreferenceMenus';
 import { LANGUAGES, useT } from '../../i18n';
-import type { MessageKey } from '../../i18n/catalog';
-import { usePersonName, useRole, type Role } from '../../access/role';
+import { ROLE_LABELS, usePersonName, useRole } from '../../access/role';
 import { getAppConfig, resolveApiDocsUrl } from '../../types/config';
 import { isDemoMode } from '../../types/demoMode';
 import { formatStarCount } from '../../utils/format';
@@ -23,11 +22,6 @@ import { useConfirmModal, useToast } from '../feedback';
 const REPOSITORY_URL = 'https://github.com/jrmatherly/oh-my-cpa';
 /** The server reads the count at most hourly, so asking more often learns nothing. */
 const STAR_COUNT_STALE_MS = 60 * 60 * 1000;
-const ROLE_LABELS: Readonly<Record<Role, MessageKey>> = {
-  admin: 'access.role_admin',
-  operator: 'access.role_operator',
-  auditor: 'access.role_auditor',
-};
 const loadDemoSandbox = () => import('../../../features/demo/sandbox');
 
 interface HeaderNavProps {

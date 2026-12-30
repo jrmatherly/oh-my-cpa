@@ -124,10 +124,17 @@ type Handler struct {
 	rankingAuditMu       sync.Mutex
 	rankingAdmittedReqID string
 
-	configMu       sync.Mutex
-	startTime      time.Time
-	limiter        *loginLimiter
-	trustedProxies []*net.IPNet
+	configMu  sync.Mutex
+	startTime time.Time
+	limiter   *loginLimiter
+	// company is nil while company sign-in is off. Its limiter counts by person: colleagues can
+	// share an address, and the management key must stay usable from it.
+	company        *auth.Company
+	companyLimiter *loginLimiter
+	companySlots   chan struct{}
+	// companyLoggedAt is when a failure that any visitor can cause was logged last.
+	companyLoggedAt atomic.Int64
+	trustedProxies  []*net.IPNet
 	// quotaAutoRefresh is the background quota refresh's memory of its own attempts.
 	quotaAutoRefresh quotaAutoRefreshState
 	// quotaAutoPause tracks dirty headerless traffic and serializes real-time header evaluations.
@@ -235,6 +242,7 @@ func NewHandler(cfg config.Config, repo *repository.Repository, cipher *appcrypt
 	handler.loadPendingConnectionRemapsOnStartup()
 	handler.loadSharedProviderAuthIndexesOnStartup()
 	handler.loadPeopleOnStartup()
+	handler.setUpCompanySignIn()
 	return handler
 }
 
@@ -320,6 +328,8 @@ func (h *Handler) routes() chi.Router {
 				authRouter.Post("/login", h.login)
 				authRouter.Get("/session", h.session)
 				authRouter.Get("/database-backup/callback", h.databaseBackupOAuthCallback)
+				authRouter.Get(strings.TrimPrefix(companyStartPath, "/api/auth"), h.startCompanySignIn)
+				authRouter.Get(strings.TrimPrefix(companyCallbackPath, "/api/auth"), h.finishCompanySignIn)
 				authRouter.Post("/logout", h.logout)
 				authRouter.NotFound(h.notFound)
 				authRouter.MethodNotAllowed(h.methodNotAllowed)
@@ -580,6 +590,9 @@ func (h *Handler) routes() chi.Router {
 				v1.Get("/management/audit/events", h.listAuditEvents)
 				v1.Get("/management/audit/summary", h.summarizeAuditEvents)
 				v1.Get("/management/audit/export", h.exportAuditEvents)
+				v1.Get("/management/people", h.listPeople)
+				v1.Put("/management/people/{id}/status", h.putPersonStatus)
+				v1.Delete("/management/people/{id}", h.deletePerson)
 				v1.NotFound(h.notFound)
 				v1.MethodNotAllowed(h.methodNotAllowed)
 			})
@@ -629,6 +642,8 @@ type AuthSessionResponseDTO struct {
 	Name          string      `json:"name,omitempty"`
 	Identity      string      `json:"identity,omitempty"`
 	Demo          bool        `json:"demo,omitempty"`
+	// SignInError is there once, after a company sign-in that failed.
+	SignInError *SignInErrorDTO `json:"sign_in_error,omitempty"`
 }
 
 // HealthzResponseDTO reports service, database, and CPA management API readiness.
@@ -762,6 +777,7 @@ func (h *Handler) login(writer http.ResponseWriter, request *http.Request) {
 // @Router /auth/session [get]
 func (h *Handler) session(writer http.ResponseWriter, request *http.Request) {
 	writer.Header().Set("Cache-Control", "no-store")
+	signInError := h.takeSignInError(writer, request)
 	actor, ok := h.actorOf(request)
 	if !ok {
 		if h.cfg.IsDemoMode && h.auth != nil {
@@ -778,24 +794,33 @@ func (h *Handler) session(writer http.ResponseWriter, request *http.Request) {
 			writeJSON(writer, http.StatusOK, reply)
 			return
 		}
-		writeJSON(writer, http.StatusOK, AuthSessionResponseDTO{Authenticated: false})
+		writeJSON(writer, http.StatusOK, AuthSessionResponseDTO{Authenticated: false, SignInError: signInError})
 		return
 	}
 	writeJSON(writer, http.StatusOK, signedInAs(actor))
 }
 
 // @Summary Sign out of the console
-// @Description Clear the console session cookie.
+// @Description Clear the console session cookie. Somebody with a company account is signed out in every browser.
 // @Tags Auth
 // @Produce json
 // @Success 200 {object} AuthSessionResponseDTO
 // @Failure 403 {object} ErrorResponseDTO
+// @Failure 500 {object} ErrorResponseDTO
 // @Router /auth/logout [post]
 func (h *Handler) logout(writer http.ResponseWriter, request *http.Request) {
 	writer.Header().Set("Cache-Control", "no-store")
 	if !sameOrigin(request) {
 		writeError(writer, http.StatusForbidden, "same-origin request required")
 		return
+	}
+	// A copy of the cookie must not work on, and only the person's row can end it. This browser
+	// keeps its cookie until that worked, because a second try needs it to know the person.
+	if actor, ok := h.actorOf(request); ok && actor.Kind == access.KindPerson {
+		if err := h.people.EndSessions(request.Context(), actor.ID); err != nil {
+			writeInternalError(writer, err)
+			return
+		}
 	}
 	if h.auth != nil {
 		h.auth.Clear(writer)
@@ -1417,6 +1442,9 @@ func injectRuntimeConfig(indexHTML string, cfg config.Config) (string, error) {
 		"mediaBaseUrl": mediaBase,
 		"appName":      "Oh My CPA",
 		"demo":         cfg.IsDemoMode,
+		// Where a company sign-in starts, and empty while it is off. A page that is already
+		// signed in never asks for the session, so it learns this here.
+		"companySignIn": companySignInURL(cfg),
 		// The reading language a visitor who has not chosen one gets, so the
 		// sign-in page already reads in the deployment's language: the configuration
 		// arrives with the document rather than from a request a signed-out visitor

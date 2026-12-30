@@ -136,6 +136,8 @@ var demoPolicy = []demoPolicyRule{
 	{http.MethodGet, "/api/events", demoAllow, ""},
 	{http.MethodGet, "/api/v1/events", demoAllow, ""},
 	{http.MethodGet, "/api/v1/management/state", demoAllow, ""},
+	{http.MethodGet, companyStartPath, demoRefuse, "company sign-in is unavailable in the demo"},
+	{http.MethodGet, companyCallbackPath, demoRefuse, "company sign-in is unavailable in the demo"},
 	{http.MethodPost, "/api/auth/login", demoAllow, ""},
 	{http.MethodGet, "/api/auth/session", demoAllow, ""},
 	{http.MethodPost, "/api/auth/logout", demoAllow, ""},
@@ -246,6 +248,9 @@ var demoPolicy = []demoPolicyRule{
 	{http.MethodGet, "/api/v1/management/audit/events", demoAllow, ""},
 	{http.MethodGet, "/api/v1/management/audit/summary", demoAllow, ""},
 	{http.MethodGet, "/api/v1/management/audit/export", demoAllow, ""},
+	{http.MethodGet, "/api/v1/management/people", demoRefuse, "company sign-in is unavailable in the demo"},
+	{http.MethodPut, "/api/v1/management/people/{id}/status", demoRefuse, "company sign-in is unavailable in the demo"},
+	{http.MethodDelete, "/api/v1/management/people/{id}", demoRefuse, "company sign-in is unavailable in the demo"},
 	{http.MethodGet, "/api/v1/management/system", demoAllow, ""},
 
 	// Release observation. The index the page reads is served from the demo's own

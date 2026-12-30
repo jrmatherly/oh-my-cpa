@@ -318,17 +318,4 @@ pattern := chi.RouteContext(request.Context()).Routes.Find(chi.NewRouteContext()
 
 ## Left for phase 4
 
-The table alone does not make a second role safe. Before anybody but the management key can sign in, phase 4 must also cover:
-
-- the snapshot in the HTML page
-- the two key lists
-- the `events` streams, `identity-directory` and `ranking/status`, which need an answer without the Admin-only part before other roles can use the pages that read them
-- `GET /api/v1/usage/events/{id}`, which also returns the error text of other requests on the same credential
-- `providers/pull-models`, which should copy the destination check of the probe
-- editing a provider, which can keep a stored key while its address or proxy changes, so the same question applies
-- preferences, and the two Playground keys among them
-- the copy of the management key in the browser
-- the agent's fixed `PRINCIPAL`
-- the credential drawer, which must hide the proxy field from an Operator, because the server refuses that change
-- `PATCH auth-files/fields`, which lets an Operator set a `Host` header on a stored credential. CPA sends it as the host of each request. The connection still goes to the provider, so this matters only where a relay or CDN there routes by host name
-- a test through the real router that a session gets the role of its person
+Nothing. The plan `docs/superpowers/plans/2026-12-27-company-sign-in.md` covered every item that stood here.

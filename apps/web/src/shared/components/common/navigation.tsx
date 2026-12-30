@@ -23,6 +23,7 @@ import {
   SettingOutlined,
   TestTubeDiagonalOutlined,
   TrophyOutlined,
+  UsersOutlined,
   BlockOutlined,
 } from '../icons';
 import { PLUGIN_PAGE_ROUTE_PREFIX, type PluginPageEntry } from '../../../features/plugins/components/pluginPages';
@@ -57,6 +58,7 @@ const NAV_ENTRY_ICONS: Readonly<Record<string, React.ReactNode>> = {
   '/plugins/store': <ShopOutlined />,
   '/config': <ControlOutlined />,
   '/omc-settings': <SettingOutlined />,
+  '/people': <UsersOutlined />,
   '/system': <InfoCircleOutlined />,
 };
 

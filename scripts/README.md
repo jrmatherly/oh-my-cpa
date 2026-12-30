@@ -120,6 +120,7 @@ A script that other scripts or tests import guards its command with `isEntryPoin
 - `dev-base-redirect.mjs`: Vite dev middleware for configured base-path redirects, HMR resilience and runtime config injection.
 - `dev.mjs`: One-command development loop orchestrating Air (Go API) and Vite (SPA HMR).
 - `dev.test.mjs`: Signal-handling tests verifying `dev.mjs` cleans up Air on repeated `SIGINT`/`SIGTERM` and Ctrl+C through `pnpm`.
+- `fake-oidc.mjs`: Fake OpenID Connect provider with one button for each person, for browser acceptance and for trying company sign-in by hand.
 - `fake-cpa.mjs`: Deterministic in-process fake CLIProxyAPI v0/v8 server for browser acceptance and local debugging.
 
 ### `scripts/acceptance/`

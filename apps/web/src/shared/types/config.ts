@@ -9,6 +9,8 @@ export interface AppConfig {
    * is in the first frame and no non-demo layout is ever painted first.
    */
   demo: boolean;
+  /** The address where a sign-in with a company account starts, or empty while that is off. */
+  companySignIn: string;
   /**
    * The running build's version, as the server reports it (`OMCPA_VERSION`).
    * The playground reads it to name the default User-Agent, so the panel and the
@@ -71,6 +73,7 @@ export function getAppConfig(): AppConfig {
     mediaBaseUrl,
     appName,
     demo: injected?.demo === true,
+    companySignIn: injected?.companySignIn ?? '',
     ...(typeof injected?.version === 'string' && injected.version.trim() ? { version: injected.version.trim() } : {}),
     ...(typeof injected?.defaultLanguage === 'string' && injected.defaultLanguage.trim()
       ? { defaultLanguage: injected.defaultLanguage.trim() }

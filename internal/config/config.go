@@ -158,6 +158,9 @@ func normalizeBuiltAt(raw string) string {
 // Config contains process configuration. Secrets are read once at startup and
 // are never included in API responses.
 type Config struct {
+	// Company is nil while company sign-in is off. CompanyProblem says why, when an issuer is set.
+	Company        *CompanyConfig
+	CompanyProblem string
 	ListenAddr     string
 	BasePath       string
 	DataDir        string
@@ -679,7 +682,15 @@ func Load() (Config, error) {
 		databasePath = filepath.Join(dataDir, "oh-my-cpa-demo.db")
 	}
 
+	var company *CompanyConfig
+	var companyProblem string
+	if !demoMode {
+		company, companyProblem = loadCompanyConfig(publicURL, cpa.ManagementKey)
+	}
+
 	return Config{
+		Company:           company,
+		CompanyProblem:    companyProblem,
 		ListenAddr:        listenAddr,
 		MetricsListenAddr: metricsListenAddr,
 		SQLite:            sqliteConfig,

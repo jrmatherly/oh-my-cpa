@@ -37,7 +37,7 @@ import {
 import { can, canVisit, type Role } from '../../src/shared/access/role.ts';
 import { omcSettingsSectionsFor } from '../../src/shared/types/omcSettings.ts';
 import { resolveApiDocsUrl } from '../../src/shared/types/config.ts';
-import { test } from 'vitest';
+import { test, vi } from 'vitest';
 
 test('sidebar nav', () => {
   const group = (key: string, labelKey: NavGroup['labelKey'], keys: string[]): NavGroup => ({
@@ -303,22 +303,26 @@ test('saved API Connections visibility and order accept the legacy route key', (
 // A new page fails here until somebody decides who may open it.
 const ADMIN_PAGES = ['/agent', '/playground', '/logs', '/plugins', '/plugins/store', '/config'];
 const OPERATOR_PAGES = ['/omc-settings'];
+const AUDITOR_PAGES = ['/people'];
 const SHARED_PAGES = [
   '/dashboard', '/model-square', '/api-connections', '/oauth-management', '/api-keys', '/routing', '/usage/events',
   '/audit', '/insights', '/trends', '/ranking', '/pricing', '/system',
 ];
 
 test('the navigation of each role holds the pages it may open', () => {
+  vi.stubGlobal('window', { __OMCPA_CONFIG__: { companySignIn: 'https://omc.example.test/api/auth/oidc/start' } });
   const pagesOf = (role: Role) => navGroupsFor(role, buildNavGroupSpecs()).flatMap((group) => group.items.map((item) => item.key)).sort();
-  assert.deepEqual(pagesOf('admin'), [...ADMIN_PAGES, ...OPERATOR_PAGES, ...SHARED_PAGES].sort());
+  assert.deepEqual(pagesOf('admin'), [...ADMIN_PAGES, ...OPERATOR_PAGES, ...AUDITOR_PAGES, ...SHARED_PAGES].sort());
   assert.deepEqual(pagesOf('operator'), [...OPERATOR_PAGES, ...SHARED_PAGES].sort());
-  assert.deepEqual(pagesOf('auditor'), [...SHARED_PAGES].sort());
+  assert.deepEqual(pagesOf('auditor'), [...AUDITOR_PAGES, ...SHARED_PAGES].sort());
   assert.deepEqual(navGroupsFor('admin', buildNavGroupSpecs()), buildNavGroupSpecs(), 'an Admin keeps the whole rail');
   assert.deepEqual(
     navGroupsFor('auditor', buildNavGroupSpecs()).map((group) => group.key),
     ['operate', 'gateway', 'records', 'observe', 'control'],
     'a group without pages is left out',
   );
+  vi.unstubAllGlobals();
+  assert.equal(pagesOf('admin').includes('/people'), false, 'without company sign-in there are no people');
 });
 
 test('a page nobody classified is for Admins', () => {

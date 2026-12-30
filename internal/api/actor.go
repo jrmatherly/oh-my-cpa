@@ -17,7 +17,10 @@ func (h *Handler) actorOf(request *http.Request) (access.Actor, bool) {
 	if session.PersonID == "" {
 		return access.ManagementKey, true
 	}
-	return h.people.Actor(session.PersonID, session.StartedAt)
+	if h.company == nil {
+		return access.Actor{}, false // turning company sign-in off ends its sessions
+	}
+	return h.people.Actor(session.PersonID, session.StartedAt, h.company.Settings())
 }
 
 // signedInAs tells the browser who it belongs to. A person's email and subject stay here.

@@ -508,8 +508,8 @@ func TestManagementConfigSourceGetAndPut(t *testing.T) {
 	client, baseURL, _ := startDashboardTestServer(t, fixture.serve)
 
 	// 1. GET source is served to the authenticated session with no step-up grant.
-	// This is the deliberate policy: the management key is the console's only
-	// credential, so the session that reaches this route already carries the
+	// This is the deliberate policy: the route is for Admins alone, so the
+	// session that reaches it already carries the
 	// authority the removed reveal grant re-checked. The reveal is still audited
 	// fail-closed server-side.
 	resp, payload := getJSON(t, client, baseURL+"/omc/api/v1/management/config/source")

@@ -82,6 +82,8 @@
   line-height: var(--leading-normal);
 }
 
+.company { margin: 20px 0 28px; }
+
 .options {
   display: flex;
   align-items: center;

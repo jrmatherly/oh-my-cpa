@@ -90,6 +90,7 @@ export const STATIC_NAV_GROUP_SPECS: readonly NavGroupSpec[] = [
     items: [
       { key: '/config', labelKey: 'nav.config', skeletonWidth: 58 },
       { key: '/omc-settings', labelKey: 'nav.omc_settings', skeletonWidth: 62 },
+      { key: '/people', labelKey: 'nav.people', skeletonWidth: 46 },
       { key: '/system', labelKey: 'nav.system', skeletonWidth: 56 },
     ],
   },
@@ -333,6 +334,35 @@ export function stepNavEntry(
   const neighbour = keys[index + direction];
   if (index < 0 || neighbour === undefined) return order;
   return moveNavEntry(groups, order, key, neighbour, direction < 0 ? 'before' : 'after');
+}
+
+/**
+ * The order after a role resets it, or the same document when that changes nothing.
+ *
+ * The document belongs to the whole install, so entries the role cannot see keep their places and
+ * the ones it can see return to the model's order around them.
+ */
+export function resetNavOrder(role: Role, groups: readonly NavGroup[], order: NavOrder): NavOrder {
+  const next: Record<string, readonly string[]> = {};
+  let hasChanged = false;
+  for (const [groupKey, stored] of Object.entries(order)) {
+    if (stored.every((key) => canVisit(role, key))) {
+      hasChanged = true;
+      continue;
+    }
+    const drawn = groups.find((group) => group.key === groupKey)?.items.map((entry) => entry.key) ?? [];
+    const sequence = [...stored, ...drawn.filter((key) => !stored.includes(key))];
+    const isInModelOrder = sequence.filter((key) => drawn.includes(key)).every((key, index) => key === drawn[index]);
+    let position = 0;
+    next[groupKey] = isInModelOrder ? stored : sequence.map((key) => (drawn.includes(key) ? drawn[position++] : key));
+    hasChanged ||= !isInModelOrder;
+  }
+  return hasChanged ? next : order;
+}
+
+/** The hidden entries that stay hidden when a role shows all: the ones it cannot see. */
+export function hiddenBeyondRole(role: Role, keys: readonly string[]): string[] {
+  return keys.filter((key) => !canVisit(role, key));
 }
 
 /**

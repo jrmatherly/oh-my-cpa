@@ -1,4 +1,6 @@
 import React from 'react';
+import type { MessageKey } from '../i18n/catalog';
+import { getAppConfig } from '../types/config';
 import { registerTestResetter } from '../utils/testReset';
 
 /**
@@ -10,6 +12,12 @@ import { registerTestResetter } from '../utils/testReset';
  */
 export type Role = 'admin' | 'operator' | 'auditor';
 export type Ability = 'operate' | 'administer' | 'export-audit';
+
+export const ROLE_LABELS: Readonly<Record<Role, MessageKey>> = {
+  admin: 'access.role_admin',
+  operator: 'access.role_operator',
+  auditor: 'access.role_auditor',
+};
 
 const EVERY_ROLE: readonly Role[] = ['admin', 'operator', 'auditor'];
 const OPERATORS: readonly Role[] = ['admin', 'operator'];
@@ -43,15 +51,17 @@ const PAGE_ROLES: ReadonlyMap<string, readonly Role[]> = new Map([
   ['/pricing', EVERY_ROLE],
   ['/system', EVERY_ROLE],
   ['/omc-settings', OPERATORS],
+  ['/people', ABILITY_ROLES['export-audit']],
 ]);
 
 export function can(role: Role, ability: Ability): boolean {
   return ABILITY_ROLES[ability].includes(role);
 }
 
-/** Whether a role may open a console path, which may carry a query or a hash. */
+/** Whether a role may open a console path, which may carry a query or a hash. An install without company sign-in has no people. */
 export function canVisit(role: Role, path: string): boolean {
   const page = path.split(/[?#]/, 1)[0].replace(/\/+$/, '') || '/';
+  if (page === '/people' && !getAppConfig().companySignIn) return false;
   return (PAGE_ROLES.get(page) ?? ABILITY_ROLES.administer).includes(role);
 }
 

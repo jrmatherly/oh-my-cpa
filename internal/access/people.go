@@ -30,6 +30,8 @@ type Person struct {
 	IsDisabled   bool   `json:"is_disabled,omitempty"`
 	LastSignInMS int64  `json:"last_sign_in_ms"`
 	SessionsFrom int64  `json:"sessions_from"` // Unix milliseconds; an older session does not count
+	// Settings are the ones that gave the role, as auth.Company.Settings names them.
+	Settings string `json:"settings,omitempty"`
 }
 
 type PersonStore interface {
@@ -70,8 +72,9 @@ func NewPeople(ctx context.Context, store PersonStore) (*People, error) {
 }
 
 // SignIn records what the provider said about a person. The issuer and the subject identify
-// them; the email, the name and the role replace what was stored.
-func (p *People) SignIn(ctx context.Context, person Person) (Person, error) {
+// them; the email, the name and the role replace what was stored. admit, unless it is nil, sees
+// somebody with a role before that role counts, and its error stops the sign-in.
+func (p *People) SignIn(ctx context.Context, person Person, admit func(Person) error) (Person, error) {
 	p.writers.Lock()
 	defer p.writers.Unlock()
 	now := p.now().UnixMilli()
@@ -84,7 +87,9 @@ func (p *People) SignIn(ctx context.Context, person Person) (Person, error) {
 		if known.IsDisabled {
 			return Person{}, ErrPersonDisabled
 		}
-		person.SessionsFrom = known.SessionsFrom
+		if person.Settings == known.Settings {
+			person.SessionsFrom = known.SessionsFrom
+		}
 	}
 	if person.Role == "" {
 		if !isKnown {
@@ -92,6 +97,10 @@ func (p *People) SignIn(ctx context.Context, person Person) (Person, error) {
 		}
 		person.LastSignInMS = known.LastSignInMS
 		person.SessionsFrom = now + 1
+	} else if admit != nil {
+		if err := admit(person); err != nil {
+			return Person{}, err
+		}
 	}
 	if err := p.put(ctx, person); err != nil {
 		return Person{}, err
@@ -102,13 +111,14 @@ func (p *People) SignIn(ctx context.Context, person Person) (Person, error) {
 	return person, nil
 }
 
-// Actor returns the person behind a session, unless something ended that session.
-func (p *People) Actor(id string, startedAt int64) (Actor, bool) {
+// Actor returns the person behind a session, unless something ended that session or the role came
+// from other settings than the current ones.
+func (p *People) Actor(id string, startedAt int64, settings string) (Actor, bool) {
 	if p == nil {
 		return Actor{}, false
 	}
 	person, ok := (*p.byID.Load())[id]
-	if !ok || person.IsDisabled || person.Role == "" || startedAt < person.SessionsFrom {
+	if !ok || person.IsDisabled || person.Role == "" || startedAt < person.SessionsFrom || person.Settings != settings {
 		return Actor{}, false
 	}
 	return Actor{Kind: KindPerson, ID: person.ID, Role: person.Role, Name: person.Name}, true
@@ -139,6 +149,18 @@ func (p *People) SetDisabled(ctx context.Context, id string, isDisabled bool) (P
 		return Person{}, err
 	}
 	return person, nil
+}
+
+// EndSessions signs a person out everywhere. An unknown person has no session to end.
+func (p *People) EndSessions(ctx context.Context, id string) error {
+	p.writers.Lock()
+	defer p.writers.Unlock()
+	person, ok := (*p.byID.Load())[id]
+	if !ok {
+		return nil
+	}
+	person.SessionsFrom = p.now().UnixMilli() + 1
+	return p.put(ctx, person)
 }
 
 func (p *People) Delete(ctx context.Context, id string) error {

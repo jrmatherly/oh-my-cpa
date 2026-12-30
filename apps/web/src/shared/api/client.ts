@@ -528,6 +528,19 @@ export interface AuthSession {
   name?: string;
   /** `management-key`, or the ID of the person. */
   identity?: string;
+  /** Why the company sign-in just before this check ended without a session. */
+  sign_in_error?: { code: string; groups?: string[] };
+}
+
+/** Somebody who signed in with a company account. */
+export interface Person {
+  id: string;
+  name?: string;
+  email?: string;
+  /** Absent when the last sign-in matched no role. */
+  role?: Role;
+  is_disabled: boolean;
+  last_sign_in_ms: number;
 }
 
 // This marker controls the demo's sign-in presentation only; the public API remains
@@ -1265,6 +1278,15 @@ export const api = {
     return request<ServiceLogPage>(`/management/service-logs${query ? `?${query}` : ''}`, { method: 'GET' });
   },
 
+  async getPeople(): Promise<Person[]> {
+    return (await request<{ people: Person[] }>('/management/people')).people;
+  },
+  setPersonDisabled(id: string, isDisabled: boolean): Promise<Person> {
+    return request(`/management/people/${encodeURIComponent(id)}/status`, { method: 'PUT', body: JSON.stringify({ is_disabled: isDisabled }) });
+  },
+  deletePerson(id: string): Promise<void> {
+    return request(`/management/people/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  },
   async getAuditEvents(filters: AuditFilters, before?: string, signal?: AbortSignal): Promise<AuditPage> {
     const search = auditSearchParams(filters);
     if (before) search.set('before', before);

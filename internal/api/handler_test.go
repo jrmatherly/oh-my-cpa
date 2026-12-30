@@ -581,7 +581,6 @@ func TestSessionNamesTheRole(t *testing.T) {
 	wantBody("the session of the management key", session(key), keySession)
 	wantBody("the session of a person", session(auditor), personSession)
 	wantBody("the session of nobody", session(nil), `{"authenticated":false}`)
-	wantBody("the sign-out", serveWith(router, auditor, http.MethodPost, "/api/auth/logout", ""), `{"authenticated":false}`)
 
 	for want, cookie := range map[string]*http.Cookie{keySession: key, personSession: auditor} {
 		body := serveWith(router, cookie, http.MethodGet, "/dashboard", "").Body.String()
@@ -595,4 +594,6 @@ func TestSessionNamesTheRole(t *testing.T) {
 	if body := serveWith(router, nil, http.MethodGet, "/dashboard", "").Body.String(); strings.Contains(body, "__OMCPA_BOOTSTRAP__ =") {
 		t.Error("the page of nobody has a snapshot")
 	}
+	wantBody("the sign-out", serveWith(router, auditor, http.MethodPost, "/api/auth/logout", ""), `{"authenticated":false}`)
+	wantBody("a copy of the cookie after it", session(auditor), `{"authenticated":false}`)
 }

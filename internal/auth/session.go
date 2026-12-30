@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -178,6 +179,31 @@ func (m *Manager) Session(request *http.Request) (Session, bool) {
 		return Session{PersonID: parts[3], StartedAt: expires - SessionLifetime.Milliseconds()}, now.UnixMilli() < expires
 	}
 	return Session{}, false
+}
+
+// IsSecure says whether browsers reach the console over HTTPS.
+func (m *Manager) IsSecure() bool { return m.isSecure }
+
+// Seal signs a value that the browser keeps for the server. It does not hide it. The purpose
+// keeps one kind of value from being accepted as another, or as a session.
+func (m *Manager) Seal(purpose string, value any) (string, error) {
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		return "", err
+	}
+	payload := base64.RawURLEncoding.EncodeToString(encoded)
+	return payload + "." + base64.RawURLEncoding.EncodeToString(m.sign(purpose+"\x00"+payload)), nil
+}
+
+// Open reads what Seal made for the same purpose, and nothing else.
+func (m *Manager) Open(purpose, sealed string, value any) bool {
+	payload, encodedSignature, _ := strings.Cut(sealed, ".")
+	signature, err := base64.RawURLEncoding.DecodeString(encodedSignature)
+	if err != nil || !verifyHMAC(m.secret, purpose+"\x00"+payload, signature) {
+		return false
+	}
+	encoded, err := base64.RawURLEncoding.DecodeString(payload)
+	return err == nil && json.Unmarshal(encoded, value) == nil
 }
 
 func (m *Manager) sign(payload string) []byte {

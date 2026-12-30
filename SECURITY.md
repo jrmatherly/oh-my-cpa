@@ -36,7 +36,7 @@ If you discover a potential vulnerability in Oh My CPA, please report it through
 
 When evaluating potential vulnerabilities, please keep the following security boundaries in mind:
 
-- **Single System Credential**: The only administrator login credential is the CPA Management Key (`OMCPA_CPA_MANAGEMENT_KEY`). Entering the key at login derives an HMAC-signed `HttpOnly` session cookie (`SameSite=Strict`).
+- **Two Ways to Sign In**: The CPA Management Key (`OMCPA_CPA_MANAGEMENT_KEY`) always signs in as an Admin, and it derives the HMAC that signs every `HttpOnly` session cookie (`SameSite=Strict`). With company sign-in on (`OMCPA_OIDC_ISSUER`), people also sign in over OpenID Connect, and their groups at the provider make them Admin, Operator or Auditor. The server checks the role on every request. An Operator is trusted with accounts, as [Company sign-in](docs/operate/company-sign-in.md) explains.
 - **External Agents Hold the Same Credential**: The management key is also accepted as a bearer token, only on the capability endpoints (`/api/v1/capabilities`) and the MCP endpoint (`/api/mcp`), with the login throttle applied. That caller can read and prepare operations but never approve one, submit a secret or complete OAuth: approval requires a browser session and refuses requests carrying an `Authorization` header.
 - **Secret Separation**: The storage encryption key (`OMCPA_MASTER_KEY`) encrypts credentials and raw usage payloads at rest via AES-GCM. Losing it permanently prevents decryption.
 - **Sanitized Projections**: Ordinary API responses use strict DTO allowlists and redact secrets (displaying only fingerprints or masks).

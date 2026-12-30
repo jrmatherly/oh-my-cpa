@@ -113,6 +113,7 @@ the current database; cancel the pending task with the command below to resume i
 **Recovery rolls back the OMC data timeline.** Data recorded after the selected
 snapshot is absent from the restored database. CPA is not rewound with it, and
 already-consumed usage records cannot be assumed to be available for replay.
+People are part of the snapshot too, so somebody who was disabled after it is enabled again.
 The pre-restore rollback backup retains the previous history; the restored
 database records the restore event rather than merging audit timelines.
 

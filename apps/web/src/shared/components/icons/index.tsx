@@ -127,6 +127,7 @@ import {
   Undo2,
   Unlink,
   Upload,
+  Users,
   Video,
   Wallet,
   WrapText,
@@ -308,6 +309,7 @@ export const TagOutlined = /*#__PURE__*/ createIcon(Tag, 'omc-icon-tag');
 export const TestTubeDiagonalOutlined = /*#__PURE__*/ createIcon(TestTubeDiagonal, 'omc-icon-test-tube-diagonal');
 export const ThunderboltFilled = /*#__PURE__*/ createIcon(Zap, 'omc-icon-thunderbolt');
 export const ThunderboltOutlined = /*#__PURE__*/ createIcon(Zap, 'omc-icon-thunderbolt');
+export const UsersOutlined = /*#__PURE__*/ createIcon(Users, 'omc-icon-users');
 export const UndoOutlined = /*#__PURE__*/ createIcon(Undo2, 'omc-icon-undo');
 export const SwapOutlined = /*#__PURE__*/ createIcon(ArrowLeftRight, 'omc-icon-swap');
 export const UpOutlined = /*#__PURE__*/ createIcon(ChevronUp, 'omc-icon-up');
