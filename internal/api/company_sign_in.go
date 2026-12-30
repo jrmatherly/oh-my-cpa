@@ -207,6 +207,7 @@ func (h *Handler) admitPerson(writer http.ResponseWriter, request *http.Request,
 	if auth.CodeOf(failure) != auth.CodeGroupsOverage {
 		_, err := h.people.SignIn(request.Context(), access.Person{
 			Issuer: identity.Issuer, Subject: identity.Subject, Email: identity.Email, Name: identity.Name, Role: identity.Role,
+			Settings: h.company.Settings(),
 		}, func(person access.Person) error {
 			actor := access.Actor{Kind: access.KindPerson, ID: person.ID, Role: person.Role, Name: person.Name}
 			return record(request.WithContext(access.WithActor(request.Context(), actor)), "success", map[string]any{})

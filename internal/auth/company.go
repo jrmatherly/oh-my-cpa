@@ -4,8 +4,10 @@ import (
 	"cmp"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -92,6 +94,7 @@ type Company struct {
 	transport   func() http.RoundTripper
 	timeout     time.Duration
 	now         func() time.Time
+	settings    string
 
 	mu         sync.Mutex // held during discovery, so that one request at a time asks
 	exchange   *exchange
@@ -109,7 +112,17 @@ type exchange struct {
 // NewCompany asks nothing of the provider yet. The transport is read at each discovery,
 // because the console sets its own after it built its handler.
 func NewCompany(cfg config.CompanyConfig, redirectURL string, transport func() http.RoundTripper) *Company {
-	return &Company{cfg: cfg, redirectURL: redirectURL, transport: transport, timeout: providerTimeout, now: time.Now}
+	return &Company{cfg: cfg, redirectURL: redirectURL, transport: transport, timeout: providerTimeout, now: time.Now, settings: settingsOf(cfg)}
+}
+
+// Settings names the settings that decide who gets which role. A role that other settings gave
+// must not outlive them. The client secret decides nothing, so a new one ends no session.
+func (c *Company) Settings() string { return c.settings }
+
+func settingsOf(cfg config.CompanyConfig) string {
+	encoded, _ := json.Marshal([]any{cfg.Issuer, cfg.ClientID, cfg.GroupsClaim, cfg.AdminGroups, cfg.OperatorGroups, cfg.AuditorGroups})
+	sum := sha256.Sum256(encoded)
+	return hex.EncodeToString(sum[:16])
 }
 
 // client has its limit on the client and not on a request: go-oidc removes the limit of the

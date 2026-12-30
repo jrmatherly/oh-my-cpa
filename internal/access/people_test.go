@@ -72,7 +72,7 @@ func (f *peopleFixture) signIn(person Person) (Person, int64) {
 
 func (f *peopleFixture) wantSession(id string, startedAt int64, want bool) {
 	f.t.Helper()
-	if _, ok := f.Actor(id, startedAt); ok != want {
+	if _, ok := f.Actor(id, startedAt, ""); ok != want {
 		f.t.Fatalf("session counts: %t, want %t", ok, want)
 	}
 }
@@ -90,14 +90,14 @@ func TestPeople(t *testing.T) {
 		if stored.ID != PersonID(ana.Issuer, ana.Subject) || len(stored.ID) != 32 || stored.LastSignInMS != startedAt || people.store.people[stored.ID] != stored {
 			t.Fatalf("stored %+v, returned %+v", people.store.people, stored)
 		}
-		if actor, ok := people.Actor(stored.ID, startedAt); !ok || actor != (Actor{Kind: KindPerson, ID: stored.ID, Role: RoleOperator, Name: "Ana"}) {
+		if actor, ok := people.Actor(stored.ID, startedAt, ""); !ok || actor != (Actor{Kind: KindPerson, ID: stored.ID, Role: RoleOperator, Name: "Ana"}) {
 			t.Fatalf("actor %+v, %t", actor, ok)
 		}
 		reloaded, err := NewPeople(ctx, people.store)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, ok := reloaded.Actor(stored.ID, startedAt); !ok {
+		if _, ok := reloaded.Actor(stored.ID, startedAt, ""); !ok {
 			t.Fatal("a restart ended the session")
 		}
 	})
@@ -211,7 +211,7 @@ func TestPeople(t *testing.T) {
 				t.Fatalf("error %v", err)
 			}
 		}
-		if actor, ok := people.Actor(stored.ID, startedAt); !ok || actor.Role != RoleOperator {
+		if actor, ok := people.Actor(stored.ID, startedAt, ""); !ok || actor.Role != RoleOperator {
 			t.Fatalf("memory moved ahead of the store: %+v, %t", actor, ok)
 		}
 	})
@@ -221,7 +221,7 @@ func TestPeople(t *testing.T) {
 		nameless := ana
 		nameless.Name = ""
 		stored, startedAt := people.signIn(nameless)
-		if actor, _ := people.Actor(stored.ID, startedAt); actor.ID != stored.ID || actor.Name != "" {
+		if actor, _ := people.Actor(stored.ID, startedAt, ""); actor.ID != stored.ID || actor.Name != "" {
 			t.Fatalf("actor %+v", actor)
 		}
 	})

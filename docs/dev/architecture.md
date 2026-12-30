@@ -110,7 +110,7 @@ A session names the management key or a person. A person's role is not in the co
 looked up on each request, so disabling or deleting somebody ends their sessions for every new
 request, and enabling them again does not revive one. Signing out ends all sessions of the person,
 because a signed cookie cannot be withdrawn by itself. No person's session counts while
-company sign-in is off. An open stream of configuration events ends at its next event.
+company sign-in is off, or when the settings that gave the role have changed since. An open stream of configuration events ends at its next event.
 
 The session cookie is `SameSite=Strict`, and a browser does not send it on a redirect that comes
 from the provider's site. The callback therefore answers with a small page that leads on to the

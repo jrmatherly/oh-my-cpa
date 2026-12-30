@@ -62,6 +62,8 @@ then run through it.
 
 - A company session lasts 12 hours at most. The console reads groups only at sign-in, so a
   change of groups counts from the next one. There is no limit on inactivity.
+- Changing the issuer, the client ID, the groups claim or the groups of a role in the console's
+  settings ends every company session at the restart. A new client secret does not.
 - **Disabling a person** on the People page counts at once for new requests. A live connection
   that is already open ends at its next event, or within 5 minutes. One exception: an Agent or
   Playground run that an Admin started goes on until it finishes, and a page that already shows
@@ -70,7 +72,7 @@ then run through it.
   them again.
 - Changing the CPA management key ends every company session. Turning company sign-in off
   refuses them while it is off: one that is younger than 12 hours works again if you turn it back
-  on. Disable a person to end theirs for good.
+  on with the same settings. Disable a person to end theirs for good.
 - After a change of role, a tab that is already open shows the old controls until it is
   reloaded. The server uses the new role at once.
 

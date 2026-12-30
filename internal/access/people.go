@@ -30,6 +30,8 @@ type Person struct {
 	IsDisabled   bool   `json:"is_disabled,omitempty"`
 	LastSignInMS int64  `json:"last_sign_in_ms"`
 	SessionsFrom int64  `json:"sessions_from"` // Unix milliseconds; an older session does not count
+	// Settings are the ones that gave the role, as auth.Company.Settings names them.
+	Settings string `json:"settings,omitempty"`
 }
 
 type PersonStore interface {
@@ -85,7 +87,9 @@ func (p *People) SignIn(ctx context.Context, person Person, admit func(Person) e
 		if known.IsDisabled {
 			return Person{}, ErrPersonDisabled
 		}
-		person.SessionsFrom = known.SessionsFrom
+		if person.Settings == known.Settings {
+			person.SessionsFrom = known.SessionsFrom
+		}
 	}
 	if person.Role == "" {
 		if !isKnown {
@@ -107,13 +111,14 @@ func (p *People) SignIn(ctx context.Context, person Person, admit func(Person) e
 	return person, nil
 }
 
-// Actor returns the person behind a session, unless something ended that session.
-func (p *People) Actor(id string, startedAt int64) (Actor, bool) {
+// Actor returns the person behind a session, unless something ended that session or the role came
+// from other settings than the current ones.
+func (p *People) Actor(id string, startedAt int64, settings string) (Actor, bool) {
 	if p == nil {
 		return Actor{}, false
 	}
 	person, ok := (*p.byID.Load())[id]
-	if !ok || person.IsDisabled || person.Role == "" || startedAt < person.SessionsFrom {
+	if !ok || person.IsDisabled || person.Role == "" || startedAt < person.SessionsFrom || person.Settings != settings {
 		return Actor{}, false
 	}
 	return Actor{Kind: KindPerson, ID: person.ID, Role: person.Role, Name: person.Name}, true

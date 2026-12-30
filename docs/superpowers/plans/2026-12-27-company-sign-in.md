@@ -469,7 +469,7 @@ The owner approved these changes after a review against the code, the current st
 
 **Task 8:**
 
-- `actorOf` refuses a person while company sign-in is off. Turned on again, it accepts a session that is younger than 12 hours.
+- `actorOf` refuses a person while company sign-in is off. Turned on again with the same settings, it accepts a session that is younger than 12 hours. Changing the issuer, the client ID, the groups claim or the groups of a role ends the sessions, because the row names the settings that gave the role.
 - Signing out ends all sessions of that person (ASVS 5.0, 7.4.1). It uses the time from D5.
 - The button starts at `OMCPA_PUBLIC_URL`, because the cookie of the attempt belongs to one host. `companySignIn` in the page is therefore the address of the start route, or empty.
 - `return_to` is refused above 1,024 bytes, with a control character, with a `..` segment, and below `/api/`. Browsers dropped a cookie of 4,100 bytes. The groups in the error cookie have a total limit of 2,048 bytes.

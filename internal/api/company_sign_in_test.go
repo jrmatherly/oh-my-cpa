@@ -229,7 +229,7 @@ func TestCompanySignInErrorFitsACookie(t *testing.T) {
 	_, router, provider, _ := companyConsole(t)
 	var groups []string
 	for i := range 40 {
-		groups = append(groups, fmt.Sprint(i, strings.Repeat("界", 100)))
+		groups = append(groups, fmt.Sprint(i, strings.Repeat("\u754c", 100)))
 	}
 	provider.Says(map[string]any{"groups": groups})
 	browser := newTestBrowser(router)
@@ -237,7 +237,7 @@ func TestCompanySignInErrorFitsACookie(t *testing.T) {
 	if size := len(browser.cookies[signInErrorCookie].Value); size == 0 || size > 3_500 {
 		t.Errorf("the cookie has %d bytes", size)
 	}
-	if session := browser.session(); !strings.Contains(session, "0界") || strings.Contains(session, strings.Repeat("界", 65)) {
+	if session := browser.session(); !strings.Contains(session, "0\u754c") || strings.Contains(session, strings.Repeat("\u754c", 65)) {
 		t.Errorf("session = %s", session)
 	}
 }
@@ -422,6 +422,47 @@ func TestWithoutCompanySignIn(t *testing.T) {
 	}
 	if page := browser.do(http.MethodGet, "/omc/").Body.String(); !strings.Contains(page, `"companySignIn":""`) {
 		t.Error("the page still offers a company sign-in")
+	}
+}
+
+func TestChangedSettingsEndCompanySessions(t *testing.T) {
+	t.Parallel()
+	for name, test := range map[string]struct {
+		change func(company *config.CompanyConfig)
+		isOpen bool
+	}{
+		"nothing, after a restart": {change: func(*config.CompanyConfig) {}, isOpen: true},
+		"a new client secret":      {change: func(company *config.CompanyConfig) { company.ClientSecret = "other" }, isOpen: true},
+		"a group lost its role":    {change: func(company *config.CompanyConfig) { company.AdminGroups = []string{"owners"} }},
+		"another claim":            {change: func(company *config.CompanyConfig) { company.GroupsClaim = "roles" }},
+		"another client":           {change: func(company *config.CompanyConfig) { company.ClientID = "other" }},
+		"another provider":         {change: func(company *config.CompanyConfig) { company.Issuer = "https://id.example.test" }},
+	} {
+		handler, router, provider, _ := companyConsole(t)
+		provider.Says(map[string]any{"groups": "admins"})
+		browser := newTestBrowser(router)
+		browser.signIn(t, provider, "/omc/")
+		test.change(handler.cfg.Company)
+		handler.setUpCompanySignIn()
+		if session := browser.session(); strings.Contains(session, `"authenticated":true`) != test.isOpen {
+			t.Errorf("%s: %s", name, session)
+		}
+	}
+
+	// Signing in under the new settings must not revive a session from before them.
+	handler, router, provider, _ := companyConsole(t)
+	provider.Says(map[string]any{"groups": []string{"admins", "ops"}})
+	old, renewed := newTestBrowser(router), newTestBrowser(router)
+	old.signIn(t, provider, "/omc/")
+	handler.cfg.Company.AdminGroups = []string{"owners"}
+	handler.setUpCompanySignIn()
+	time.Sleep(2 * time.Millisecond) // sessions start on whole milliseconds
+	renewed.signIn(t, provider, "/omc/")
+	if session := renewed.session(); !strings.Contains(session, `"role":"operator"`) {
+		t.Errorf("the new session: %s", session)
+	}
+	if session := old.session(); !strings.Contains(session, `"authenticated":false`) {
+		t.Errorf("the session from before: %s", session)
 	}
 }
 

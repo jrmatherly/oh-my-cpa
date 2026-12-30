@@ -66,7 +66,7 @@ func TestPeopleRoutes(t *testing.T) {
 	}
 	call(admin, http.MethodPut, "/"+id+"/status", `{"is_disabled":true}`, http.StatusInternalServerError)
 	call(admin, http.MethodDelete, "/"+id, "", http.StatusInternalServerError)
-	if _, isActive := handler.people.Actor(id, 1<<62); !isActive {
+	if _, isActive := handler.people.Actor(id, 1<<62, handler.company.Settings()); !isActive {
 		t.Error("a change happened without its audit event")
 	}
 
