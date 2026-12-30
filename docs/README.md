@@ -30,4 +30,4 @@ agents:
 
 - Edit guides in `docs/` (plus [`CONTRIBUTING.md`](../CONTRIBUTING.md)). `DOCS_SECTIONS` in the sync script owns the site's navigation, titles and descriptions.
 - Do not hand-edit generated `.mdx` files inside `apps/site/docs/content/docs/`—they are ignored by Git and regenerated deterministically from the canonical sources above.
-- Run `pnpm check-docs` to verify offline Markdown links and anchor fragments across the repository.
+- Run `pnpm check-docs` to verify offline Markdown links and anchor fragments across the repository, and that the environment guide and the scripts inventory match the code.

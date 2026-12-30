@@ -114,7 +114,7 @@ To keep local feedback and CI fast, follow the 3-tier testing pyramid in [Testin
 ## Verification workflow
 
 - `pnpm test:fast`: Fast local verification (`pnpm type-check && pnpm test:logic && go test -short ./...`). Runs in seconds without building the binary or launching a browser.
-- `pnpm verify:docs`: Verifies repository links (`pnpm check-docs`), Fumadocs TypeScript types (`pnpm type-check:docs`), static export (`pnpm build:docs`), and docs sync/staging tests (`scripts/build/build-site.test.mjs`).
+- `pnpm verify:docs`: Verifies repository links, the environment guide and the scripts inventory (`pnpm check-docs`), Fumadocs TypeScript types (`pnpm type-check:docs`), static export (`pnpm build:docs`), and docs sync/staging tests (`scripts/build/build-site.test.mjs`).
 - `pnpm openapi:generate` / `pnpm check:openapi`: Regenerates `docs/openapi/swagger.json` via the pinned `swag` Go tool (`go tool swag`) or verifies it is up to date without mutating the worktree.
 - `pnpm test:frontend`: Runs all Vitest `logic` and `components` suites (`~20s`). For targeted iteration, run `pnpm exec vitest run --config apps/web/vitest.config.ts <file>`.
 - `pnpm build && pnpm verify:browser:smoke`: Compiles the Go binary around the SPA that `pnpm build` wrote to `internal/web/dist` and runs the fast end-to-end Chromium smoke check. Without a fresh build the binary serves the placeholder page.

@@ -21,7 +21,7 @@ A script that other scripts or tests import guards its command with `isEntryPoin
 | Fast local check | `pnpm test:fast` (`scripts/verify/run-gates.mjs fast`) | Concurrent `gofmt`, `web` + tooling TypeScript type-check, Vitest `logic` suite and `go test -short ./...` | Local routine development |
 | Workflow lint | `pnpm verify:workflow:lint` (`scripts/verify/lint-workflows.mjs`) | Runs `actionlint` plus SHA-pin and `persist-credentials: false` checks on `.github/workflows/` and `.github/actions/` | CI `static-repo`, Release `static-frontend`, local `pnpm verify:workflow:lint` |
 | Toolchain pin | `pnpm verify:toolchain[:strict]` (`scripts/verify/verify-toolchain.mjs`) | Verifies Node.js, Go, pnpm and Playwright Chromium versions against `scripts/verify/tools-versions.json`, and fails when `.node-version`, `package.json`, the `Dockerfile` or `release.yml` pins a different Node, Go or pnpm version | CI `static-repo`, Release `static-frontend` & `browser`, local `pnpm verify` |
-| Documentation links | `pnpm check-docs` (`scripts/verify/check-docs.mjs`) | Offline `lychee` link and anchor check across `*.md`, `docs/**/*.md`, `scripts/README.md` and `apps/web/src/shared/i18n/*.md` | CI `static-repo`, Release `static-frontend`, local `pnpm verify` & `pnpm verify:docs` |
+| Documentation links | `pnpm check-docs` (`scripts/verify/check-docs.mjs`) | Offline `lychee` link and anchor check across `*.md`, `docs/**/*.md`, `scripts/README.md` and `apps/web/src/shared/i18n/*.md`; the environment guide lists the `OMCPA_*` variables that Go and the Compose files read, and the inventory below lists the files under `scripts/` | CI `static-repo`, Release `static-frontend`, local `pnpm verify` & `pnpm verify:docs` |
 | Secret scan | `pnpm verify:secrets[:worktree\|staged\|history]` (`scripts/verify/secret-scan.mjs`) | Runs pinned `gitleaks` against the worktree, staged diff or git history | CI `static-repo`, Release `static-frontend`, local `pnpm verify` |
 | Go formatting | `pnpm check:gofmt` (`scripts/verify/run-gates.mjs gofmt`) | Ensures every tracked or untracked Go file matches `gofmt` | Local `pnpm test:fast` & `pnpm verify:static:go` |
 | Go static suite | `pnpm verify:static:go` (`scripts/verify/run-gates.mjs static-go`) | Runs `gofmt`, `go test ./...` and `go vet ./...` | Local `pnpm verify`; the CI and Release `static-go` jobs run `go test` and `golangci-lint` directly |
@@ -58,7 +58,9 @@ A script that other scripts or tests import guards its command with `isEntryPoin
 - `check-bundle-budget.mjs`: CLI gate enforcing bundle ceilings and writing `tmp/bundle/{report.json,summary.md}`.
 - `check-css-modules.mjs`: Verifies every `styles['...']` access matches a kebab-case class exported by its CSS module.
 - `check-demo.ts`: Verifies demo dataset route coverage, redaction and privacy invariants.
-- `check-docs.mjs`: Runs the pinned offline `lychee` checker across repository Markdown files.
+- `check-docs.mjs`: Runs the pinned offline `lychee` checker across repository Markdown files, and compares the environment guide and this inventory with the code.
+- `docs-drift.mjs`: Finds `OMCPA_*` variables and scripts that a guide lists and the code lacks, or the reverse.
+- `docs-drift.test.mjs`: Unit tests for `docs-drift.mjs`.
 - `check-feedback.mjs`: Enforces shared UI feedback, overlay, retired-package and no-middle-dot rules.
 - `check-i18n.ts`: Verifies locale catalog registry alignment, ICU plural syntax, placeholders, key usage and capability translations.
 - `ci-scope.mjs`: Computes required CI lanes (`go`, `frontend`, `browser`, `docker`, `docs`, `full`) from git diffs.

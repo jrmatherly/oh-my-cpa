@@ -53,7 +53,7 @@ retain diagnostics under `tmp/browser-acceptance-failure/`.
 
 The GitHub Actions workflows (`.github/workflows/`) are the executable source of truth:
 
-- **Pull requests**: Repository hygiene (`static-repo`: workflow lint, toolchain pin, English-only check, doc links, worktree/history secret scans) runs on every change; `changes` selects `static-go`, `static-frontend`, `docs-site` (for public docs, landing page, or Fumadocs edits), `docker-check`, and `browser` smoke (`pnpm verify:browser:smoke`) only when relevant paths change.
+- **Pull requests**: Repository hygiene (`static-repo`: workflow lint, toolchain pin, English-only check, doc links and inventories, worktree/history secret scans) runs on every change; `changes` selects `static-go`, `static-frontend`, `docs-site` (for public docs, landing page, or Fumadocs edits), `docker-check`, and `browser` smoke (`pnpm verify:browser:smoke`) only when relevant paths change.
 - **Main, merge queue, nightly, manual, or `full-ci` label**: Full static and unit suites plus full built-artifact browser acceptance (`pnpm verify:browser`), Cloudflare demo staging dry-run, and `docker-check` (on `main` and the merge queue only when container inputs change). Adding `full-ci` after PR creation takes effect on the next push or when re-running the `ci` workflow (`changes` reads live PR labels rather than triggering on `labeled` events).
 - **Weekly/manual maintenance**: Go race detector, bounded fuzzing, dependency advisories, and host-native runtime checks.
 - **PR labeling**: Syncs Conventional Commits type labels from PR titles (`.github/workflows/pr-labeler.yml`) so generated GitHub Release notes stay categorized via `.github/release.yml`.
@@ -64,6 +64,6 @@ The GitHub Actions workflows (`.github/workflows/`) are the executable source of
 
 - **Dependencies**: `pnpm install --frozen-lockfile`
 - **Chromium**: `node scripts/verify/install-chromium.mjs`
-- **Docs link & fragment checker**: `pnpm check-docs` (automatically fetches and caches the pinned `lychee` binary under `.tools/` and runs offline against `*.md`, `docs/**/*.md`, `scripts/README.md`, and `apps/web/src/shared/i18n/*.md`)
+- **Docs link, environment and inventory checker**: `pnpm check-docs` (automatically fetches and caches the pinned `lychee` binary under `.tools/` and runs offline against `*.md`, `docs/**/*.md`, `scripts/README.md`, and `apps/web/src/shared/i18n/*.md`; also compares `docs/reference/environment.md` and the inventory in `scripts/README.md` with the code)
 - **Workflow lint**: `pnpm verify:workflow:lint` (`actionlint` + supply-chain policy)
 - **Go lint**: `pnpm lint:go` (`golangci-lint`)
