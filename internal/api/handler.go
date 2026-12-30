@@ -814,15 +814,16 @@ func (h *Handler) logout(writer http.ResponseWriter, request *http.Request) {
 		writeError(writer, http.StatusForbidden, "same-origin request required")
 		return
 	}
-	if h.auth != nil {
-		h.auth.Clear(writer)
-	}
-	// A copy of the cookie must not work on, and only the person's row can end it.
+	// A copy of the cookie must not work on, and only the person's row can end it. This browser
+	// keeps its cookie until that worked, because a second try needs it to know the person.
 	if actor, ok := h.actorOf(request); ok && actor.Kind == access.KindPerson {
 		if err := h.people.EndSessions(request.Context(), actor.ID); err != nil {
 			writeInternalError(writer, err)
 			return
 		}
+	}
+	if h.auth != nil {
+		h.auth.Clear(writer)
 	}
 	writeJSON(writer, http.StatusOK, AuthSessionResponseDTO{Authenticated: false})
 }

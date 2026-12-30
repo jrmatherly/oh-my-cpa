@@ -124,6 +124,9 @@ func TestCompanySignInRoutes(t *testing.T) {
 	if strings.Contains(log.String(), "ana@example.test") {
 		t.Errorf("the log names the person:\n%s", log)
 	}
+	if got := publicConsoleURL(config.Config{PublicURL: "https://omc.example.test/"}, companyCallbackPath); got != "https://omc.example.test/api/auth/oidc/callback" {
+		t.Errorf("redirect address without a base path = %q", got)
+	}
 }
 
 func TestCompanySignInReturnsOnlyToTheConsole(t *testing.T) {
@@ -173,7 +176,7 @@ func TestCompanySignInRefusals(t *testing.T) {
 		groups    string // in the session reply
 		isAudited bool
 	}{
-		"no role":          {says: map[string]any{"groups": []string{"sales"}}, code: "no_role", groups: `"groups":["sales"]`, isAudited: true},
+		"no role":          {says: map[string]any{"groups": []string{"sales"}, "name": "Ana Example", "email": "ana@example.test"}, code: "no_role", groups: `"groups":["sales"]`, isAudited: true},
 		"too many groups":  {says: tooManyGroups, code: "groups_overage", isAudited: true},
 		"no groups":        {code: "groups_missing", isAudited: true},
 		"token for others": {says: map[string]any{"aud": "other"}, code: "token_invalid"},
@@ -205,8 +208,10 @@ func TestCompanySignInRefusals(t *testing.T) {
 			if !strings.Contains(first, `"code":"`+test.code+`"`) || !strings.Contains(first, test.groups) || strings.Contains(second, "sign_in_error") {
 				t.Errorf("session replies = %s then %s", first, second)
 			}
-			if strings.Contains(log.String(), "sales") {
-				t.Errorf("the log names a group:\n%s", log)
+			for _, private := range []string{"sales", "Ana Example", "ana@example.test", "subject-1"} {
+				if strings.Contains(log.String(), private) {
+					t.Errorf("the log holds %q:\n%s", private, log)
+				}
 			}
 			events, err := handler.repo.ListAuditEvents(t.Context(), 10)
 			if err != nil {
@@ -216,7 +221,7 @@ func TestCompanySignInRefusals(t *testing.T) {
 				t.Fatalf("events = %+v", events)
 			}
 			if test.isAudited {
-				if event := events[0]; event.Action != "auth.login" || event.Result != "failure" || event.Details["code"] != test.code || event.Details["actor"] != nil {
+				if event := events[0]; event.Action != "auth.login" || event.Result != "failure" || event.Details["code"] != test.code || event.Details["actor"] != nil || strings.Contains(fmt.Sprint(event.Details), "ana@example.test") {
 					t.Errorf("event = %+v", event)
 				}
 			}
@@ -395,6 +400,33 @@ func TestSigningOutEndsEverySessionOfThePerson(t *testing.T) {
 	elsewhere.signIn(t, provider, "/omc/")
 	if reply := here.do(http.MethodPost, "/omc/api/auth/logout"); reply.Code != http.StatusOK || here.cookies["omc_session"] != nil {
 		t.Fatalf("logout = %d %s", reply.Code, reply.Body)
+	}
+	if session := elsewhere.session(); !strings.Contains(session, `"authenticated":false`) {
+		t.Errorf("the other browser: %s", session)
+	}
+}
+
+func TestAFailedSignOutCanBeRepeated(t *testing.T) {
+	t.Parallel()
+	handler, router, provider, _ := companyConsole(t)
+	provider.Says(map[string]any{"groups": "ops"})
+	here, elsewhere := newTestBrowser(router), newTestBrowser(router)
+	here.signIn(t, provider, "/omc/")
+	elsewhere.signIn(t, provider, "/omc/")
+	if _, err := handler.repo.SQL().Exec(`CREATE TRIGGER reject_sign_out BEFORE UPDATE ON ui_preferences BEGIN SELECT RAISE(FAIL, 'disk full'); END`); err != nil {
+		t.Fatal(err)
+	}
+	// While the other sessions are open, no reply may say that the person is signed out.
+	for range 2 {
+		if reply := here.do(http.MethodPost, "/omc/api/auth/logout"); reply.Code != http.StatusInternalServerError {
+			t.Errorf("logout = %d %s", reply.Code, reply.Body)
+		}
+	}
+	if _, err := handler.repo.SQL().Exec(`DROP TRIGGER reject_sign_out`); err != nil {
+		t.Fatal(err)
+	}
+	if reply := here.do(http.MethodPost, "/omc/api/auth/logout"); reply.Code != http.StatusOK {
+		t.Errorf("logout = %d %s", reply.Code, reply.Body)
 	}
 	if session := elsewhere.session(); !strings.Contains(session, `"authenticated":false`) {
 		t.Errorf("the other browser: %s", session)

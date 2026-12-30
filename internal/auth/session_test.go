@@ -192,3 +192,35 @@ func TestSessionNamesAPerson(t *testing.T) {
 		}
 	}
 }
+
+func TestSealedValuesOpenOnlyAsTheyWereSealed(t *testing.T) {
+	t.Parallel()
+	manager, err := New("cpa-management-key", "/omc", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sealed, err := manager.Seal("attempt", "/omc/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := manager.Seal("attempt", "https://evil.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload, _, _ := strings.Cut(other, ".")
+	_, signature, _ := strings.Cut(sealed, ".")
+	for name, probe := range map[string]struct {
+		purpose, sealed string
+		isOK            bool
+	}{
+		"as sealed":       {"attempt", sealed, true},
+		"another purpose": {"error", sealed, false},
+		"another payload": {"attempt", payload + "." + signature, false},
+		"no signature":    {"attempt", payload, false},
+	} {
+		var value string
+		if ok := manager.Open(probe.purpose, probe.sealed, &value); ok != probe.isOK || (ok && value != "/omc/") {
+			t.Errorf("%s: %q, %t", name, value, ok)
+		}
+	}
+}

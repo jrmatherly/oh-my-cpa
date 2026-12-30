@@ -104,7 +104,7 @@ export const PeoplePage: React.FC = () => {
   return (
     <div className="terminal-page" data-testid="people-page">
       <PageHeader title={t('nav.people')} />
-      {isBlocked && <LoadFailure title={t('people.load_failed')} error={query.error} onRetry={() => void query.refetch()} />}
+      {query.isError && <LoadFailure title={t('people.load_failed')} error={query.error} onRetry={() => void query.refetch()} />}
       <ResponsiveList<Person>
         columns={canAdminister ? [...columns, ...actionColumns] : columns}
         dataSource={query.data ?? []}

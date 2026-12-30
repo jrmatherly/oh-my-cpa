@@ -5,8 +5,8 @@ directory (`OMCPA_ENV_FILE` names another file); real environment variables win.
 `internal/config/config.go` is authoritative, and a malformed value stops start-up with
 a message naming the variable. Exceptions include: an unrecognised `OMCPA_ANALYTICS_CACHE`
 or `OMCPA_STATE_CONDITIONAL_REFRESH` falls back to the default,
-`OMCPA_GOOGLE_FONTS_URL` is checked only when a font is installed, and a wrong
-`OMCPA_OIDC_*` value turns company sign-in off and is named in the log. `OMCPA_PUBLIC_URL`
+`OMCPA_GOOGLE_FONTS_URL` is checked only when a font is installed, and a missing
+or malformed `OMCPA_OIDC_*` value turns company sign-in off and is named in the log. `OMCPA_PUBLIC_URL`
 is checked only for company sign-in: anything but an `https://` URL leaves the session cookie without `Secure`.
 
 A container receives only the variables its Compose file names under `environment:`. Even

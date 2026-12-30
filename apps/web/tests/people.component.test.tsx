@@ -25,8 +25,12 @@ it('disables, enables and deletes people, and asks first where access ends', asy
   await waitFor(() => expect(setDisabled).toHaveBeenCalledWith('p-1', true));
   await waitFor(() => expect(api.getPeople).toHaveBeenCalledTimes(2));
 
+  // The list on screen is out of date when it cannot be read again after a change.
+  vi.mocked(api.getPeople).mockRejectedValueOnce(new Error('offline'));
   fireEvent.click(await screen.findByRole('button', { name: 'Enable: ben@example.test' }));
   await waitFor(() => expect(setDisabled).toHaveBeenCalledWith('p-2', false));
+  expect(await screen.findByText(/offline/)).toBeTruthy();
+  expect(screen.getByText('Ana')).toBeTruthy();
 
   await waitFor(() => expect((screen.getByRole('button', { name: 'Delete: Ana' }) as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(screen.getByRole('button', { name: 'Delete: Ana' }));

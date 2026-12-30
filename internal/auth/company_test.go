@@ -66,6 +66,7 @@ func TestCompanySignIn(t *testing.T) {
 		"another nonce":                  {says: map[string]any{"groups": "ops", "nonce": "other"}, code: CodeTokenInvalid},
 		"another audience":               {says: map[string]any{"groups": "ops", "aud": "other"}, code: CodeTokenInvalid},
 		"another issuer":                 {says: map[string]any{"groups": "ops", "iss": "https://other.example.test"}, code: CodeTokenInvalid},
+		"no subject":                     {says: map[string]any{"groups": "ops", "sub": nil}, code: CodeTokenInvalid},
 		"an expired token":               {says: map[string]any{"groups": "ops", "exp": 1}, code: CodeTokenInvalid},
 		"a refusal by the provider": {says: groups("ops"), change: func(_ *Attempt, callback url.Values) {
 			callback.Del("code")
@@ -171,6 +172,29 @@ func TestAHangingKeyRequestDoesNotBlockTheNextSignIn(t *testing.T) {
 		}
 		if _, err := company.Finish(t.Context(), attempt, provider.Authorize(t, location)); codeOf(t, err) != want {
 			t.Fatalf("err = %v, want %q", err, want)
+		} else if want != "" && !strings.Contains(err.Error(), "deadline exceeded") {
+			t.Errorf("the error does not say why: %v", err)
 		}
+	}
+}
+
+func TestAFailedKeyRequestSaysWhy(t *testing.T) {
+	provider := oidctest.New(t)
+	provider.Says(map[string]any{"groups": "ops"})
+	provider.Intercept(func(w http.ResponseWriter, r *http.Request) bool {
+		if r.URL.Path != "/keys" {
+			return false
+		}
+		http.Error(w, "ada@example.test", http.StatusNotFound)
+		return true
+	})
+	company := newTestCompany(provider)
+	location, attempt, err := company.Begin(t.Context(), "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = company.Finish(t.Context(), attempt, provider.Authorize(t, location))
+	if codeOf(t, err) != CodeUnavailable || !strings.Contains(err.Error(), "404") {
+		t.Errorf("err = %v", err)
 	}
 }

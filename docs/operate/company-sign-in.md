@@ -9,8 +9,8 @@ Company sign-in is off until you set an issuer.
 ## Set it up
 
 1. Register the console at your provider as a confidential web application that uses the
-   authorization code flow. Its redirect address is `OMCPA_PUBLIC_URL`, then `OMCPA_BASE_PATH`
-   if you set one, then `/api/auth/oidc/callback`. For example:
+   authorization code flow. Its redirect address is the scheme and host of `OMCPA_PUBLIC_URL`,
+   then `OMCPA_BASE_PATH` if you set one, then `/api/auth/oidc/callback`. For example:
    `https://omc.example.com/api/auth/oidc/callback`.
 2. Make the provider put the person's groups into the **ID token**. The console does not ask
    the user-info endpoint. See [Providers](#providers).
@@ -28,8 +28,9 @@ Company sign-in is off until you set an issuer.
    ```
 
 Copy the issuer exactly as the provider writes it, with or without a slash at its end. When a
-setting is missing or wrong, the console starts without company sign-in and its log names the
-variable.
+setting is missing or malformed, the console starts without company sign-in and its log names the
+variable. A value that only the provider can check, such as a wrong client secret, fails at the
+first sign-in, and the log names the step that failed.
 
 Everybody signs in at `OMCPA_PUBLIC_URL`, even when they opened the console at another address.
 If that address starts with `https://`, a sign-in over plain `http://` stops working, also with
@@ -41,12 +42,12 @@ A provider in your internal network may need an exception there.
 ## What each role may do
 
 Somebody with groups for several roles gets the highest one. Somebody without any is refused,
-and the page lists the groups that the provider sent.
+and the page lists up to 20 of the groups that the provider sent.
 
 | | Admin | Operator | Auditor |
 | --- | --- | --- | --- |
 | Usage, cost, quota, pricing and routing | Change | Change | Read |
-| Credentials | Everything | Sign in, switch, name, refresh and delete | Read |
+| Credentials | Everything | Sign in, switch, name, refresh, delete and edit, but not the proxy or the headers | Read |
 | API connections | Everything | Name, switch, refresh balances | Read |
 | Client keys | Everything, with the raw key | Add, name, delete | Read masks |
 | Error text of requests and credentials | Yes | Yes | No, only the status |
@@ -63,7 +64,8 @@ then run through it.
 - A company session lasts 12 hours at most. The console reads groups only at sign-in, so a
   change of groups counts from the next one. There is no limit on inactivity.
 - Changing the issuer, the client ID, the groups claim or the groups of a role in the console's
-  settings ends every company session at the restart. A new client secret does not.
+  settings refuses every company session from the restart on. A new client secret does not.
+  Putting the old settings back lets a session that is younger than 12 hours work again.
 - **Disabling a person** on the People page counts at once for new requests. A live connection
   that is already open ends at its next event, or within 5 minutes. One exception: an Agent or
   Playground run that an Admin started goes on until it finishes, and a page that already shows
@@ -72,7 +74,8 @@ then run through it.
   them again.
 - Changing the CPA management key ends every company session. Turning company sign-in off
   refuses them while it is off: one that is younger than 12 hours works again if you turn it back
-  on with the same settings. Disable a person to end theirs for good.
+  on with the same settings. To end somebody's sessions for good, disable them before you turn it
+  off, because the People page is hidden while it is off.
 - After a change of role, a tab that is already open shows the old controls until it is
   reloaded. The server uses the new role at once.
 

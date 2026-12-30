@@ -202,12 +202,16 @@ func (c *Company) Finish(ctx context.Context, attempt Attempt, callback url.Valu
 	verified, err := provider.verifier.Verify(ctx, raw)
 	if err != nil {
 		if strings.Contains(err.Error(), "fetching keys") {
-			return Identity{}, signInError(CodeUnavailable, "the signing keys of the provider could not be read")
+			return Identity{}, signInError(CodeUnavailable, "the signing keys of the provider could not be read (%s)", keysFailure(err))
 		}
 		return Identity{}, &SignInError{Code: CodeTokenInvalid, Cause: err}
 	}
 	if verified.Nonce != attempt.Nonce {
 		return Identity{}, signInError(CodeTokenInvalid, "the ID token belongs to another sign-in")
+	}
+	// go-oidc does not ask for one, and everybody without a subject would be the same person.
+	if verified.Subject == "" {
+		return Identity{}, signInError(CodeTokenInvalid, "the ID token has no subject")
 	}
 	var claims map[string]json.RawMessage
 	if err := verified.Claims(&claims); err != nil {
@@ -299,6 +303,17 @@ func providerFailure(step string, err error) error {
 }
 
 var statusPattern = regexp.MustCompile(`^\d{3}\b`)
+
+// keysPattern finds the HTTP status, the failed connection or the ended context. go-oidc gives
+// only a text here, and after a status it repeats the provider's answer.
+var keysPattern = regexp.MustCompile(`fetching keys (?:oidc: get keys failed:? )?(\d{3}\b|Get .*|context .*)`)
+
+func keysFailure(err error) string {
+	if found := keysPattern.FindStringSubmatch(err.Error()); found != nil {
+		return found[1]
+	}
+	return "an unusable answer"
+}
 
 func randomText() string {
 	value := make([]byte, 32)
