@@ -6,12 +6,12 @@ export function findEnvironmentDrift(guide, goSources, deployFiles) {
   const names = (texts, pattern) => new Set(texts.flatMap(text => [...text.matchAll(pattern)].map(match => match[1])));
   // shortcut: any mention counts, so a lost table row passes while prose still names the
   // variable. Ask for a row once every variable has one.
-  const documented = names([guide], /\b(OMCPA_[A-Z0-9_]+)\b/g);
+  const documented = names([guide], /\b(OMCPA_[A-Z0-9_]*[A-Z0-9])\b/g);
   // A whole string literal is a name the program reads or sets. A name inside a longer
   // string is a message about one.
   const inGo = names(goSources, /"(OMCPA_[A-Z0-9_]*[A-Z0-9])"/g);
-  // `OMCPA_X: ${OMCPA_X:-}` only passes a name on to the console, so Go must read it.
-  const inDeploy = names(deployFiles.map(text => text.replace(/\b(OMCPA_[A-Z0-9_]+): \$\{\1\b/g, '')), /\$\{(OMCPA_[A-Z0-9_]+)/g);
+  // `OMCPA_X: ${OMCPA_X:-}` only passes a name on to the console, so it does not count as a use.
+  const inDeploy = names(deployFiles.map(text => text.replace(/\b(OMCPA_[A-Z0-9_]+): "?\$\{\1\b/g, '')), /\$\{(OMCPA_[A-Z0-9_]+)/g);
   const used = new Set([...inGo, ...inDeploy].filter(name => !INTERNAL_VARIABLES.includes(name)));
   return [
     ...[...used].filter(name => !documented.has(name)).map(name => `docs/reference/environment.md does not list ${name}`),

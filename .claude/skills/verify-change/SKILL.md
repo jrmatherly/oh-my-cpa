@@ -23,7 +23,7 @@ How the mapping follows docs/dev/testing.md:
 | `migrations/` | repository tests, which open a fresh database through the whole chain |
 | `apps/web/src`, `apps/web/tests`, `scripts/acceptance` | `type-check`, `test:logic`; `test:components` for components; `check-css-modules` for TSX and CSS modules, `check:feedback` for any `apps/web/src` TypeScript; `check-i18n` for catalogs |
 | `scripts/` (`.mjs`, `.ts`) | `type-check:tooling`, `test:self` |
-| `*.md` | `check-docs` |
+| `*.md`, `scripts/`, `deploy/compose/`, Go under `cmd/` and `internal/` | `check-docs`, which also compares the environment guide and the scripts inventory with the code |
 | `docs/`, `apps/site/` | `verify:docs`, which includes `check-docs`; `test:self` for `apps/site/` |
 | `deploy/` | `test:self`, which covers the Compose topology and the demo worker |
 | `.github/workflows/` | `verify:workflow:lint` |

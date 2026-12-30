@@ -16,7 +16,6 @@ const drift = [
     listFiles('deploy/compose').map(read)),
   ...findInventoryDrift(read('scripts/README.md'), listFiles('scripts')),
 ];
-for (const problem of drift) console.error(problem);
 
 const executable = await ensureTool('lychee');
 const result = spawnSync(executable, [
@@ -24,4 +23,5 @@ const result = spawnSync(executable, [
   '*.md', 'docs/**/*.md', 'scripts/README.md', 'apps/web/src/shared/i18n/*.md',
 ], { cwd: root, stdio: 'inherit' });
 if (result.error) throw result.error;
+for (const problem of drift) console.error(problem);
 process.exitCode = drift.length > 0 ? 1 : result.status ?? 1;
