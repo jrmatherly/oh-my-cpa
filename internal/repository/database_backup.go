@@ -12,7 +12,6 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-	"testing"
 
 	appcrypto "github.com/oh-my-cpa/oh-my-cpa/internal/crypto"
 	"github.com/oh-my-cpa/oh-my-cpa/migrations"
@@ -300,13 +299,6 @@ func rebuildStoppedDatabase(
 		return report, errors.New("database path is not a regular file")
 	}
 	directory := filepath.Dir(absolute)
-	if !testing.Testing() {
-		if _, configured := os.LookupEnv("SQLITE_TMPDIR"); !configured {
-			if err := os.Setenv("SQLITE_TMPDIR", directory); err != nil {
-				return report, fmt.Errorf("set SQLite temporary directory: %w", err)
-			}
-		}
-	}
 	beforeFootprint := (&DB{path: absolute}).FileFootprint()
 	report.BytesBefore = beforeFootprint.TotalBytes
 

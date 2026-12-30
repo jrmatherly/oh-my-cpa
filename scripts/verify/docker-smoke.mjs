@@ -46,6 +46,54 @@ async function waitForHealthy(container, since) {
   }
 }
 
+/**
+ * SQLite stages these commands' work in a temporary directory, and /data is the only place
+ * the hardened container can write. No Go test covers this: `go test` skips the setting, and
+ * /tmp is writable there.
+ */
+function verifyOfflineDatabaseCommands(image, container, volume, masterKey, managementKey) {
+  executeDocker('exec', container, 'sh', '-c', 'umask 077 && echo release-smoke-passphrase > /data/passphrase');
+  executeDocker('stop', container);
+  const archive = ['/data/smoke.omcbackup', '--passphrase-file', '/data/passphrase'];
+  for (const command of [['export', '--output', ...archive], ['restore', '--file', ...archive, '--confirm'], ['rebuild']]) {
+    const result = spawnSync('docker', ['run', '--rm', '--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges:true',
+      '-v', `${volume}:/data`, '-e', `OMCPA_MASTER_KEY=${masterKey}`, '-e', 'OMCPA_CPA_BASE_URL=http://127.0.0.1:1',
+      '-e', `OMCPA_CPA_MANAGEMENT_KEY=${managementKey}`, image, 'database', ...command], {encoding: 'utf8'});
+    if (result.error) throw new Error(`Docker run failed: ${result.error.message}`);
+    assert.equal(result.status, 0, `database ${command[0]} failed: ${result.stderr}`);
+  }
+}
+
+/** A restore that the console requests is applied at the next start, before the server listens. */
+async function verifyRestoreAtStart(container, listenPort, cookie) {
+  const start = async command => {
+    const since = new Date().toISOString();
+    executeDocker(command, container);
+    try {
+      await waitForHealthy(container, since);
+    } catch (error) {
+      throw new Error(`${error.message}: ${readContainerStderr(container).split('\n').at(-1)}`);
+    }
+  };
+  await start('start');
+  const archive = spawnSync('docker', ['exec', container, 'cat', '/data/smoke.omcbackup']).stdout;
+  const upload = new FormData();
+  upload.append('passphrase', 'release-smoke-passphrase');
+  upload.append('file', new Blob([archive]), 'smoke.omcbackup');
+  const restores = `http://${executeDocker('port', container, `${listenPort}/tcp`)}/api/v1/management/system/database-restores`;
+  const uploaded = await fetch(restores, {method: 'POST', headers: {Cookie: cookie}, body: upload});
+  assert.equal(uploaded.status, 201);
+  const {id, digest} = await uploaded.json();
+  const applied = await fetch(`${restores}/${id}/apply`, {method: 'POST',
+    headers: {Cookie: cookie, 'Content-Type': 'application/json'}, body: JSON.stringify({digest})});
+  assert.equal(applied.status, 202);
+  await start('restart');
+  // The offline restore left a committed journal too, so the ID has to match.
+  const journal = JSON.parse(executeDocker('exec', container, 'cat', '/data/oh-my-cpa.db.recovery/restore.json'));
+  assert.equal(journal.job_id, id);
+  assert.equal(journal.state, 'committed');
+}
+
 export async function verifyDockerImage(image, version) {
   const metadata = JSON.parse(executeDocker('image', 'inspect', image))[0];
   assert.equal(metadata.Config.User, '10001:10001');
@@ -65,13 +113,14 @@ export async function verifyDockerImage(image, version) {
     let container;
     try {
       executeDocker('volume', 'create', volume);
+      const masterKey = randomBytes(32).toString('hex');
       const explicitEnvironment = rawPath === null
         ? []
         : ['-e', `OMCPA_LISTEN_ADDR=:${listenPort}`, '-e', `OMCPA_BASE_PATH=${rawPath}`, '-e', 'OMCPA_DATA_DIR=/data'];
       container = executeDocker('create', '--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges:true',
         '--health-interval=1s', '--health-start-period=1s', '-p', `127.0.0.1::${listenPort}`, '-v', `${volume}:/data`,
         ...explicitEnvironment,
-        '-e', `OMCPA_MASTER_KEY=${randomBytes(32).toString('hex')}`,
+        '-e', `OMCPA_MASTER_KEY=${masterKey}`,
         '-e', 'OMCPA_CPA_BASE_URL=http://127.0.0.1:1', '-e', `OMCPA_CPA_MANAGEMENT_KEY=${secret}`,
         '-e', 'OMCPA_USAGE_INGEST_MODE=off', '-e', 'OMCPA_UPDATE_CHECK_ENABLED=false',
         '-e', 'OMCPA_UPDATE_CHECK_ON_PAGE_LOAD=false', image);
@@ -106,6 +155,10 @@ export async function verifyDockerImage(image, version) {
       assert.equal(state.HostConfig.ReadonlyRootfs, true);
       assert.equal(state.State.Health.Status, 'healthy');
       executeDocker('exec', container, 'sh', '-c', 'test -s /data/oh-my-cpa.db && test -w /data');
+      if (rawPath === null) {
+        verifyOfflineDatabaseCommands(image, container, volume, masterKey, secret);
+        await verifyRestoreAtStart(container, listenPort, cookie);
+      }
       const label = rawPath === null ? 'default root' : rawPath;
       console.log(`PASS ${image}: ${label} — image health, SQLite, login, embedded SPA and version ${version}`);
     } finally {

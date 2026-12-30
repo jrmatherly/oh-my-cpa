@@ -149,13 +149,11 @@ through its service definition, which keeps its environment and data mount. The 
 sees only `/data`, so mount the directories that hold the backup and the passphrase. The
 container user (`OMCPA_USER`, `10001:10001` unless you set it) must own the passphrase
 file, with mode `0600`, because the command refuses a file that others can read. The same
-user must be able to read the backup, and to write to its directory for an export.
-`SQLITE_TMPDIR` is needed because the container's own file system is read-only: without it
-these commands stop with `disk I/O error (6410)`. If a command then says
-that a restore is already pending, run `cancel` first:
+user must be able to read the backup, and to write to its directory for an export. If a
+command says that a restore is already pending, run `cancel` first:
 
 ```bash
-docker compose run --rm --no-deps -e SQLITE_TMPDIR=/data \
+docker compose run --rm --no-deps \
   -v /path/to/backups:/backup -v /path/to/secrets:/secure:ro \
   oh-my-cpa database restore --file /backup/omc.omcbackup --passphrase-file /secure/backup-passphrase --confirm
 ```
@@ -425,7 +423,7 @@ When upgrading Oh My CPA, the application automatically inspects and applies une
      ```bash
      oh-my-cpa database rebuild
      # Docker Compose:
-     docker compose run --rm --no-deps -e SQLITE_TMPDIR=/data oh-my-cpa database rebuild
+     docker compose run --rm --no-deps oh-my-cpa database rebuild
      ```
    - For offline compaction only (without changing page size on a WAL database), when the host has `sqlite3` installed, stop OMC and run:
      ```bash
