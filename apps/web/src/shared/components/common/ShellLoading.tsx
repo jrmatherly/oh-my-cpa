@@ -28,6 +28,7 @@ import { BrandArtwork } from './BrandArtwork';
 import { AuthorizeCardSkeleton, RouteSkeleton } from './PageLoading';
 import { Placeholder } from './Placeholder';
 import { ProgressBar } from './ProgressBar';
+import userStyles from '../../../features/me/me.module.css';
 
 function readCachedNavLayout(
   queryClient: React.ContextType<typeof QueryClientContext>,
@@ -127,6 +128,22 @@ export const ShellLoading: React.FC = () => {
         <main className="auth-main">
           <AuthorizeCardSkeleton isFullCard isImmediate />
         </main>
+      </div>
+    );
+  }
+
+  if (role === 'user') {
+    return (
+      <div className={userStyles['shell']}>
+        <ProgressBar source={progressTasks} label={t('common.loading')} className="data-progress" />
+        <header className="app-header">
+          <div className="app-header-frame">
+            <BrandArtwork shape="wordmark" height={20} className={`app-brand-logo ${userStyles['brand']}`} />
+          </div>
+        </header>
+        <div className="app-content">
+          <RouteSkeleton body="insights" isImmediate />
+        </div>
       </div>
     );
   }

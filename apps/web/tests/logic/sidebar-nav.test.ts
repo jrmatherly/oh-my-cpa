@@ -34,7 +34,7 @@ import {
   type NavGroup,
   type NavOrder,
 } from '../../src/shared/types/sidebarNav.ts';
-import { can, canVisit, type Role } from '../../src/shared/access/role.ts';
+import { can, canVisit, homePath, setRole, type Role } from '../../src/shared/access/role.ts';
 import { omcSettingsSectionsFor } from '../../src/shared/types/omcSettings.ts';
 import { resolveApiDocsUrl } from '../../src/shared/types/config.ts';
 import { test, vi } from 'vitest';
@@ -305,16 +305,18 @@ const ADMIN_PAGES = ['/agent', '/playground', '/logs', '/plugins', '/plugins/sto
 const OPERATOR_PAGES = ['/omc-settings'];
 const AUDITOR_PAGES = ['/people'];
 const SHARED_PAGES = [
-  '/dashboard', '/model-square', '/api-connections', '/oauth-management', '/api-keys', '/routing', '/usage/events',
+  '/dashboard', '/my-usage', '/model-square', '/api-connections', '/oauth-management', '/api-keys', '/routing', '/usage/events',
   '/audit', '/insights', '/trends', '/ranking', '/pricing', '/system',
 ];
 
 test('the navigation of each role holds the pages it may open', () => {
   vi.stubGlobal('window', { __OMCPA_CONFIG__: { companySignIn: 'https://omc.example.test/api/auth/oidc/start' } });
+  setRole('admin', 'Ana'); // a person is signed in, so they have a usage of their own
   const pagesOf = (role: Role) => navGroupsFor(role, buildNavGroupSpecs()).flatMap((group) => group.items.map((item) => item.key)).sort();
   assert.deepEqual(pagesOf('admin'), [...ADMIN_PAGES, ...OPERATOR_PAGES, ...AUDITOR_PAGES, ...SHARED_PAGES].sort());
   assert.deepEqual(pagesOf('operator'), [...OPERATOR_PAGES, ...SHARED_PAGES].sort());
   assert.deepEqual(pagesOf('auditor'), [...AUDITOR_PAGES, ...SHARED_PAGES].sort());
+  assert.deepEqual(pagesOf('user'), ['/my-usage']);
   assert.deepEqual(navGroupsFor('admin', buildNavGroupSpecs()), buildNavGroupSpecs(), 'an Admin keeps the whole rail');
   assert.deepEqual(
     navGroupsFor('auditor', buildNavGroupSpecs()).map((group) => group.key),
@@ -323,6 +325,19 @@ test('the navigation of each role holds the pages it may open', () => {
   );
   vi.unstubAllGlobals();
   assert.equal(pagesOf('admin').includes('/people'), false, 'without company sign-in there are no people');
+  setRole('admin');
+  assert.equal(pagesOf('admin').includes('/my-usage'), false, 'the management key has no usage of its own');
+});
+
+test('a User has one page, and it is their first', () => {
+  setRole('user', ''); // a person without a name
+  assert.equal(homePath('user'), '/my-usage');
+  for (const role of ['admin', 'operator', 'auditor'] as const) assert.equal(homePath(role), '/dashboard');
+  for (const path of ['/', '/my-usage', '/my-usage/?x=1']) assert.equal(canVisit('user', path), true, path);
+  for (const path of ['/dashboard', '/usage/events', '/api-keys', '/people', '/quota', '/ai-providers', '/omc-settings', '/authorize/op-1', '/not-a-page']) {
+    assert.equal(canVisit('user', path), false, path);
+  }
+  setRole('admin');
 });
 
 test('a page nobody classified is for Admins', () => {

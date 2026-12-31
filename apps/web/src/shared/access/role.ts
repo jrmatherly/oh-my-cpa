@@ -10,16 +10,19 @@ import { registerTestResetter } from '../utils/testReset';
  * refused. The role is module state rather than a React context, because the start-up code of
  * `App.tsx` and the route prefetches need it outside React.
  */
-export type Role = 'admin' | 'operator' | 'auditor';
+export type Role = 'admin' | 'operator' | 'auditor' | 'user';
 export type Ability = 'operate' | 'administer' | 'export-audit';
 
 export const ROLE_LABELS: Readonly<Record<Role, MessageKey>> = {
   admin: 'access.role_admin',
   operator: 'access.role_operator',
   auditor: 'access.role_auditor',
+  user: 'access.role_user',
 };
 
-const EVERY_ROLE: readonly Role[] = ['admin', 'operator', 'auditor'];
+/** Everybody but a User, who has one page of their own. */
+const CONSOLE_ROLES: readonly Role[] = ['admin', 'operator', 'auditor'];
+const EVERYBODY: readonly Role[] = [...CONSOLE_ROLES, 'user'];
 const OPERATORS: readonly Role[] = ['admin', 'operator'];
 
 const ABILITY_ROLES: Readonly<Record<Ability, readonly Role[]>> = {
@@ -28,40 +31,49 @@ const ABILITY_ROLES: Readonly<Record<Ability, readonly Role[]>> = {
   'export-audit': ['admin', 'auditor'],
 };
 
+const MY_USAGE_PAGE = '/my-usage';
+
+/** The page a role starts on. */
+export function homePath(role: Role): string {
+  return role === 'user' ? MY_USAGE_PAGE : '/dashboard';
+}
+
 /** Who may open a page. One that is not listed is for Admins, so a new page starts closed. */
 const PAGE_ROLES: ReadonlyMap<string, readonly Role[]> = new Map([
   // These lead to another page.
-  ['/', EVERY_ROLE],
-  ['/ai-providers', EVERY_ROLE],
-  ['/auth-files', EVERY_ROLE],
-  ['/oauth', EVERY_ROLE],
-  ['/quota', EVERY_ROLE],
+  ['/', EVERYBODY],
+  ['/ai-providers', CONSOLE_ROLES],
+  ['/auth-files', CONSOLE_ROLES],
+  ['/oauth', CONSOLE_ROLES],
+  ['/quota', CONSOLE_ROLES],
 
-  ['/dashboard', EVERY_ROLE],
-  ['/model-square', EVERY_ROLE],
-  ['/api-connections', EVERY_ROLE],
-  ['/oauth-management', EVERY_ROLE],
-  ['/api-keys', EVERY_ROLE],
-  ['/routing', EVERY_ROLE],
-  ['/usage/events', EVERY_ROLE],
-  ['/audit', EVERY_ROLE],
-  ['/insights', EVERY_ROLE],
-  ['/trends', EVERY_ROLE],
-  ['/ranking', EVERY_ROLE],
-  ['/pricing', EVERY_ROLE],
-  ['/system', EVERY_ROLE],
+  ['/dashboard', CONSOLE_ROLES],
+  ['/model-square', CONSOLE_ROLES],
+  ['/api-connections', CONSOLE_ROLES],
+  ['/oauth-management', CONSOLE_ROLES],
+  ['/api-keys', CONSOLE_ROLES],
+  ['/routing', CONSOLE_ROLES],
+  ['/usage/events', CONSOLE_ROLES],
+  ['/audit', CONSOLE_ROLES],
+  ['/insights', CONSOLE_ROLES],
+  ['/trends', CONSOLE_ROLES],
+  ['/ranking', CONSOLE_ROLES],
+  ['/pricing', CONSOLE_ROLES],
+  ['/system', CONSOLE_ROLES],
   ['/omc-settings', OPERATORS],
   ['/people', ABILITY_ROLES['export-audit']],
+  [MY_USAGE_PAGE, EVERYBODY],
 ]);
 
 export function can(role: Role, ability: Ability): boolean {
   return ABILITY_ROLES[ability].includes(role);
 }
 
-/** Whether a role may open a console path, which may carry a query or a hash. An install without company sign-in has no people. */
+/** Whether a role may open a console path, which may carry a query or a hash. An install without company sign-in has no people, and the management key has no usage of its own. */
 export function canVisit(role: Role, path: string): boolean {
   const page = path.split(/[?#]/, 1)[0].replace(/\/+$/, '') || '/';
   if (page === '/people' && !getAppConfig().companySignIn) return false;
+  if (page === MY_USAGE_PAGE && activeName === undefined) return false;
   return (PAGE_ROLES.get(page) ?? ABILITY_ROLES.administer).includes(role);
 }
 

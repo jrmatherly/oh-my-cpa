@@ -10,7 +10,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-25-company-access-design.md`, phase 5 (sections "Own usage", "Own keys", "People" and "Roles").
 
-**Status:** proposed on 2026-12-30 and reviewed against the code the same day by two fresh reviewers. Their confirmed findings are in the text. The owner then asked for more research on the open questions and took its results as decisions. A third review the same day checked the plan with those decisions against the code and a real CPA, and corrected it. Task 1 is released in v1.13.1. Tasks 2 to 5 are built. Tasks 6 to 8 are not.
+**Status:** proposed on 2026-12-30 and reviewed against the code the same day by two fresh reviewers. Their confirmed findings are in the text. The owner then asked for more research on the open questions and took its results as decisions. A third review the same day checked the plan with those decisions against the code and a real CPA, and corrected it. Task 1 is released in v1.13.1. Tasks 2 to 5 are merged. Tasks 6 to 8 are built.
 
 ## The owner's decisions
 
@@ -216,7 +216,7 @@ go test -short ./internal/access ./internal/repository -run 'Caller|People'
 
 - [x] **Step 3: Implement.** A valid key starts with `hmac:` and is not `hmac:none`. `CallerKeys` leaves out what is not valid.
 - [x] **Step 4: Run** the command of Step 2 again. Expected: pass.
-- [ ] **Step 5: Commit** when approved: `feat(api): record which keys belong to whom`
+- [x] **Step 5: Commit** when approved: `feat(api): record which keys belong to whom`
 
 ### Task 3: Own usage
 
@@ -254,7 +254,7 @@ go test -short ./internal/api -run 'Own|AUser|RoleGuard|RolePolicy'
 
 - [x] **Step 4: Implement.** Use `QueryUsageFacts` with `Filters: {UsageDimensionKey: person.CallerKeys()}`, and `ListUsageEvents` with `APIGroupKeys: person.CallerKeys()`. Copy into the reply's own types and never embed `UsageEventRow`. `key_id` is the fingerprint, and `key_name` comes from `ClientKeyAliasesFor`.
 - [x] **Step 5: Run** the command of Step 3, then `pnpm openapi:generate` and `go test -short ./internal/api`. Expected: pass.
-- [ ] **Step 6: Commit** when approved: `feat(api): show people their own usage`
+- [x] **Step 6: Commit** when approved: `feat(api): show people their own usage`
 
 ### Task 4: Own keys
 
@@ -331,7 +331,7 @@ go test -short ./internal/operations ./internal/api ./internal/repository -run '
   - A key that belongs to somebody other than the actor counts as missing: the Playground answers 409 `client_key_missing`, and the agent fails with `resource_missing`. The check stands in `clientKeyForResolution`, which both Playground routes use, and in `inferenceClient`, outside the cache of `cachedClientKeyForResolution`. Task 5 takes these keys out of the two pickers, because the list has no owners before that.
   - `secret_provision` and `resource_delete` work with 101 client keys. `ListKeys` refuses more than 100, which eleven people with 10 keys reach. Only the two previews and one performance test call it, and none returns the list, so delete the limit.
 - [x] **Step 6: Run** the command of Step 3, then `go test -race -short ./internal/operations ./internal/access` and `pnpm openapi:generate`. Expected: pass.
-- [ ] **Step 7: Commit** when approved: `feat(api): let people create and revoke their own keys`
+- [x] **Step 7: Commit** when approved: `feat(api): let people create and revoke their own keys`
 
 ### Task 5: Keys end with the person
 
@@ -360,7 +360,7 @@ go test -short ./internal/api -run 'People|Person|ClientKey'
 - [x] **Step 3: Implement the routes.**
 - [x] **Step 4: Write the failing component tests.** The confirmation of a disable and of a delete lists the names of the keys that stop working, and says that services which use them stop too. A disabled person, or one without a role, whose keys still work shows a warning with their number and a "Revoke keys" button. When `keys` is `null` for a disabled person, the warning says that their keys may still work. Somebody with working keys whose last sign-in is 90 days ago or more shows "No sign-in for {n} days" with the same button, and with 89 days they do not. The dialog that assigns a key says that the person will see all past requests of this key, also those of others who used it. The key page shows the owner's name, and only an Admin gets "Assign to a person". The key pickers of the Playground and the agent leave out keys with `is_owned_by_other`, and a stored choice of such a key falls back as it does for a deleted key.
 - [x] **Step 5: Implement the pages**, then run `go test -short ./...`, `pnpm test:frontend` and `pnpm openapi:generate`. Expected: pass.
-- [ ] **Step 6: Commit** when approved: `feat(web): end a person's keys with their access`
+- [x] **Step 6: Commit** when approved: `feat(web): end a person's keys with their access`
 
 ---
 
@@ -375,22 +375,22 @@ go test -short ./internal/api -run 'People|Person|ClientKey'
 **Interfaces:**
 - Produces: `CompanyConfig.UserGroups []string` from `OMCPA_OIDC_USER_GROUPS`, separated by commas and compared exactly. One group for any role is still enough, and the message about missing groups names the new variable too.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
 
   - Groups for a User and an Auditor give the Auditor. Groups for a User alone give `RoleUser`.
   - `settingsOf` without a User group gives the same text as v1.13.0. Pin it as a constant for one fixed configuration, taken by running the function at the tag `v1.13.0`. With a User group it differs.
   - A User reads these preferences and no others: `PreferenceTheme`, `PreferenceReducedMotion`, `PreferenceTimezone`, `PreferenceDisplayCurrency`, `PreferenceTokenStyle`. Every write gives 403.
   - The page snapshot of a User holds the session and those preferences, and none of `health`, `plugins`, `updates`, `repository`, `pricing_attention`, `identity_directory`, `auth_files` or `quota`.
 
-- [ ] **Step 2: Run them and see them fail**
+- [x] **Step 2: Run them and see them fail**
 
 ```bash
 go test -short ./internal/config ./internal/auth ./internal/api -run 'Company|Preference|Bootstrap|AUser'
 ```
 
-- [ ] **Step 3: Implement.** `settingsOf` adds the User groups only when there are any. The three shared reads named in Task 3 become `accessOwn`.
-- [ ] **Step 4: Run** the command of Step 2 and `pnpm check-docs`. Expected: pass.
-- [ ] **Step 5: Commit** when approved, together with Task 7, so that no commit admits a User without a page.
+- [x] **Step 3: Implement.** `settingsOf` adds the User groups only when there are any. The three shared reads named in Task 3 become `accessOwn`.
+- [x] **Step 4: Run** the command of Step 2 and `pnpm check-docs`. Expected: pass.
+- [x] **Step 5: Commit** when approved, together with Task 7, so that no commit admits a User without a page.
 
 ### Task 7: The page
 
@@ -402,7 +402,7 @@ go test -short ./internal/config ./internal/auth ./internal/api -run 'Company|Pr
 **Interfaces:**
 - Produces, in `role.ts`: `Role` gains `'user'`, and `homePath(role: Role): string` gives `/my-usage` for a User and `/dashboard` for the others. `/my-usage` is the only page of a User. The other roles have it too, but only when a person is signed in. `canVisit` asks the module's own name for that and not the hook `usePersonName`, because the route prefetch and the navigation call it outside React. `ROLE_LABELS` needs the text `access.role_user`.
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
 
   - A User can visit `/my-usage` and nothing else. `/`, an unknown address and the button of a refused page lead there.
   - A User gets `UserShell`: the wordmark, their name, the theme menu and "Sign out". "Sign out" clears what the one of `AppLayout` clears: the mirrored key, the saved page state and the stored queries. The shell has no navigation, no search and no live connection, and it sends no request except to `/me`, the preferences and the exchange rates.
@@ -413,25 +413,25 @@ go test -short ./internal/config ./internal/auth ./internal/api -run 'Company|Pr
   - The cost is headed "Estimated cost", and its hint says "Based on list prices. This is not a bill." Requests without a known price are counted beside it.
   - The page reads again once a minute, and not while the tab is hidden.
 
-- [ ] **Step 2: Run them and see them fail**
+- [x] **Step 2: Run them and see them fail**
 
 ```bash
 pnpm exec vitest run --config apps/web/vitest.config.ts my-usage sidebar-nav
 ```
 
-- [ ] **Step 3: Implement.** The page has the window (24 hours, 7 days, 30 days), the totals as `StatTiles`, the tokens over time as `StackedColumns`, a table of models, the keys, and the requests as `ResponsiveList` with a "Load more" button. The secret lives in the state of the dialog and in nothing else. The `/` route picks the shell by `useRole()`: `UserShell` for a User, `AppLayout` for the others, with the same child routes, so that `/my-usage` has one address and the upstream file `AppLayout.tsx` stays as it is. `UserShell` wraps its outlet in `RoleGate`, as `AppLayout` does. `ConsoleIndexRedirect`, the `*` route and the button of `RoleGate` use `homePath`. `preloadBootChunks` loads the shell that the role gets. `StateEventsSync` is off for a User.
-- [ ] **Step 4: Run** `pnpm test:fast`, `pnpm test:frontend`, `pnpm check-i18n` and `pnpm check:demo`. Expected: pass. Look at the page at 1366 and 390 pixels, in light and dark.
-- [ ] **Step 5: Commit** when approved: `feat(web): let people see their own usage and keys`
+- [x] **Step 3: Implement.** The page has the window (24 hours, 7 days, 30 days), the totals as `StatTiles`, the tokens over time as `StackedColumns`, a table of models, the keys, and the requests as `ResponsiveList` with a "Load more" button. The secret lives in the state of the dialog and in nothing else. The `/` route picks the shell by `useRole()`: `UserShell` for a User, `AppLayout` for the others, with the same child routes, so that `/my-usage` has one address and the upstream file `AppLayout.tsx` stays as it is. `UserShell` wraps its outlet in `RoleGate`, as `AppLayout` does. `ConsoleIndexRedirect`, the `*` route and the button of `RoleGate` use `homePath`. `preloadBootChunks` loads the shell that the role gets. `StateEventsSync` is off for a User.
+- [x] **Step 4: Run** `pnpm test:fast`, `pnpm test:frontend`, `pnpm check-i18n` and `pnpm check:demo`. Expected: pass. Look at the page at 1366 and 390 pixels, in light and dark.
+- [x] **Step 5: Commit** when approved: `feat(web): let people see their own usage and keys`
 
 ### Task 8: Prove it, and write the guide
 
 **Files:**
 - Modify: `scripts/dev/fake-oidc.mjs` (a person `user` in the group `omc-users`), `scripts/acceptance/roles.mjs`, `scripts/verify/browser-acceptance.mjs`, `docs/operate/company-sign-in.md`, `docs/operate/keys.md`, `docs/dev/architecture.md`, `docs/dev/domain-language.md`, the spec, `deviations.md`
 
-- [ ] **Step 1: Add the User to the acceptance run.** Sign in as the User, sweep every console address, and check that the page source and every reply hold nothing of the seeded data of others. No request of the page gets 403. Create a key, and `/v1/models` of the fake CPA accepts it. Seed one record with its fingerprint, and it is on the page. Revoke the key, and `/v1/models` gives 401. The fake CPA records no usage, so Step 2 covers the whole path.
-- [ ] **Step 2: Test it against a real CPA, v8.1.38 and the newest version**, with a second script in `private/own-keys/`: two Users, one key each, and one request each through a fake upstream. Each sees their own request alone. Disable one, and their key gets 401 within milliseconds while the other's works. Revoke the last key, and a request without a key gets 401.
-- [ ] **Step 3: Repeat the sign-in in Safari, Firefox and WebKit** with the User added to `private/company-sign-in/safari.mjs` and `engines.mjs`.
-- [ ] **Step 4: Write the guide**: the User row in the table of roles, `OMCPA_OIDC_USER_GROUPS`, the limits, and these points:
+- [x] **Step 1: Add the User to the acceptance run.** Sign in as the User, sweep every console address, and check that the page source and every reply hold nothing of the seeded data of others. No request of the page gets 403. Create a key, and `/v1/models` of the fake CPA accepts it. Seed one record with its fingerprint, and it is on the page. Revoke the key, and `/v1/models` gives 401. The fake CPA records no usage, so Step 2 covers the whole path.
+- [x] **Step 2: Test it against a real CPA, v8.1.38 and the newest version**, with a second script in `private/own-keys/`: two Users, one key each, and one request each through a fake upstream. Each sees their own request alone. Disable one, and their key gets 401 within milliseconds while the other's works. Revoke the last key, and a request without a key gets 401.
+- [x] **Step 3: Repeat the sign-in in Safari, Firefox and WebKit** with the User added to `private/company-sign-in/safari.mjs` and `engines.mjs`.
+- [x] **Step 4: Write the guide**: the User row in the table of roles, `OMCPA_OIDC_USER_GROUPS`, the limits, and these points:
   - Whoever loses their groups or their account at the provider keeps working keys until an Admin disables them. The console asks the provider only at a sign-in. Make disabling the person on the People page a step of how your company handles somebody who leaves.
   - A key of a person is for that person's own tools. For a server or a shared service, an Operator adds a key on the key page. It has no owner, so it keeps working when somebody leaves.
   - A revoked key is refused at the next request, also on an open WebSocket. An answer that is already on its way finishes.
@@ -439,8 +439,8 @@ pnpm exec vitest run --config apps/web/vitest.config.ts my-usage sidebar-nav
   - Restoring an older backup of the console's database brings back who owned which key at that time. A key that was created later works and has no owner.
   - Requests through the Claude apps gateway are not on the page yet (phase 6).
   - Going back to v1.13.0 loses the owners of a person's keys at their next sign-in.
-- [ ] **Step 5: Correct the spec's status**, and move this plan to `completed/`.
-- [ ] **Step 6: Run the checks**
+- [x] **Step 5: Correct the spec's status**, and move this plan to `completed/`.
+- [x] **Step 6: Run the checks**
 
 ```bash
 pnpm verify
@@ -454,7 +454,15 @@ pnpm verify:build && pnpm verify:browser
 pnpm verify:docs
 ```
 
-- [ ] **Step 7: Commit** when approved: `docs: explain the User role`
+- [x] **Step 7: Commit** when approved: `docs: explain the User role`
+
+## What changed while building Tasks 6 to 8
+
+- **A tile of the totals chooses what the chart shows** (tokens, requests or cost), as on Insights. A tile is a button there, and one without an effect would mislead.
+- **Creating a key is no `useMutation`.** The query client keeps the reply of a mutation for minutes, and this one holds the key.
+- **"Create key" stays focusable at the limit**, so the keyboard reaches the reason.
+- **The acceptance run assigns the fixture's key** to the User instead of seeding a record for a new one. It covers the assignment too.
+- **The newest CPA was v8.1.43.** The proof (`private/own-keys/users.mjs`) ran on v8.1.38, v8.1.41 and v8.1.43.
 
 ## Not in this plan
 

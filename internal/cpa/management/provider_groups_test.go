@@ -124,6 +124,8 @@ func TestFamiliesReadTogetherShareOneConfigView(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Parallel tests fill the shared cache, which then drops every gateway, this read's included.
+	client.credCache = newCredentialCacheStore()
 
 	readers := len(ConfigKeyFamilies) + 1
 	errs := make(chan error, readers)

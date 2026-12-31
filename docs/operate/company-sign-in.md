@@ -25,6 +25,7 @@ Company sign-in is off until you set an issuer.
    OMCPA_OIDC_ADMIN_GROUPS=omc-admins
    OMCPA_OIDC_OPERATOR_GROUPS=omc-operators
    OMCPA_OIDC_AUDITOR_GROUPS=omc-auditors
+   OMCPA_OIDC_USER_GROUPS=omc-users
    ```
 
 Copy the issuer exactly as the provider writes it, with or without a slash at its end. When a
@@ -56,8 +57,53 @@ and the page lists up to 20 of the groups that the provider sent.
 | OMC Settings, which apply to the whole install | Everything | All but updates, plugins, network and data retention | No |
 | Agent, Playground, logs, plugins, CPA configuration, backups, updates, joining the usage ranking | Yes | No | No |
 
+A fourth role, **User**, sees nothing in this table. Users have one page, described
+[below](#users-their-own-usage-and-keys).
+
 An Operator is trusted with accounts: they can sign in an account of their own, and requests can
 then run through it.
+
+## Users: their own usage and keys
+
+Somebody whose only role is User gets one page, **My Usage**. The other roles have the same page
+in their navigation when they sign in with a company account. It shows the person's own usage, requests and client keys, and nothing of
+anybody else. The page reads again once a minute.
+
+- **Usage** covers the last 24 hours, 7 days or 30 days. The cost is an estimate from list
+  prices and not a bill. Only the newest 200 keys that a person ever had count.
+- **Keys:** a person creates and revokes their own. They can create one while fewer than 10 of
+  their keys work, and keys that an Admin assigned count too. A new key is shown once. The console keeps its fingerprint. The key itself is in CPA's configuration, and so in
+  the encrypted copies of it that the console makes before each change.
+- **Requests through the Claude apps gateway** do not appear there, because the console does not
+  link them to a person.
+
+A key of a person is for that person's own tools. For a server or a shared service, let an
+Operator add a key on the Key Management page. That key has no owner, so it keeps working when
+somebody leaves. An Admin can give a key without an owner to a person there. The person then
+sees all past requests of that key.
+
+### When somebody leaves
+
+**Make "disable the person on the People page" a step of how your company handles somebody who
+leaves.** Disabling ends their sessions and revokes their keys. Then check that the People page lists
+no working key of theirs: while CPA cannot be reached, their keys keep working, and the page has a
+**Revoke keys** button for later. The console asks the provider
+only at a sign-in, so somebody who loses their groups or their account there keeps working keys
+until an Admin disables them. The People page warns about the working keys of somebody without a
+role, and of somebody who has not signed in for 90 days.
+
+CPA refuses a revoked key from the next request on, also on an open WebSocket. An answer that is
+already on its way finishes.
+
+### After a restore or a downgrade
+
+- A backup of the **CPA configuration** brings back the keys it holds. The People page shows
+  those of a disabled person. Those of a deleted person come back without an owner, so look for
+  them on the Key Management page.
+- A backup of the **console's database** brings back who owned which key at that time. A key that
+  was created later still works and has no owner.
+- After going back to v1.13.1 or older, a person loses the ownership of their keys as soon as they sign
+  in or out, or an Admin disables or enables them. The keys keep working.
 
 ## Sessions
 
@@ -85,13 +131,14 @@ own session. While that is open, the button can sign the same person in again wi
 ## Stored data
 
 The console stores the provider's address, the account's ID there, the name, the email, the role
-and the time of the last sign-in. For each client key of the person it stores a fingerprint and the
-time from which the key was theirs, also after the key is revoked. It does not store groups, tokens or
-the keys themselves. The email appears only on the People page.
+and the time of the last sign-in. For each client key of the person it stores a fingerprint,
+its name and the time from which the key was theirs, also after the key is revoked. It does not store groups or
+tokens. The keys themselves are only in the encrypted copies of the CPA configuration. The email appears only on the People page.
 
-Disabling or deleting a person revokes their client keys for good. Deleting also removes all of this. The audit trail keeps the name on past entries, and older
-backups still contain the person. Restoring one also restores its people, so somebody you
-disabled since then is enabled again.
+Disabling or deleting a person revokes their client keys for good. Deleting also removes
+the person and the record of which keys were theirs. The names of the keys and the usage of those keys
+stay, and the audit trail keeps the person's name on past entries. Older backups still contain the
+person. Restoring one also restores its people, so somebody you disabled since then is enabled again.
 
 A deleted person can sign in again while one of their groups has a role. Disable them to keep them out.
 

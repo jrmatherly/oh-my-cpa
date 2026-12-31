@@ -51,6 +51,9 @@ export const PeoplePage = lazyRoute(loadPeoplePage);
 export const loadAuditPage = createNamedLoader(() => import('./features/audit/AuditPage'), 'AuditPage');
 export const AuditPage = lazyRoute(loadAuditPage);
 
+export const loadMyUsagePage = createNamedLoader(() => import('./features/me/MyUsagePage'), 'MyUsagePage');
+export const MyUsagePage = lazyRoute(loadMyUsagePage);
+
 export const loadConfigPage = createNamedLoader(() => import('./features/config/ConfigPage'), 'ConfigPage');
 export const ConfigPage = lazyRoute(loadConfigPage);
 

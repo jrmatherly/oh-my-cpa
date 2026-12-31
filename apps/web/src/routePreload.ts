@@ -22,6 +22,7 @@ import {
 } from './shared/performance/routeContract';
 import {
   loadAppLayout,
+  loadMyUsagePage,
   loadUsageEventsPage,
   loadPricingPage,
   loadApiConnectionsPage,
@@ -535,6 +536,7 @@ export const ROUTE_DESCRIPTORS: readonly RouteDescriptor[] = [
     prefetchData: prefetchAuditData,
   },
   { path: '/people', priority: 'normal', loadingBody: 'table', preloadChunk: loadPeoplePage },
+  { path: '/my-usage', priority: 'normal', loadingBody: 'insights', preloadChunk: loadMyUsagePage },
   {
     path: '/config',
     priority: 'high',
@@ -597,6 +599,7 @@ export function preloadRoute(path: string): void {
 
 /** Preloads route chunks and optional silent SWR telemetry queries on navigation intent. A page the role cannot open loads its code only. */
 export function warmRouteIntent(path: string, context?: RoutePrefetchContext): void {
+  if (currentRole() === 'user') return; // their one page loads with the shell
   consoleRouteRegistry.warmIntent(path, canVisit(currentRole(), path) ? context : undefined);
 }
 
@@ -671,6 +674,10 @@ export function prefetchLandingRouteData(
  */
 export function preloadBootChunks(pathname = currentConsolePathname()): void {
   if (pathname.startsWith('/authorize/')) return;
+  if (currentRole() === 'user') {
+    void loadMyUsagePage().catch(() => undefined);
+    return;
+  }
   void loadAppLayout().catch(() => undefined);
   void consoleRouteRegistry.preloadChunk(pathname);
 }

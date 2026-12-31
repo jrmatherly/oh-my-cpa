@@ -18,7 +18,7 @@ func newTestCompany(provider *oidctest.Provider) *Company {
 	return NewCompany(config.CompanyConfig{
 		Issuer: provider.URL, ClientID: oidctest.ClientID, ClientSecret: oidctest.ClientSecret,
 		Scopes: []string{"openid", "email"}, GroupsClaim: "groups", EmailClaim: "email",
-		AdminGroups: []string{"admins"}, OperatorGroups: []string{"ops"}, AuditorGroups: []string{"auditors"},
+		AdminGroups: []string{"admins"}, OperatorGroups: []string{"ops"}, AuditorGroups: []string{"auditors"}, UserGroups: []string{"staff"},
 	}, "https://omc.example.test/omc/api/auth/oidc/callback", func() http.RoundTripper { return http.DefaultTransport })
 }
 
@@ -50,6 +50,8 @@ func TestCompanySignIn(t *testing.T) {
 	}{
 		"the highest role counts": {says: groups("ops", "admins"), role: access.RoleAdmin, groups: []string{"ops", "admins"}},
 		"groups in a single text": {says: map[string]any{"groups": "auditors"}, role: access.RoleAuditor, groups: []string{"auditors"}},
+		"a User and an Auditor":   {says: groups("staff", "auditors"), role: access.RoleAuditor, groups: []string{"staff", "auditors"}},
+		"a User alone":            {says: groups("staff"), role: access.RoleUser, groups: []string{"staff"}},
 		"no matching group":       {says: groups("Admins", "sales"), groups: []string{"Admins", "sales"}},
 		"an empty list of groups": {says: groups()},
 		"no groups claim":         {says: nil, code: CodeGroupsMissing},
@@ -102,6 +104,25 @@ func TestCompanySignIn(t *testing.T) {
 				t.Errorf("who it was: %+v", identity)
 			}
 		})
+	}
+}
+
+// An upgrade must not end the sessions of an install that names no group for Users. The text is
+// what v1.13.0 computed for these settings.
+func TestSettingsWithoutUserGroupsAreThoseOfV1130(t *testing.T) {
+	cfg := config.CompanyConfig{
+		Issuer: "https://id.example.test", ClientID: "console", GroupsClaim: "groups",
+		AdminGroups: []string{"admins"}, OperatorGroups: []string{"ops"},
+	}
+	const before = "8928d5549f9fa72dccfe4cb9cdbb8642"
+	if got := settingsOf(cfg); got != before {
+		t.Errorf("settings = %s", got)
+	}
+	cfg.UserGroups = []string{"staff"}
+	staff := settingsOf(cfg)
+	cfg.UserGroups = []string{"contractors"}
+	if staff == before || settingsOf(cfg) == staff {
+		t.Error("other User groups keep the old sessions")
 	}
 }
 

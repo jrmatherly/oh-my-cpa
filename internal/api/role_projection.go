@@ -18,8 +18,9 @@ import (
 // These helpers leave out of a reply what a role that may call its route must not see. Values can come
 // from a cache that all callers share, so a function that removes something works on a copy.
 
-// sharedPreferences are the known preferences that every role on the console reads. The rest
-// are for Admins alone, and so is a new key until somebody lists it here.
+// sharedPreferences are the known preferences that an Operator and an Auditor read too. A User
+// reads only userPreferences. The rest are for Admins alone, and so is a new key until somebody
+// lists it here.
 var sharedPreferences = map[string]bool{
 	repository.PreferenceDashboardRange:         true,
 	repository.PreferenceInsightsRange:          true,
@@ -64,9 +65,21 @@ var sharedPreferences = map[string]bool{
 	repository.PreferenceExchangeRateRefresh:    true,
 }
 
+// userPreferences are the ones a User reads: how the console shows times, amounts and itself.
+var userPreferences = map[string]bool{
+	repository.PreferenceTheme:           true,
+	repository.PreferenceReducedMotion:   true,
+	repository.PreferenceTimezone:        true,
+	repository.PreferenceDisplayCurrency: true,
+	repository.PreferenceTokenStyle:      true,
+}
+
 // preferenceAllowed says whether a role may touch a preference at all. Whether it may write one
 // is the role table's to decide.
 func preferenceAllowed(key string, role access.Role) bool {
+	if role == access.RoleUser {
+		return userPreferences[key]
+	}
 	return role == access.RoleAdmin || sharedPreferences[key]
 }
 

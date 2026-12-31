@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -347,9 +348,28 @@ func TestPageSourceFollowsTheRole(t *testing.T) {
 	}
 	wantComplete() // no shared copy was changed
 
+	if err := handler.repo.PutPreference(t.Context(), repository.PreferenceTheme, `"dark"`); err != nil {
+		t.Fatal(err)
+	}
 	_, user := signInAs(t, handler, access.RoleUser)
-	if body := serveWith(router, user, http.MethodGet, "/omc/dashboard", "").Body.String(); strings.Contains(body, "__OMCPA_BOOTSTRAP__") {
-		t.Errorf("the page of a User has a snapshot:\n%s", body)
+	snapshot := map[string]json.RawMessage{}
+	for range 20 { // the page waits a few milliseconds for the preferences, too
+		body := serveWith(router, user, http.MethodGet, "/omc/my-usage", "").Body.String()
+		_, rest, _ := strings.Cut(body, "window.__OMCPA_BOOTSTRAP__ = ")
+		encoded, _, _ := strings.Cut(rest, ";</script>")
+		if err := json.Unmarshal([]byte(encoded), &snapshot); err != nil {
+			t.Fatalf("the page of a User has no snapshot: %v\n%s", err, body)
+		}
+		if snapshot["preferences"] != nil {
+			break
+		}
+	}
+	if got := slices.Sorted(maps.Keys(snapshot)); !slices.Equal(got, []string{"authenticated", "identity", "name", "preferences", "role"}) {
+		t.Errorf("the snapshot of a User holds %v", got)
+	}
+	var preferences PreferenceListResponseDTO
+	if err := json.Unmarshal(snapshot["preferences"], &preferences); err != nil || len(preferences.Preferences) != 1 || preferences.Preferences[repository.PreferenceTheme] != "dark" {
+		t.Errorf("the preferences of a User = %s, %v", snapshot["preferences"], err)
 	}
 }
 
@@ -401,7 +421,27 @@ func TestLiveEventsHideTheConfiguration(t *testing.T) {
 	done.Wait()
 }
 
-func TestADisabledPersonLosesAnOpenStream(t *testing.T) {
+func TestLosingTheRightToAStreamEndsIt(t *testing.T) {
+	t.Parallel()
+	for name, change := range map[string]func(*testing.T, *Handler, string){
+		"disabled": func(t *testing.T, handler *Handler, id string) {
+			if _, err := handler.people.SetDisabled(t.Context(), id, true); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"now a User": func(t *testing.T, handler *Handler, id string) {
+			person, _ := handler.people.Person(id)
+			person.Role = access.RoleUser
+			if _, err := handler.people.SignIn(t.Context(), person, nil); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) { testStreamEnds(t, change) })
+	}
+}
+
+func testStreamEnds(t *testing.T, change func(*testing.T, *Handler, string)) {
 	t.Parallel()
 	handler, _ := newRoleFixture(t)
 	enableStateCoordinator(t, handler)
@@ -428,13 +468,11 @@ func TestADisabledPersonLosesAnOpenStream(t *testing.T) {
 	if !isReady {
 		t.Fatalf("no stream: status %d", response.StatusCode)
 	}
-	if _, err := handler.people.SetDisabled(ctx, id, true); err != nil {
-		t.Fatal(err)
-	}
+	change(t, handler, id)
 	handler.stateCoord.Broker().Publish(statecoord.Event{Type: statecoord.EventSyncError, Code: "test_code", Data: "configurationword"})
 	for lines.Scan() {
 		if strings.Contains(lines.Text(), "test_code") {
-			t.Fatalf("a disabled person received %s", lines.Text())
+			t.Fatalf("they received %s", lines.Text())
 		}
 	}
 	if ctx.Err() != nil {

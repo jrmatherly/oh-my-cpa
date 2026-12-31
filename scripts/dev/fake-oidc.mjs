@@ -18,6 +18,7 @@ export const FAKE_OIDC_PEOPLE = {
   admin: { name: 'Acceptance admin', groups: ['everyone', 'omc-admins'] },
   operator: { name: 'Acceptance operator', groups: ['everyone', 'omc-operators'] },
   auditor: { name: 'Acceptance auditor', groups: ['omc-auditors'] },
+  user: { name: 'Acceptance user', groups: ['everyone', 'omc-users'] },
   nobody: { name: 'Acceptance nobody', groups: ['everyone', 'sales'] },
 };
 
@@ -30,6 +31,7 @@ export function fakeOidcEnvironment(issuer) {
     OMCPA_OIDC_ADMIN_GROUPS: 'omc-admins',
     OMCPA_OIDC_OPERATOR_GROUPS: 'omc-operators',
     OMCPA_OIDC_AUDITOR_GROUPS: 'omc-auditors',
+    OMCPA_OIDC_USER_GROUPS: 'omc-users',
   };
 }
 

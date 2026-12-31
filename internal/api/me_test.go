@@ -223,7 +223,8 @@ func TestAUserReadsNothingOfAnotherPerson(t *testing.T) {
 	for route, roles := range rolePolicy {
 		method, pattern, _ := strings.Cut(route, " ")
 		isOwn := strings.HasPrefix(pattern, "/api/v1/me/")
-		if isOwn || slices.Contains([]string{"/api/mcp"}, pattern) { // serveMCP admits only the management key
+		// serveMCP admits only the management key. TestPreferencesOfAUser covers the shared reads.
+		if isOwn || pattern == "/api/mcp" || slices.Contains([]string{"GET /api/v1/preferences", "GET /api/v1/preferences/{key}", "GET /api/v1/exchange-rates"}, route) {
 			continue
 		}
 		if len(roles) == 0 {
@@ -240,5 +241,41 @@ func TestAUserReadsNothingOfAnotherPerson(t *testing.T) {
 	}
 	if refused < 200 {
 		t.Errorf("only %d routes were checked", refused)
+	}
+}
+
+func TestPreferencesOfAUser(t *testing.T) {
+	t.Parallel()
+	handler := peopleHandler(t)
+	router := handler.Router()
+	_, user := signInAs(t, handler, access.RoleUser)
+	for key := range knownPreferences {
+		// Written past the validation that some keys have. UTC is a value the timezone can be read as.
+		if _, err := handler.repo.SQL().ExecContext(t.Context(), `INSERT INTO ui_preferences (pref_key, pref_value, updated_at_ms) VALUES (?, '"UTC"', 1)
+			ON CONFLICT(pref_key) DO UPDATE SET pref_value = excluded.pref_value`, key); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := []string{"omc_display_currency", "omc_reduced_motion", "omc_theme", "omc_timezone", "omc_token_style"}
+
+	reply := serveWith(router, user, http.MethodGet, "/api/v1/preferences", "")
+	var listed PreferenceListResponseDTO
+	if err := json.Unmarshal(reply.Body.Bytes(), &listed); err != nil || reply.Code != http.StatusOK {
+		t.Fatalf("%d %s", reply.Code, reply.Body)
+	}
+	if got := slices.Sorted(maps.Keys(listed.Preferences)); !slices.Equal(got, want) {
+		t.Errorf("a User reads %v", got)
+	}
+	for key := range knownPreferences {
+		read := serveWith(router, user, http.MethodGet, "/api/v1/preferences/"+key, "")
+		if isAllowed := read.Code == http.StatusOK; isAllowed != slices.Contains(want, key) || (!isAllowed && !isRoleForbidden(read)) {
+			t.Errorf("GET %s = %d %s", key, read.Code, read.Body)
+		}
+		if write := serveWith(router, user, http.MethodPut, "/api/v1/preferences/"+key, `"other"`); !isRoleForbidden(write) {
+			t.Errorf("PUT %s = %d %s", key, write.Code, write.Body)
+		}
+	}
+	if rates := serveWith(router, user, http.MethodGet, "/api/v1/exchange-rates", ""); rates.Code != http.StatusOK {
+		t.Errorf("exchange rates = %d %s", rates.Code, rates.Body)
 	}
 }

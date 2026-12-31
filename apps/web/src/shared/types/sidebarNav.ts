@@ -52,6 +52,7 @@ export const STATIC_NAV_GROUP_SPECS: readonly NavGroupSpec[] = [
       { key: '/agent', labelKey: 'nav.agent', skeletonWidth: 46 },
       { key: '/playground', labelKey: 'nav.playground', skeletonWidth: 58 },
       { key: '/model-square', labelKey: 'nav.model_square', skeletonWidth: 62 },
+      { key: '/my-usage', labelKey: 'nav.my_usage', skeletonWidth: 48 },
     ],
   },
   {

@@ -1,0 +1,46 @@
+.shell {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+/* The header frame leaves 8px for the inner padding of a button, which the wordmark has not. */
+.brand { margin-inline-start: 8px; }
+
+/* A long name gives way, the controls beside it never do. The shell outranks `.app-header-actions`,
+   whose rule comes later in the sheet. */
+.shell .actions { flex-shrink: 1; min-width: 0; }
+.actions > :not(:global(.header-person)) { flex-shrink: 0; }
+.actions > :global(.header-person) { min-width: 0; }
+
+.chart { margin-top: 16px; }
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 32px;
+}
+
+.more {
+  display: flex;
+  justify-content: center;
+  margin-top: 4px;
+}
+
+.secret {
+  margin-top: 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.secret > code {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}

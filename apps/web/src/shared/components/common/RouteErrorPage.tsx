@@ -10,6 +10,7 @@ import { ShellLoading } from './ShellLoading';
 import { StatusLabel } from './StatusLabel';
 import { useT } from '../../i18n';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle';
+import { currentRole, homePath } from '../../access/role';
 import { getAppConfig } from '../../types/config';
 import {
   attemptChunkReload,
@@ -27,7 +28,7 @@ export const RouteErrorPage: React.FC = () => {
   const error = useRouteError();
   const headingRef = React.useRef<HTMLHeadingElement>(null);
   const { basePath, version } = getAppConfig();
-  const dashboardPath = `${basePath.replace(/\/+$/, '')}/dashboard`;
+  const homeHref = `${basePath.replace(/\/+$/, '')}${homePath(currentRole())}`;
   const isModuleFailure = isModuleLoadFailure(error);
   const [isReloading, setIsReloading] = React.useState(() => isModuleFailure && isChunkReloadPending());
   const diagnostics = React.useMemo(() => createRouteErrorDiagnostics(error, {
@@ -127,7 +128,7 @@ export const RouteErrorPage: React.FC = () => {
           </h1>
           <p className={styles['error-description']}>{t('route_error.description')}</p>
           <div className={styles['recovery-actions']}>
-            <Button href={dashboardPath}>
+            <Button href={homeHref}>
               {t('route_error.home')}
             </Button>
             <Button variant="primary" icon={<ReloadOutlined />} onClick={() => window.location.reload()}>

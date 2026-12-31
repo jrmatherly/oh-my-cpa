@@ -22,6 +22,7 @@ const spaBootstrapTimeout = 60 * time.Millisecond
 
 type bootManifest struct {
 	AppLayout []string            `json:"appLayout"`
+	UserPage  []string            `json:"userPage"`
 	Routes    map[string][]string `json:"routes"`
 }
 
@@ -103,13 +104,22 @@ func (h *Handler) buildSPABootstrap(request *http.Request, routePath string) *sp
 		return nil
 	}
 	actor, ok := h.actorOf(request)
-	if !ok || !slices.Contains(accessRead, actor.Role) {
+	if !ok {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(request.Context(), spaBootstrapTimeout)
 	defer cancel()
 
 	payload := &spaBootstrapPayload{AuthSessionResponseDTO: signedInAs(actor)}
+	if !slices.Contains(accessRead, actor.Role) {
+		// The rest describes the whole install.
+		if h.repo != nil {
+			if dto, _, err := h.loadPreferencesSnapshotExcluding(ctx, actor.Role, heavyPreferenceKeys...); err == nil {
+				payload.Preferences = &dto
+			}
+		}
+		return payload
+	}
 	var (
 		mu     sync.Mutex
 		wg     sync.WaitGroup
@@ -308,7 +318,7 @@ func (h *Handler) injectSPABootstrapAndPreloads(indexHTML string, request *http.
 	}
 	var headSnippets strings.Builder
 
-	// 1. Dynamic modulepreload / stylesheet hints for AppLayout + target landing route
+	// 1. Dynamic modulepreload / stylesheet hints for the shell and the page that the role gets
 	routePath := h.resolveSPAConsolePath(request.URL.Path)
 	if !strings.HasPrefix(routePath, "/authorize/") {
 		if manifest := loadBootManifest(web.Dist); manifest != nil {
@@ -338,9 +348,11 @@ func (h *Handler) injectSPABootstrapAndPreloads(indexHTML string, request *http.
 					}
 				}
 			}
-			addAssets(manifest.AppLayout)
-			if routeAssets := manifest.Routes[routePath]; len(routeAssets) > 0 {
-				addAssets(routeAssets)
+			if actor.Role == access.RoleUser { // a User has one page
+				addAssets(manifest.UserPage)
+			} else {
+				addAssets(manifest.AppLayout)
+				addAssets(manifest.Routes[routePath])
 			}
 		}
 	}

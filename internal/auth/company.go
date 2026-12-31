@@ -120,7 +120,12 @@ func NewCompany(cfg config.CompanyConfig, redirectURL string, transport func() h
 func (c *Company) Settings() string { return c.settings }
 
 func settingsOf(cfg config.CompanyConfig) string {
-	encoded, _ := json.Marshal([]any{cfg.Issuer, cfg.ClientID, cfg.GroupsClaim, cfg.AdminGroups, cfg.OperatorGroups, cfg.AuditorGroups})
+	settings := []any{cfg.Issuer, cfg.ClientID, cfg.GroupsClaim, cfg.AdminGroups, cfg.OperatorGroups, cfg.AuditorGroups}
+	// Added only when set, so that an upgrade ends no session of an install without Users.
+	if len(cfg.UserGroups) > 0 {
+		settings = append(settings, cfg.UserGroups)
+	}
+	encoded, _ := json.Marshal(settings)
 	sum := sha256.Sum256(encoded)
 	return hex.EncodeToString(sum[:16])
 }
@@ -248,6 +253,7 @@ func (c *Company) roleOf(groups []string) access.Role {
 		{access.RoleAdmin, c.cfg.AdminGroups},
 		{access.RoleOperator, c.cfg.OperatorGroups},
 		{access.RoleAuditor, c.cfg.AuditorGroups},
+		{access.RoleUser, c.cfg.UserGroups},
 	} {
 		if slices.ContainsFunc(groups, func(group string) bool { return slices.Contains(candidate.names, group) }) {
 			return candidate.role

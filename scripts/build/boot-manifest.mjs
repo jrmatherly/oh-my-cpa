@@ -20,6 +20,7 @@ const ROUTE_MODULE_MAP = {
   'apps/web/src/features/logs/LogsPage.tsx': '/logs',
   'apps/web/src/features/audit/AuditPage.tsx': '/audit',
   'apps/web/src/features/people/PeoplePage.tsx': '/people',
+  'apps/web/src/features/me/MyUsagePage.tsx': '/my-usage',
   'apps/web/src/features/pricing/PricingPage.tsx': '/pricing',
   'apps/web/src/features/config/ConfigPage.tsx': '/config',
   'apps/web/src/features/settings/OmcSettingsPage.tsx': '/omc-settings',
@@ -88,6 +89,8 @@ export function bootManifestPlugin(repoRoot) {
       for (const entry of entryFiles) markEntry(entry);
 
       const appLayout = appLayoutChunk ? collectGraph(appLayoutChunk, entryClosure) : [];
+      // A User never loads `AppLayout`, whose files the route's own list leaves out.
+      const userPage = collectGraph(routeChunks.get('/my-usage'), entryClosure);
       const routes = {};
       const appLayoutSet = new Set([...entryClosure, ...appLayout]);
       for (const [routePath, chunkFile] of routeChunks.entries()) {
@@ -98,7 +101,7 @@ export function bootManifestPlugin(repoRoot) {
       this.emitFile({
         type: 'asset',
         fileName: 'assets/boot-manifest.json',
-        source: `${JSON.stringify({ appLayout: appLayout.slice(0, 24), routes })}\n`,
+        source: `${JSON.stringify({ appLayout: appLayout.slice(0, 24), userPage: userPage.slice(0, 24), routes })}\n`,
       });
     },
   };
