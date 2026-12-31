@@ -8,6 +8,7 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -17,7 +18,27 @@ var (
 	ErrPersonDisabled = errors.New("the person is disabled")
 	ErrPersonNotFound = errors.New("the person is not known")
 	ErrNoRole         = errors.New("no role matches the person's groups")
+	ErrCallerInvalid  = errors.New("not the fingerprint of a key")
+	ErrCallerOwned    = errors.New("the key already belongs to somebody")
 )
+
+const (
+	callerPrefix = "hmac:"
+	// noCaller is a fingerprint that no usage record can have.
+	noCaller = "hmac:none"
+	// maxCallerKeys stays below the number of values a usage filter takes.
+	maxCallerKeys = 200
+)
+
+// Caller is a CPA key that belongs to a person, named by its fingerprint in the usage records.
+type Caller struct {
+	Key     string `json:"key"`
+	SinceMS int64  `json:"since_ms"`
+}
+
+func isCallerKey(key string) bool {
+	return strings.HasPrefix(key, callerPrefix) && key != callerPrefix && key != noCaller
+}
 
 // Person is somebody who signed in with a company account.
 type Person struct {
@@ -32,6 +53,29 @@ type Person struct {
 	SessionsFrom int64  `json:"sessions_from"` // Unix milliseconds; an older session does not count
 	// Settings are the ones that gave the role, as auth.Company.Settings names them.
 	Settings string `json:"settings,omitempty"`
+	// Callers are the person's keys, oldest first. Whether one still works is for CPA to say.
+	Callers []Caller `json:"callers,omitempty"`
+}
+
+// CallerKeys is safe to filter usage by: without one valid key it names one that no record can
+// have, because an empty filter would match everybody. It gives the newest 200, because a usage
+// filter refuses more than 256.
+func (p Person) CallerKeys() []string {
+	keys := []string{}
+	for _, caller := range p.Callers {
+		if isCallerKey(caller.Key) {
+			keys = append(keys, caller.Key)
+		}
+	}
+	if len(keys) == 0 {
+		return []string{noCaller}
+	}
+	return keys[max(0, len(keys)-maxCallerKeys):]
+}
+
+// HasCaller says whether a key is one of the person's, working or not.
+func (p Person) HasCaller(key string) bool {
+	return slices.ContainsFunc(p.Callers, func(caller Caller) bool { return caller.Key == key })
 }
 
 type PersonStore interface {
@@ -82,11 +126,13 @@ func (p *People) SignIn(ctx context.Context, person Person, admit func(Person) e
 	person.IsDisabled = false
 	person.LastSignInMS = now
 	person.SessionsFrom = now
+	person.Callers = nil
 	known, isKnown := (*p.byID.Load())[person.ID]
 	if isKnown {
 		if known.IsDisabled {
 			return Person{}, ErrPersonDisabled
 		}
+		person.Callers = known.Callers
 		if person.Settings == known.Settings {
 			person.SessionsFrom = known.SessionsFrom
 		}
@@ -129,6 +175,58 @@ func (p *People) List() []Person {
 	return slices.SortedFunc(maps.Values(*p.byID.Load()), func(a, b Person) int {
 		return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.ID, b.ID))
 	})
+}
+
+func (p *People) Person(id string) (Person, bool) {
+	person, ok := (*p.byID.Load())[id]
+	return person, ok
+}
+
+// OwnerOf returns the person a key belongs to.
+func (p *People) OwnerOf(key string) (Person, bool) {
+	for _, person := range *p.byID.Load() {
+		if person.HasCaller(key) {
+			return person, true
+		}
+	}
+	return Person{}, false
+}
+
+// AddCaller gives a key to a person. It refuses somebody who is disabled or has no role, and a key
+// that has an owner.
+func (p *People) AddCaller(ctx context.Context, id, key string) error {
+	if !isCallerKey(key) {
+		return ErrCallerInvalid
+	}
+	p.writers.Lock()
+	defer p.writers.Unlock()
+	person, ok := p.Person(id)
+	switch {
+	case !ok:
+		return ErrPersonNotFound
+	case person.IsDisabled:
+		return ErrPersonDisabled
+	case person.Role == "":
+		return ErrNoRole
+	}
+	if _, isOwned := p.OwnerOf(key); isOwned {
+		return ErrCallerOwned
+	}
+	// A reader can hold the stored list, so it is copied and never appended to.
+	person.Callers = append(slices.Clone(person.Callers), Caller{Key: key, SinceMS: p.now().UnixMilli()})
+	return p.put(ctx, person)
+}
+
+// RemoveCaller leaves a key without an owner. It does nothing for a key that has none.
+func (p *People) RemoveCaller(ctx context.Context, key string) error {
+	p.writers.Lock()
+	defer p.writers.Unlock()
+	person, ok := p.OwnerOf(key)
+	if !ok {
+		return nil
+	}
+	person.Callers = slices.DeleteFunc(slices.Clone(person.Callers), func(caller Caller) bool { return caller.Key == key })
+	return p.put(ctx, person)
 }
 
 func (p *People) SetDisabled(ctx context.Context, id string, isDisabled bool) (Person, error) {

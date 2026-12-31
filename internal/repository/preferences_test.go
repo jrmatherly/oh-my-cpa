@@ -118,14 +118,14 @@ func TestPeopleStayOutOfPreferences(t *testing.T) {
 	t.Parallel()
 	repo, _ := testRepository(t)
 	ctx := context.Background()
-	person := access.Person{ID: access.PersonID("https://id.example", "1"), Issuer: "https://id.example", Subject: "1", Email: "ana@example.test", Role: access.RoleAuditor, SessionsFrom: 5}
+	person := access.Person{ID: access.PersonID("https://id.example", "1"), Issuer: "https://id.example", Subject: "1", Email: "ana@example.test", Role: access.RoleAuditor, SessionsFrom: 5, Callers: []access.Caller{{Key: "hmac:a", SinceMS: 7}}}
 	revision := repo.PreferenceRevision()
 	for range 2 { // the second write replaces the first
 		if err := repo.PutPerson(ctx, person); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if people, err := repo.ListPeople(ctx); err != nil || len(people) != 1 || people[0] != person {
+	if people, err := repo.ListPeople(ctx); err != nil || len(people) != 1 || !reflect.DeepEqual(people[0], person) {
 		t.Fatalf("ListPeople = %+v, %v; want %+v", people, err, person)
 	}
 	if err := repo.DeletePerson(ctx, person.ID); err != nil {
