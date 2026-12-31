@@ -343,12 +343,12 @@ async function captureFailureDiagnostics(failedPage, name = 'failure') {
   if (!fs.existsSync(outputDir)) console.error(`Browser acceptance diagnostics: ${outputDir}`);
   fs.mkdirSync(outputDir, { recursive: true });
   if (failedPage && !failedPage.isClosed()) {
-    for (const [name, capture] of [
+    for (const [part, capture] of [
       ['screenshot', () => failedPage.screenshot({ path: path.join(outputDir, `${name}.png`), fullPage: true, timeout: 2000 })],
       ['DOM', async () => fs.writeFileSync(path.join(outputDir, `${name}.html`), await withinBudget(failedPage.content(), 2000, 'failure DOM capture'))],
     ]) {
       try { await capture(); }
-      catch (error) { diagnosticErrors.push(`${name}: ${error.message}`); }
+      catch (error) { diagnosticErrors.push(`${part}: ${error.message}`); }
     }
   }
   fs.writeFileSync(path.join(outputDir, 'app.log'), appLog.join(''));
