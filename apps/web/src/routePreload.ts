@@ -22,7 +22,6 @@ import {
 } from './shared/performance/routeContract';
 import {
   loadAppLayout,
-  loadUserShell,
   loadMyUsagePage,
   loadUsageEventsPage,
   loadPricingPage,
@@ -676,7 +675,6 @@ export function prefetchLandingRouteData(
 export function preloadBootChunks(pathname = currentConsolePathname()): void {
   if (pathname.startsWith('/authorize/')) return;
   if (currentRole() === 'user') {
-    void loadUserShell().catch(() => undefined);
     void loadMyUsagePage().catch(() => undefined);
     return;
   }

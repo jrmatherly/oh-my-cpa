@@ -4,10 +4,6 @@ import { createNamedLoader, lazyRoute } from './shared/utils/routeLoader';
 export const loadAppLayout = createNamedLoader(() => import('./shared/components/common/AppLayout'), 'AppLayout');
 export const AppLayout = lazyRoute(loadAppLayout);
 
-/** What a User gets in place of `AppLayout`. */
-export const loadUserShell = createNamedLoader(() => import('./features/me/UserShell'), 'UserShell');
-export const UserShell = lazyRoute(loadUserShell);
-
 export const loadUsageEventsPage = createNamedLoader(() => import('./features/usage/UsageEventsPage'), 'UsageEventsPage');
 export const UsageEventsPage = lazyRoute(loadUsageEventsPage);
 

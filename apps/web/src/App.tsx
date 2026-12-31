@@ -20,9 +20,9 @@ import { TooltipProvider } from './shared/components/ui/tooltip';
 // in flight. It reads the locale, so a language change re-renders it rather than recreating the router.
 import { ShellLoading } from './shared/components/common/ShellLoading';
 
+import { UserShell } from './features/me/UserShell';
 import {
   AppLayout,
-  UserShell,
   MyUsagePage,
   UsageEventsPage,
   PricingPage,

@@ -6,6 +6,7 @@ import { api, describeError } from '../../shared/api/client';
 import { clearPersistedQueryCache } from '../../shared/api/queryPersistence';
 import { BrandArtwork } from '../../shared/components/common/BrandArtwork';
 import { HeaderAction } from '../../shared/components/common/HeaderAction';
+import { MetaLine } from '../../shared/components/common/MetaLine';
 import { PreferenceMenus } from '../../shared/components/common/PreferenceMenus';
 import { RoleGate } from '../../shared/components/common/RoleGate';
 import { LogoutOutlined } from '../../shared/components/icons';
@@ -41,7 +42,7 @@ export const UserShell: React.FC = () => {
         <div className="app-header-frame">
           <BrandArtwork shape="wordmark" height={20} className={`app-brand-logo ${styles['brand']}`} />
           <div className={`app-header-actions ${styles['actions']}`}>
-            {name && <span className={styles['person']} data-tip={name} data-tip-overflow="">{name}</span>}
+            {name && <MetaLine className="header-person"><b data-tip={name} data-tip-overflow="">{name}</b></MetaLine>}
             <PreferenceMenus />
             <HeaderAction
               className="header-logout"

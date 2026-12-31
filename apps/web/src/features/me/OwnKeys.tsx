@@ -1,5 +1,5 @@
 import React from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { Button } from '@/shared/components/ui/button';
 import { Field } from '@/shared/components/ui/field';
 import { Input } from '@/shared/components/ui/input';
@@ -87,17 +87,11 @@ const CreateKeyModal: React.FC<{ onClose: () => void; onSettled: () => void }> =
 };
 
 /** The person's working keys. `requestsOf` is undefined until the usage of the window is known. */
-export const OwnKeys: React.FC<{ requestsOf?: ReadonlyMap<string, number>; pollMS: number }> = ({ requestsOf, pollMS }) => {
+export const OwnKeys: React.FC<{ query: UseQueryResult<{ keys: OwnKey[]; limit: number }>; requestsOf?: ReadonlyMap<string, number> }> = ({ query, requestsOf }) => {
   const t = useT();
   const toast = useToast();
   const queryClient = useQueryClient();
   const [isCreateOpen, setIsCreateOpen] = React.useState(false);
-  const query = useQuery({
-    queryKey: QUERY_KEYS.ownKeys,
-    queryFn: ({ signal }) => api.getOwnKeys(signal),
-    refetchInterval: pollMS,
-    meta: { silent: true },
-  });
   const refresh = () => queryClient.invalidateQueries({ queryKey: QUERY_KEYS.ownKeys });
   const revoke = useMutation({
     mutationFn: (id: string) => api.revokeOwnKey(id),

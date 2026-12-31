@@ -22,6 +22,7 @@ export const ROLE_LABELS: Readonly<Record<Role, MessageKey>> = {
 
 /** Everybody but a User, who has one page of their own. */
 const CONSOLE_ROLES: readonly Role[] = ['admin', 'operator', 'auditor'];
+const EVERYBODY: readonly Role[] = [...CONSOLE_ROLES, 'user'];
 const OPERATORS: readonly Role[] = ['admin', 'operator'];
 
 const ABILITY_ROLES: Readonly<Record<Ability, readonly Role[]>> = {
@@ -38,9 +39,9 @@ export function homePath(role: Role): string {
 }
 
 /** Who may open a page. One that is not listed is for Admins, so a new page starts closed. */
-const PAGE_ROLES: ReadonlyMap<string, readonly Role[]> = new Map<string, readonly Role[]>([
+const PAGE_ROLES: ReadonlyMap<string, readonly Role[]> = new Map([
   // These lead to another page.
-  ['/', [...CONSOLE_ROLES, 'user']],
+  ['/', EVERYBODY],
   ['/ai-providers', CONSOLE_ROLES],
   ['/auth-files', CONSOLE_ROLES],
   ['/oauth', CONSOLE_ROLES],
@@ -61,7 +62,7 @@ const PAGE_ROLES: ReadonlyMap<string, readonly Role[]> = new Map<string, readonl
   ['/system', CONSOLE_ROLES],
   ['/omc-settings', OPERATORS],
   ['/people', ABILITY_ROLES['export-audit']],
-  [MY_USAGE_PAGE, [...CONSOLE_ROLES, 'user']],
+  [MY_USAGE_PAGE, EVERYBODY],
 ]);
 
 export function can(role: Role, ability: Ability): boolean {

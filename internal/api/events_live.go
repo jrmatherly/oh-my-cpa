@@ -104,6 +104,7 @@ func (h *Handler) stateEventsLive(writer http.ResponseWriter, request *http.Requ
 	lifetime := time.NewTimer(STATE_EVENTS_LIFETIME)
 	defer lifetime.Stop()
 	shutdown := broker.Done()
+	readers := h.accessFor(request)
 
 	for {
 		select {
@@ -123,7 +124,7 @@ func (h *Handler) stateEventsLive(writer http.ResponseWriter, request *http.Requ
 			}
 			// A stream stays open for minutes, so it asks again who is reading.
 			actor, isSignedIn := h.actorOf(request)
-			if !isSignedIn || !slices.Contains(accessRead, actor.Role) {
+			if !isSignedIn || !slices.Contains(readers, actor.Role) {
 				return
 			}
 			if actor.Role != access.RoleAdmin {

@@ -18,7 +18,7 @@ import { useT, type MessageKey } from '../../shared/i18n';
 import { useTheme } from '../../shared/theme/ThemeContext';
 import { useDisplayCurrency } from '../../shared/types/CurrencyDisplayContext';
 import { currencyReadout, formatCurrency } from '../../shared/types/currencyDisplay';
-import { formatLatency } from '../../shared/types/insightsFormat';
+import { formatLatency, formatMetric } from '../../shared/types/insightsFormat';
 import { formatTokens, formatTokensFull, resolveTokenFlowReadout } from '../../shared/types/tokenDisplay';
 import { useTokenDisplayStyle } from '../../shared/types/tokenDisplayContext';
 import { useTimeZone } from '../../shared/utils/TimeZoneProvider';
@@ -37,9 +37,9 @@ const PRESETS: readonly { value: OwnUsagePreset; label: MessageKey }[] = [
 const PART_LABELS: Readonly<Record<string, MessageKey>> = {
   cached: 'me.part_cached',
   input: 'me.part_input',
-  output: 'me.part_output',
-  succeeded: 'me.part_succeeded',
-  failed: 'me.part_failed',
+  output: 'me.output',
+  succeeded: 'me.succeeded',
+  failed: 'me.failed',
   cost: 'me.cost',
 };
 const METRIC_LABELS: Readonly<Record<OwnMetric, MessageKey>> = { tokens: 'me.tokens', requests: 'me.requests', cost: 'me.cost' };
@@ -50,7 +50,7 @@ type RequestRow = OwnRequest & { row: number };
 
 /** The signed-in person's own usage, keys and requests. */
 export const MyUsagePage: React.FC = () => {
-  const zone = useTimeZone();
+  useTimeZone();
   const t = useT();
   const { theme } = useTheme();
   const { style } = useTokenDisplayStyle();
@@ -73,8 +73,12 @@ export const MyUsagePage: React.FC = () => {
     meta: { silent: true },
   });
 
-  // `OwnKeys` keeps this one fresh. It names the requests of a key that has only a mask.
-  const keys = useQuery({ queryKey: QUERY_KEYS.ownKeys, queryFn: ({ signal }) => api.getOwnKeys(signal), meta: { silent: true } });
+  const keys = useQuery({
+    queryKey: QUERY_KEYS.ownKeys,
+    queryFn: ({ signal }) => api.getOwnKeys(signal),
+    refetchInterval: POLL_MS,
+    meta: { silent: true },
+  });
   const maskOf = new Map(keys.data?.keys.map((key) => [key.id, key.mask]));
 
   const totals = usage.data?.totals;
@@ -85,7 +89,7 @@ export const MyUsagePage: React.FC = () => {
     [requests.data],
   );
 
-  const formatFigure = (value: number | null) => (metric === 'cost' ? formatCurrency(value, currency) : formatTokens(value ?? 0, metric === 'tokens' ? style : 'full'));
+  const formatFigure = (value: number | null) => formatMetric(metric, value, style, currency);
   const colorOf = (id: string, index: number) => (id === 'failed' ? theme.palette.danger : theme.palette.series[index] ?? theme.palette.accent);
   const parts = intervals.map((interval) => ownParts(metric, interval));
   const series: StackedSeries[] = (parts[0] ?? []).map(({ id }, index) => ({ id, key: id, color: colorOf(id, index) }));
@@ -97,9 +101,9 @@ export const MyUsagePage: React.FC = () => {
   const modelColumns: ColumnsType<ModelUsage> = [
     { key: 'model', title: t('me.col_model'), render: (_, model) => <span className="font-mono">{model.model}</span> },
     { key: 'requests', title: t('me.requests'), width: 110, align: 'right', render: (_, model) => count(model.requests) },
-    { key: 'failed', title: t('me.part_failed'), width: 90, align: 'right', render: (_, model) => count(model.failed) },
+    { key: 'failed', title: t('me.failed'), width: 90, align: 'right', render: (_, model) => count(model.failed) },
     { key: 'input', title: t('me.col_input'), width: 110, align: 'right', render: (_, model) => number(model.input_tokens) },
-    { key: 'output', title: t('me.col_output'), width: 110, align: 'right', render: (_, model) => number(model.output_tokens) },
+    { key: 'output', title: t('me.output'), width: 110, align: 'right', render: (_, model) => number(model.output_tokens) },
     { key: 'cost', title: t('me.cost'), width: 130, align: 'right', render: (_, model) => cost(pricedCost(model)) },
   ];
   const requestColumns: ColumnsType<RequestRow> = [
@@ -117,13 +121,13 @@ export const MyUsagePage: React.FC = () => {
     },
     { key: 'key', title: t('me.col_key'), width: 140, render: (_, item) => item.key_name || maskOf.get(item.key_id) || '—' },
     { key: 'input', title: t('me.col_input'), width: 100, align: 'right', render: (_, item) => number(item.input_tokens) },
-    { key: 'output', title: t('me.col_output'), width: 100, align: 'right', render: (_, item) => number(item.output_tokens) },
+    { key: 'output', title: t('me.output'), width: 100, align: 'right', render: (_, item) => number(item.output_tokens) },
     { key: 'cost', title: t('me.cost'), width: 130, align: 'right', render: (_, item) => cost(item.cost_usd) },
     { key: 'duration', title: t('me.col_duration'), width: 100, align: 'right', render: (_, item) => <span className="tabular-nums">{formatLatency(item.latency_ms)}</span> },
   ];
 
   return (
-    <div className="terminal-page" data-testid="my-usage-page" data-time-zone={zone}>
+    <div className="terminal-page" data-testid="my-usage-page">
       <PageHeader
         title={t('nav.my_usage')}
         actions={(
@@ -183,14 +187,14 @@ export const MyUsagePage: React.FC = () => {
           rowKey="model"
           isLoading={usage.isPending}
           isBlocked={usage.isError && !usage.data}
-          emptyText={t('me.models_empty')}
+          emptyText={t('me.empty')}
           pageSize={10}
           pageResetKey={preset}
           phone={{ identity: 'model' }}
         />
       </section>
 
-      <OwnKeys requestsOf={requestsOf} pollMS={POLL_MS} />
+      <OwnKeys query={keys} requestsOf={requestsOf} />
 
       <section className={styles['section']} aria-labelledby="own-requests-title">
         <SectionHeading id="own-requests-title" level="section" as="h2" title={t('me.requests')} />
@@ -201,7 +205,7 @@ export const MyUsagePage: React.FC = () => {
           rowKey={(item) => item.row}
           isLoading={requests.isPending}
           isBlocked={requests.isError && !requests.data}
-          emptyText={t('me.requests_empty')}
+          emptyText={t('me.empty')}
           phone={{ identity: 'model' }}
         />
         {/* Reads the list from its start, because a cursor that no longer counts would fail again. */}
