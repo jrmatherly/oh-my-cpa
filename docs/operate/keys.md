@@ -11,6 +11,21 @@ change it once data exists: without it the stored data is unreadable. The
 [backup runbook](../ops/sqlite-operations.md#4-omcpa_master_key-governance--disaster-prevention)
 covers what a backup needs to stay restorable.
 
+## Client keys
+
+Clients send a client key to CPA with each request. The **Key Management** page adds,
+names and deletes these keys.
+
+CPA accepts requests without any key once its list of client keys is empty, unless a
+plugin checks them. Deleting the last key on this page or through the agent therefore puts
+a random key in its place, listed as "Keeps the gateway closed". No client has this key, and
+new keys work beside it. You can delete it once another key exists.
+
+Nothing else does this. The [quickstart](../quickstart.md) starts with an empty list, and a
+list can also become empty when you edit the CPA configuration, restore a backup without
+keys, or delete keys in a plugin's page. CPA is then open to everybody who can reach it, and the Key
+Management page shows a warning.
+
 ## Rotating the CPA management key
 
 The CPA management key is deployment-owned: it authenticates OMC's management

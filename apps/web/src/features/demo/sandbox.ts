@@ -3325,6 +3325,12 @@ export async function interceptDemoRequest(
         return errorResponse('Key list changed concurrently', 'key_identity_pending', 409);
       }
       const removed = items.splice(index, 1)[0];
+      if (items.length === 0) {
+        // The server never leaves CPA without a key (KeepGatewayClosed).
+        const key = `sk-cpa-closed-${fnvHex(`closed:${Date.now()}`)}`;
+        const derived = deriveKeyFingerprints(key);
+        items.push({ key: syntheticSandboxApiKey(derived.fingerprint), mask: maskKeyText(key), length: key.length, alias: 'Keeps the gateway closed', ...derived });
+      }
       recordSandboxAudit(state, 'api_key.delete', 'client_api_key', removed.fingerprint);
       saveState(state);
       return jsonResponse({ status: 'ok', deleted: 1, version: state.revisionSeq });

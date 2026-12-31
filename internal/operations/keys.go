@@ -2,8 +2,13 @@ package operations
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
+	"log/slog"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/oh-my-cpa/oh-my-cpa/internal/security"
 )
@@ -78,6 +83,39 @@ func (s *Service) CreateKey(ctx context.Context, secret, revision string) (int, 
 	}
 	return len(keys), nil
 }
+
+// KeepGatewayClosed returns the list to store after a deletion. CPA ignores blank entries and serves
+// everybody once no other key is left, so such a list is replaced by one random key that no client
+// has, also returned by itself.
+func KeepGatewayClosed(keys []string) (kept []string, placeholder string) {
+	if slices.ContainsFunc(keys, func(key string) bool { return strings.TrimSpace(key) != "" }) {
+		return keys, ""
+	}
+	random := make([]byte, 16)
+	_, _ = rand.Read(random) // never fails: crypto/rand ends the process instead
+	placeholder = "sk-cpa-closed-" + hex.EncodeToString(random)
+	return []string{placeholder}, placeholder
+}
+
+// NamePlaceholder names the key KeepGatewayClosed added, and does nothing without one. Call it
+// before the outcome of the write is checked, because CPA may hold the key although its answer was
+// lost. A name that cannot be stored in time is only logged, so that it never stops a deletion.
+func (s *Service) NamePlaceholder(ctx context.Context, placeholder string) {
+	if placeholder == "" {
+		return
+	}
+	fingerprint, err := s.Repo.UsageClientKeyFingerprint(placeholder)
+	if err == nil {
+		// Database maintenance can hold a write back for minutes.
+		nameCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		_, err = s.Repo.SetClientKeyAlias(nameCtx, "default", fingerprint, "Keeps the gateway closed", 0)
+	}
+	if err != nil {
+		slog.Warn("the key that keeps CPA closed has no name", "error", err)
+	}
+}
+
 func (s *Service) DeleteKey(ctx context.Context, index int, fingerprint, revision string) error {
 	release, err := s.lock(ctx)
 	if err != nil {
@@ -107,7 +145,9 @@ func (s *Service) DeleteKey(ctx context.Context, index int, fingerprint, revisio
 			return errors.New("resource_conflict")
 		}
 	}
-	if err = client.UpdateClientAPIKeys(ctx, append(keys[:index:index], keys[index+1:]...)); err != nil {
+	kept, placeholder := KeepGatewayClosed(append(keys[:index:index], keys[index+1:]...))
+	s.NamePlaceholder(ctx, placeholder)
+	if err = client.UpdateClientAPIKeys(ctx, kept); err != nil {
 		return configWriteOutcome(err)
 	}
 	return nil

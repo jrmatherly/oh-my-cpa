@@ -1,10 +1,14 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
+	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/oh-my-cpa/oh-my-cpa/internal/security"
 )
@@ -133,5 +137,65 @@ func TestManagementClientAPIKeyAcceptsMaxLengthAndDistinguishes413(t *testing.T)
 	resp, payload = doJSON(t, client, http.MethodPost, baseURL+"/omc/api/v1/management/api-keys", oversized)
 	if resp.StatusCode != http.StatusRequestEntityTooLarge || !strings.Contains(string(payload), requestTooLargeCode) {
 		t.Fatalf("oversized body status = %d body %s, want 413 request_too_large", resp.StatusCode, payload)
+	}
+}
+
+// CPA serves everybody once its key list is empty, so the last deletion leaves a key nobody knows.
+func TestDeletingTheLastClientKeyKeepsCPAClosed(t *testing.T) {
+	t.Parallel()
+	for name, isCoordinated := range map[string]bool{"direct write": false, "state coordinator": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			fixture := newProviderTestFixture(t)
+			if isCoordinated {
+				if err := fixture.handler.EnableStateCoordinator(context.Background(), StateCoordinatorOptions{}); err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { fixture.handler.CloseStateCoordinator(context.Background()) })
+			}
+			deleteFirst := func() []string {
+				t.Helper()
+				stored := func() []string {
+					fixture.state.mu.Lock()
+					defer fixture.state.mu.Unlock()
+					return slices.Clone(fixture.state.clientKeys)
+				}
+				before := stored()
+				request, _ := http.NewRequest(http.MethodDelete, fixture.baseURL+"/omc/api/v1/management/api-keys/0", nil)
+				request.Header.Set("Origin", fixture.baseURL)
+				response, err := fixture.client.Do(request)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer response.Body.Close()
+				body, _ := io.ReadAll(response.Body)
+				if response.StatusCode != http.StatusOK || strings.Contains(string(body), "sk-") {
+					t.Fatalf("delete = %d %s", response.StatusCode, body)
+				}
+				// The coordinator writes to CPA after it has answered.
+				for deadline := time.Now().Add(5 * time.Second); slices.Equal(stored(), before); time.Sleep(10 * time.Millisecond) {
+					if time.Now().After(deadline) {
+						t.Fatal("the deletion never reached CPA")
+					}
+				}
+				return stored()
+			}
+
+			if keys := deleteFirst(); !slices.Equal(keys, []string{"sk-original-key-2"}) {
+				t.Fatalf("after deleting one of two keys CPA holds %v", keys)
+			}
+			keys := deleteFirst()
+			if len(keys) != 1 || !strings.HasPrefix(keys[0], "sk-cpa-closed-") {
+				t.Fatalf("after deleting the last key CPA holds %v", keys)
+			}
+
+			_, payload := getJSON(t, fixture.client, fixture.baseURL+"/omc/api/v1/management/api-keys")
+			var list struct {
+				Keys []ClientAPIKeyItemDTO `json:"keys"`
+			}
+			if err := json.Unmarshal(payload, &list); err != nil || len(list.Keys) != 1 || list.Keys[0].Alias != "Keeps the gateway closed" {
+				t.Fatalf("the key page lists %s", payload)
+			}
+		})
 	}
 }
