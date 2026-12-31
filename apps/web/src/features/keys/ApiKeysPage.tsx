@@ -467,6 +467,12 @@ export const ApiKeysPage: React.FC = () => {
         />
       )}
 
+      {/* CPA ignores blank entries. A deletion empties the cached list before the server answers with
+          the key that replaces the last one. */}
+      {keysQuery.isSuccess && currentKeys.every((item) => item.length === 0) && !keyMutation.isPending && (
+        <Notice tone="warning" title={t('keys.gateway_open')} />
+      )}
+
       <section className={styles['overview']}>
         <StatTiles
           ariaLabel={t('keys.use_filter')}

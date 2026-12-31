@@ -90,3 +90,6 @@ docker compose up -d oh-my-cpa oh-my-cpa-updater
 ```
 
 Open **`http://127.0.0.1:8080/`** and sign in with CPA's management key.
+
+If CPA has no client key, it serves everybody who can reach it. Create the first key under
+**Key Management** before you publish CPA's port beyond this machine.

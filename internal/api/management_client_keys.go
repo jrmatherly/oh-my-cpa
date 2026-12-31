@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/oh-my-cpa/oh-my-cpa/internal/operations"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/repository"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/security"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/statecoord"
@@ -551,6 +552,7 @@ func (h *Handler) deleteClientAPIKey(writer http.ResponseWriter, request *http.R
 			return
 		}
 
+		var placeholder string
 		version, mutErr := h.mutateCoordinatorWithAudit(request, stateDomainClientKeys, "api_key.delete", "client_api_key", targetLabel, nil, func(state *projectedConfigState) error {
 			if index >= len(state.ClientKeys) {
 				return errClientKeyOutOfBounds
@@ -561,9 +563,10 @@ func (h *Handler) deleteClientAPIKey(writer http.ResponseWriter, request *http.R
 			if expectedFingerprint != "" && security.FingerprintOrRedacted(h.cipher, "client-key", strings.TrimSpace(state.ClientKeys[index])) != expectedFingerprint {
 				return errClientKeyStaleIndex
 			}
-			state.ClientKeys = append(state.ClientKeys[:index:index], state.ClientKeys[index+1:]...)
+			state.ClientKeys, placeholder = operations.KeepGatewayClosed(append(state.ClientKeys[:index:index], state.ClientKeys[index+1:]...))
 			return nil
 		})
+		h.operationsService().NamePlaceholder(request.Context(), placeholder)
 		if mutErr != nil {
 			_ = h.recordAudit(request, "api_key.delete", "client_api_key", targetLabel, "failure", map[string]any{"error": mutErr.Error()})
 			if errors.Is(mutErr, errClientKeyOutOfBounds) {

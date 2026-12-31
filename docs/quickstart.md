@@ -22,7 +22,9 @@ curl -fsSL https://github.com/jrmatherly/oh-my-cpa/releases/latest/download/cpa.
 
 `config.yaml` is CPA's starter configuration. It must exist before the first start:
 Docker creates a directory in place of a missing bind-mounted file. It enables remote
-management and usage statistics, which OMC needs, and holds no client keys.
+management and usage statistics, which OMC needs, and holds no client keys. Until you
+create the first one under **Key Management**, CPA serves everybody who can reach it, so
+keep its port on `127.0.0.1` (the default) until then.
 
 ## 2. Generate the two keys
 

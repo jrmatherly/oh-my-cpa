@@ -52,3 +52,48 @@ it('names the key that was opened when another key has the same mask', async () 
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
   await waitFor(() => expect(JSON.stringify(api.writes('/management/client-key-aliases')[0]?.body)).toContain('use-1'));
 });
+
+const OPEN_GATEWAY = 'CPA has no client key. Unless a plugin checks requests, anybody who can reach CPA can use it.';
+
+it('warns that CPA is open only while CPA really has no key', async () => {
+  setRole('admin');
+  const api = installOmcApi();
+  let keys: object[] = [];
+  api.on('GET', '/management/api-keys', () => ({ keys, total: keys.length }));
+  api.on('GET', /^\/management\/client-key-usage/, () => ({ usage: [] }));
+  let finishDelete = () => {};
+  api.on('DELETE', /^\/management\/api-keys\/0/, () => new Promise<Response>((resolve) => {
+    finishDelete = () => {
+      keys = [{ index: 0, key: 'sk-cpa-closed-1', fingerprint: 'fp-1', usage_fingerprint: 'use-1', alias: 'Keeps the gateway closed', length: 15, alias_version: 1 }];
+      resolve(json({ status: 'ok', deleted: 0 }));
+    };
+  }));
+  const blank = { index: 0, key: '', fingerprint: '', length: 0, alias_version: 0 };
+  for (const none of [[], [blank]]) {
+    keys = none;
+    const open = renderWithOmc(<MemoryRouter><ApiKeysPage /></MemoryRouter>);
+    await screen.findByText(OPEN_GATEWAY);
+    open.unmount();
+  }
+
+  keys = [{ index: 0, key: 'sk-last', fingerprint: 'fp-0', usage_fingerprint: 'use-0', alias: 'Last', length: 7, alias_version: 1 }];
+  renderWithOmc(<MemoryRouter><ApiKeysPage /></MemoryRouter>);
+  fireEvent.click(await screen.findByRole('button', { name: /^Delete/ }));
+  expect(screen.queryByText(OPEN_GATEWAY)).toBeNull();
+  fireEvent.click((await screen.findAllByRole('button', { name: 'Delete' })).at(-1)!);
+  await waitFor(() => expect(screen.queryByText('Last')).toBeNull());
+  expect(screen.queryByText(OPEN_GATEWAY)).toBeNull();
+  finishDelete();
+  await screen.findByText('Keeps the gateway closed');
+  expect(screen.queryByText(OPEN_GATEWAY)).toBeNull();
+});
+
+it('does not call CPA open when its keys could not be read', async () => {
+  setRole('admin');
+  const api = installOmcApi();
+  api.on('GET', '/management/api-keys', () => json({ error: 'CPA is down' }, 502));
+  api.on('GET', /^\/management\/client-key-usage/, () => ({ usage: [] }));
+  renderWithOmc(<MemoryRouter><ApiKeysPage /></MemoryRouter>);
+  await screen.findByText('Failed to load configuration baseline');
+  expect(screen.queryByText(OPEN_GATEWAY)).toBeNull();
+});
