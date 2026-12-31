@@ -71,8 +71,8 @@ anybody else. The page reads again once a minute.
 
 - **Usage** covers the last 24 hours, 7 days or 30 days. The cost is an estimate from list
   prices and not a bill. Only the newest 200 keys that a person ever had count.
-- **Keys:** a person creates and revokes their own, with at most 10 working at once. A new key is
-  shown once. The console keeps its fingerprint. The key itself is in CPA's configuration, and so in
+- **Keys:** a person creates and revokes their own. They can create one while fewer than 10 of
+  their keys work, and keys that an Admin assigned count too. A new key is shown once. The console keeps its fingerprint. The key itself is in CPA's configuration, and so in
   the encrypted copies of it that the console makes before each change.
 - **Requests through the Claude apps gateway** do not appear there, because the console does not
   link them to a person.
@@ -131,13 +131,14 @@ own session. While that is open, the button can sign the same person in again wi
 ## Stored data
 
 The console stores the provider's address, the account's ID there, the name, the email, the role
-and the time of the last sign-in. For each client key of the person it stores a fingerprint and the
-time from which the key was theirs, also after the key is revoked. It does not store groups or
+and the time of the last sign-in. For each client key of the person it stores a fingerprint,
+its name and the time from which the key was theirs, also after the key is revoked. It does not store groups or
 tokens. The keys themselves are only in the encrypted copies of the CPA configuration. The email appears only on the People page.
 
-Disabling or deleting a person revokes their client keys for good. Deleting also removes all of
-this. The audit trail keeps the name on past entries, and older backups still contain the person. Restoring one also restores its people, so somebody you
-disabled since then is enabled again.
+Disabling or deleting a person revokes their client keys for good. Deleting also removes
+the person and the record of which keys were theirs. The names of the keys and the usage of those keys
+stay, and the audit trail keeps the person's name on past entries. Older backups still contain the
+person. Restoring one also restores its people, so somebody you disabled since then is enabled again.
 
 A deleted person can sign in again while one of their groups has a role. Disable them to keep them out.
 

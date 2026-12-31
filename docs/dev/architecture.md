@@ -98,8 +98,9 @@ their role ([Company sign-in](../operate/company-sign-in.md)).
 The table sees the route and not what the request asks for. A reply that holds more than one
 of its roles may see is therefore reduced for that role before it leaves the server, and so is
 the snapshot in the HTML page. Raw keys, plugin settings, the Playground's conversation and
-what CPA answered in an error, recorded or not, are for Admins. The one exception is why an
-account sign-in failed, which the Operator who started it needs. The error text of a request or a
+what CPA answered in an error, recorded or not, are for Admins. There are two exceptions: why an
+account sign-in failed, which the Operator who started it needs, and a key that a person creates for
+themselves, which the reply to that creation holds once. The error text of a request or a
 credential can quote a prompt, so an Auditor reads only the status and the code. Only an Admin
 sets the address of a connection, uploads a credential file, or changes the proxy or the headers
 of a stored credential, because whoever does can receive everybody's prompts and copy raw client

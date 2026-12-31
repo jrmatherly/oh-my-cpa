@@ -13,7 +13,7 @@ import (
 	"github.com/oh-my-cpa/oh-my-cpa/internal/security"
 )
 
-// MaxOwnKeys is how many keys of one person can work at once.
+// MaxOwnKeys is how many working keys stop a person from creating another. An Admin can assign more.
 const MaxOwnKeys = 10
 
 var (

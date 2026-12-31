@@ -11,7 +11,7 @@
 .brand { margin-inline-start: 8px; }
 
 /* A long name gives way, the controls beside it never do. The shell outranks `.app-header-actions`,
-   whose sheet loads later. */
+   whose rule comes later in the sheet. */
 .shell .actions { flex-shrink: 1; min-width: 0; }
 .actions > :not(:global(.header-person)) { flex-shrink: 0; }
 .actions > :global(.header-person) { min-width: 0; }

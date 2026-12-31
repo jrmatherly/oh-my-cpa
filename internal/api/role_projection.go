@@ -18,8 +18,9 @@ import (
 // These helpers leave out of a reply what a role that may call its route must not see. Values can come
 // from a cache that all callers share, so a function that removes something works on a copy.
 
-// sharedPreferences are the known preferences that every role on the console reads. The rest
-// are for Admins alone, and so is a new key until somebody lists it here.
+// sharedPreferences are the known preferences that an Operator and an Auditor read too. A User
+// reads only userPreferences. The rest are for Admins alone, and so is a new key until somebody
+// lists it here.
 var sharedPreferences = map[string]bool{
 	repository.PreferenceDashboardRange:         true,
 	repository.PreferenceInsightsRange:          true,

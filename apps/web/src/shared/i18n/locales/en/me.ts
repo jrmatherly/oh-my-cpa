@@ -30,6 +30,7 @@ export default {
   'me.create_key': 'Create key',
   'me.key_limit': 'You can have {n} working keys. Revoke one to create another.',
   'me.create_failed': 'The key could not be created: {err}',
+  'me.create_unknown': 'The key may or may not exist: {err}. If it is in your list, revoke it and create another.',
   'me.key_name_placeholder': 'Laptop',
   'me.key_created': 'Key created',
   'me.copy_now': 'Copy this key now. It can\'t be shown again.',

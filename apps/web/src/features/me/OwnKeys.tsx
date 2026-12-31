@@ -4,7 +4,7 @@ import { Button } from '@/shared/components/ui/button';
 import { Field } from '@/shared/components/ui/field';
 import { Input } from '@/shared/components/ui/input';
 import type { ColumnsType } from '@/shared/components/common/DataTable';
-import { api, describeError, type OwnKey } from '../../shared/api/client';
+import { api, ApiError, describeError, type OwnKey } from '../../shared/api/client';
 import { QUERY_KEYS } from '../../shared/api/queryKeys';
 import { AppModal } from '../../shared/components/common/AppModal';
 import { ConfirmAction } from '../../shared/components/common/ConfirmAction';
@@ -39,10 +39,12 @@ const CreateKeyModal: React.FC<{ onClose: () => void; onSettled: () => void }> =
     try {
       setSecret((await api.createOwnKey(name.trim())).secret);
     } catch (cause) {
-      setError(t('me.create_failed', { err: describeError(cause) }));
+      // Only a refusal proves that no key was made. A lost reply or a failed undo can leave one.
+      const isRefused = cause instanceof ApiError && cause.status >= 400 && cause.status < 500;
+      setError(t(isRefused ? 'me.create_failed' : 'me.create_unknown', { err: describeError(cause) }));
     } finally {
       setIsCreating(false);
-      onSettled(); // a failed creation can leave a key too
+      onSettled();
     }
   };
 
@@ -140,7 +142,7 @@ export const OwnKeys: React.FC<{ query: UseQueryResult<{ keys: OwnKey[]; limit: 
           </Tooltip>
         )}
       />
-      {query.isError && <LoadFailure title={t('me.keys_failed')} error={query.error} onRetry={() => void query.refetch()} />}
+      {query.isError && <LoadFailure tone={query.data ? 'warning' : 'error'} title={t('me.keys_failed')} error={query.error} onRetry={() => void query.refetch()} />}
       <ResponsiveList<OwnKey>
         columns={columns}
         dataSource={query.data?.keys ?? []}

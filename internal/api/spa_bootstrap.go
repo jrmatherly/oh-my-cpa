@@ -318,7 +318,7 @@ func (h *Handler) injectSPABootstrapAndPreloads(indexHTML string, request *http.
 	}
 	var headSnippets strings.Builder
 
-	// 1. Dynamic modulepreload / stylesheet hints for AppLayout + target landing route
+	// 1. Dynamic modulepreload / stylesheet hints for the shell and the page that the role gets
 	routePath := h.resolveSPAConsolePath(request.URL.Path)
 	if !strings.HasPrefix(routePath, "/authorize/") {
 		if manifest := loadBootManifest(web.Dist); manifest != nil {
@@ -348,7 +348,7 @@ func (h *Handler) injectSPABootstrapAndPreloads(indexHTML string, request *http.
 					}
 				}
 			}
-			if actor.Role == access.RoleUser { // every address shows a User the same page
+			if actor.Role == access.RoleUser { // a User has one page
 				addAssets(manifest.UserPage)
 			} else {
 				addAssets(manifest.AppLayout)

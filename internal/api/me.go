@@ -260,7 +260,7 @@ func (h *Handler) listOwnRequests(writer http.ResponseWriter, request *http.Requ
 
 type OwnKeysResponseDTO struct {
 	Keys []operations.OwnKey `json:"keys"`
-	// Limit is how many keys can work at once.
+	// Limit is how many working keys stop the person from creating another.
 	Limit int `json:"limit"`
 }
 
@@ -299,7 +299,7 @@ func (h *Handler) listOwnKeys(writer http.ResponseWriter, request *http.Request)
 }
 
 // @Summary Create a key of my own
-// @Description Create a CPA key that belongs to the signed-in person. The reply holds the key once, after CPA has stored it. At most 10 keys work at once.
+// @Description Create a CPA key that belongs to the signed-in person. The reply holds the key once, after CPA has stored it. Refused while 10 of the person's keys work.
 // @Tags Me
 // @Accept json
 // @Produce json

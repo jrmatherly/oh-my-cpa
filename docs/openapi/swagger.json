@@ -13559,7 +13559,7 @@
             "CookieAuth": []
           }
         ],
-        "description": "Create a CPA key that belongs to the signed-in person. The reply holds the key once, after CPA has stored it. At most 10 keys work at once.",
+        "description": "Create a CPA key that belongs to the signed-in person. The reply holds the key once, after CPA has stored it. Refused while 10 of the person's keys work.",
         "consumes": [
           "application/json"
         ],
@@ -19732,7 +19732,7 @@
           }
         },
         "limit": {
-          "description": "Limit is how many keys can work at once.",
+          "description": "Limit is how many working keys stop the person from creating another.",
           "type": "integer"
         }
       }

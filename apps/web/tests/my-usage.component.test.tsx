@@ -6,6 +6,7 @@ import { UserShell } from '../src/features/me/UserShell';
 import { setRole } from '../src/shared/access/role';
 import { api, ApiError, type OwnKey, type OwnRequest, type OwnUsage, type OwnUsageNumbers } from '../src/shared/api/client';
 import { ShellLoading } from '../src/shared/components/common/ShellLoading';
+import * as clipboard from '../src/shared/utils/clipboard';
 import { ThemeProvider } from '../src/shared/theme/ThemeContext';
 import { preferReducedMotionForTest, renderWithOmc } from './support/render';
 
@@ -124,7 +125,9 @@ describe('own keys', () => {
     expect(create).toHaveBeenCalledWith('Laptop');
     expect(created.textContent).toContain(SECRET);
     expect(created.textContent).toContain('Copy this key now. It can\'t be shown again.');
-    expect(within(created).getByRole('button', { name: 'Copy key' })).toBeTruthy();
+    const copy = vi.spyOn(clipboard, 'copyText').mockResolvedValue(true);
+    fireEvent.click(within(created).getByRole('button', { name: 'Copy key' }));
+    expect(copy).toHaveBeenCalledWith(SECRET);
     fireEvent.keyDown(created, { key: 'Escape' });
     expect(screen.getByText(SECRET)).toBeTruthy();
     await waitFor(() => expect(api.getOwnKeys).toHaveBeenCalledTimes(2));
@@ -139,7 +142,7 @@ describe('own keys', () => {
     expect(JSON.stringify(kept)).not.toContain(SECRET);
   });
 
-  it('creates one key for two quick submits', async () => {
+  it('creates one key for two quick submits, and stays open until the reply', async () => {
     const create = vi.spyOn(api, 'createOwnKey').mockReturnValue(new Promise(() => undefined));
     mount();
     const dialog = await openDialog();
@@ -148,15 +151,20 @@ describe('own keys', () => {
     fireEvent.keyDown(name, { key: 'Enter' });
     fireEvent.keyDown(name, { key: 'Enter' });
     expect(create).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Create key' })).not.toBeNull();
   });
 
-  it('keeps the name and says why when a creation fails, and reads the keys again', async () => {
-    vi.spyOn(api, 'createOwnKey').mockRejectedValue(new Error('CPA is away'));
+  it.each([
+    ['a refusal', new ApiError('Too many keys', 409), /could not be created: Too many keys/],
+    ['a lost reply', new ApiError('CPA is away', 502), /may or may not exist: CPA is away/],
+  ])('keeps the name after %s, says what is known, and reads the keys again', async (_, cause, message) => {
+    vi.spyOn(api, 'createOwnKey').mockRejectedValue(cause);
     mount();
     const dialog = await openDialog();
     fireEvent.change(within(dialog).getByLabelText('Name'), { target: { value: 'Laptop' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Create key' }));
-    expect(await within(dialog).findByText(/could not be created: CPA is away/)).toBeTruthy();
+    expect(await within(dialog).findByText(message)).toBeTruthy();
     expect((within(dialog).getByLabelText('Name') as HTMLInputElement).value).toBe('Laptop');
     await waitFor(() => expect(api.getOwnKeys).toHaveBeenCalledTimes(2));
   });
@@ -173,6 +181,14 @@ describe('own keys', () => {
     expect((await screen.findByRole('tooltip')).textContent).toContain('You can have 10 working keys. Revoke one to create another.');
   });
 
+  it('says when a key could not be revoked', async () => {
+    vi.spyOn(api, 'revokeOwnKey').mockRejectedValue(new Error('CPA is away'));
+    mount();
+    fireEvent.click(await screen.findByRole('button', { name: 'Revoke: Laptop' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Revoke' }));
+    expect(await screen.findByText(/could not be revoked: CPA is away/)).toBeTruthy();
+  });
+
   it('asks before it revokes, and names the key', async () => {
     const revoke = vi.spyOn(api, 'revokeOwnKey').mockResolvedValue(undefined);
     mount();
@@ -183,6 +199,14 @@ describe('own keys', () => {
     await waitFor(() => expect(revoke).toHaveBeenCalledWith('hmac:a'));
     await waitFor(() => expect(api.getOwnKeys).toHaveBeenCalledTimes(2));
   });
+});
+
+it('says when nothing can be read, instead of calling it empty', async () => {
+  for (const read of [api.getOwnUsage, api.getOwnRequests, api.getOwnKeys]) vi.mocked(read).mockRejectedValue(new Error('CPA is away'));
+  mount();
+  for (const title of ['usage', 'requests', 'keys']) expect(await screen.findByText(`Your ${title} could not be loaded`)).toBeTruthy();
+  expect(screen.queryByText('You have no keys yet')).toBeNull();
+  expect(screen.queryByText('No requests in this time range')).toBeNull();
 });
 
 it('reads again once a minute, and not while the tab is hidden', async () => {

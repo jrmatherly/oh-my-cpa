@@ -139,7 +139,7 @@ export const MyUsagePage: React.FC = () => {
           />
         )}
       />
-      {usage.isError && <LoadFailure title={t('me.usage_failed')} error={usage.error} onRetry={() => void usage.refetch()} />}
+      {usage.isError && <LoadFailure tone={usage.data ? 'warning' : 'error'} title={t('me.usage_failed')} error={usage.error} onRetry={() => void usage.refetch()} />}
       <StatTiles<OwnMetric>
         ariaLabel={t('me.metric')}
         phoneLayout="grid"
@@ -198,7 +198,7 @@ export const MyUsagePage: React.FC = () => {
 
       <section className={styles['section']} aria-labelledby="own-requests-title">
         <SectionHeading id="own-requests-title" level="section" as="h2" title={t('me.requests')} />
-        {requests.isError && !requests.isFetchNextPageError && <LoadFailure title={t('me.requests_failed')} error={requests.error} onRetry={() => void requests.refetch()} />}
+        {requests.isError && !requests.isFetchNextPageError && <LoadFailure tone={requests.data ? 'warning' : 'error'} title={t('me.requests_failed')} error={requests.error} onRetry={() => void requests.refetch()} />}
         <ResponsiveList<RequestRow>
           columns={requestColumns}
           dataSource={rows}
@@ -209,7 +209,7 @@ export const MyUsagePage: React.FC = () => {
           phone={{ identity: 'model' }}
         />
         {/* Reads the list from its start, because a cursor that no longer counts would fail again. */}
-        {requests.isFetchNextPageError && <LoadFailure title={t('me.more_failed')} error={requests.error} onRetry={() => void requests.refetch()} />}
+        {requests.isFetchNextPageError && <LoadFailure tone="warning" title={t('me.more_failed')} error={requests.error} onRetry={() => void requests.refetch()} />}
         {requests.hasNextPage && !requests.isFetchNextPageError && (
           <div className={styles['more']}>
             <Button loading={requests.isFetchingNextPage} onClick={() => void requests.fetchNextPage()}>{t('me.load_more')}</Button>
