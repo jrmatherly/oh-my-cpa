@@ -17,9 +17,10 @@ Clients send a client key to CPA with each request. The **Key Management** page 
 names and deletes these keys.
 
 CPA accepts requests without any key once its list of client keys is empty, unless a
-plugin checks them. Deleting the last key on this page or through the agent therefore puts
-a random key in its place, listed as "Keeps the gateway closed". No client has this key, and
-new keys work beside it. You can delete it once another key exists.
+plugin checks them. Deleting the last key on this page or through the agent, and revoking
+the last key of a person, therefore puts a random key in its place, listed as "Keeps the
+gateway closed". No client has this key, and new keys work beside it. You can delete it
+once another key exists.
 
 Nothing else does this. The [quickstart](../quickstart.md) starts with an empty list, and a
 list can also become empty when you edit the CPA configuration, restore a backup without

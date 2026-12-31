@@ -43,12 +43,12 @@ export const PeoplePage: React.FC = () => {
   const confirmChange = (send: () => Promise<unknown>) => change.mutateAsync(send).catch(() => undefined);
 
   /** What a confirmation adds about the keys that end with it. */
-  const keysEnding = (person: Person) => {
-    if (person.keys === null) return t('people.keys_unread');
+  const keysEnding = (person: Person, unread = t('people.keys_unread')) => {
+    if (person.keys === null) return unread;
     return person.keys.length > 0 ? t('people.keys_stop', { names: keyNames(person.keys) }) : undefined;
   };
-  const withKeys = (text: string, person: Person) => {
-    const keys = keysEnding(person);
+  const withKeys = (text: string, person: Person, unread?: string) => {
+    const keys = keysEnding(person, unread);
     return keys ? <><p>{text}</p><p>{keys}</p></> : text;
   };
 
@@ -129,7 +129,7 @@ export const PeoplePage: React.FC = () => {
           )}
           <ConfirmAction
             title={t('people.delete_title', { name: nameOf(person) })}
-            description={withKeys(t('people.delete_desc'), person)}
+            description={withKeys(t('people.delete_desc'), person, t('people.keys_unread_delete'))}
             confirmLabel={t('common.delete')}
             isDanger
             disabled={change.isPending}

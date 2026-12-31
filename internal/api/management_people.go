@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"maps"
 	"net/http"
 
@@ -47,6 +48,9 @@ type PersonStatusRequestDTO struct {
 // null, because their keys may still work.
 func (h *Handler) peopleDTOs(ctx context.Context, people ...access.Person) []PersonDTO {
 	keys, err := h.operationsService().KeysOfPeople(ctx, people)
+	if err != nil {
+		slog.Warn("the working keys of people could not be read", "error", err)
+	}
 	reply := make([]PersonDTO, 0, len(people))
 	for _, person := range people {
 		dto := PersonDTO{
@@ -151,10 +155,6 @@ func (h *Handler) writePerson(writer http.ResponseWriter, request *http.Request,
 
 // revokeKeysOf goes on when the browser leaves, because the person may be out already.
 func (h *Handler) revokeKeysOf(request *http.Request, id string) (int, error) {
-	person, _ := h.people.Person(id)
-	if len(person.Callers) == 0 {
-		return 0, nil
-	}
 	count, err := h.operationsService().RevokeKeysOf(context.WithoutCancel(request.Context()), h.people, id)
 	h.clientKeysChanged()
 	if err != nil {
@@ -185,6 +185,7 @@ func (h *Handler) deletePerson(writer http.ResponseWriter, request *http.Request
 		if _, err := h.people.SetDisabled(request.Context(), id, true); err != nil && !errors.Is(err, access.ErrPersonNotFound) {
 			return err
 		}
+		details["is_disabled"] = true // it stays so when the rest fails
 		count, err := h.revokeKeysOf(request, id)
 		if err != nil {
 			return keyChangeError{err}
@@ -265,20 +266,15 @@ func (h *Handler) putClientKeyOwner(writer http.ResponseWriter, request *http.Re
 		if input.PersonID == "" {
 			return h.people.RemoveCaller(request.Context(), input.KeyFingerprint)
 		}
-		err := h.operationsService().AssignKey(request.Context(), h.people, input.KeyFingerprint, input.PersonID)
-		if errors.Is(err, operations.ErrKeysUnread) {
-			return keyChangeError{err}
-		}
-		return err
+		return h.operationsService().AssignKey(request.Context(), h.people, input.KeyFingerprint, input.PersonID)
 	}) {
+		h.clientKeysChanged()
 		writer.WriteHeader(http.StatusNoContent)
 	}
 }
 
 // keyChangeError marks a failure of CPA, which is answered as one and not as an internal error.
 type keyChangeError struct{ error }
-
-func (e keyChangeError) Unwrap() error { return e.error }
 
 func (h *Handler) changePerson(writer http.ResponseWriter, request *http.Request, action, id string, change func(details map[string]any) error) bool {
 	details := map[string]any{}
@@ -289,13 +285,14 @@ func (h *Handler) changePerson(writer http.ResponseWriter, request *http.Request
 // details of the event that ends it. It answers every failure itself.
 func (h *Handler) changeAudited(writer http.ResponseWriter, request *http.Request, action, targetType, id string, details map[string]any, change func() error) bool {
 	if err := h.recordAudit(request, action, targetType, id, "attempt", maps.Clone(details)); err != nil {
-		writeError(writer, http.StatusInternalServerError, "the change was not made, because it could not be recorded in the audit log")
+		writeAuditFailure(writer, "the change was not made, because it could not be recorded in the audit log")
 		return false
 	}
 	err := change()
 	result := "success"
 	if err != nil {
 		result = "failure"
+		details["error"] = err.Error()
 	}
 	_ = h.recordAudit(request, action, targetType, id, result, details)
 	var ofCPA keyChangeError
@@ -303,6 +300,8 @@ func (h *Handler) changeAudited(writer http.ResponseWriter, request *http.Reques
 	case err == nil:
 	case errors.As(err, &ofCPA):
 		writeOwnKeyError(writer, ofCPA.error)
+	case errors.Is(err, operations.ErrKeysUnread):
+		writeCPAFacadeError(writer, err)
 	case errors.Is(err, access.ErrPersonNotFound):
 		writeError(writer, http.StatusNotFound, "the person is not known")
 	case errors.Is(err, access.ErrCallerOwned):

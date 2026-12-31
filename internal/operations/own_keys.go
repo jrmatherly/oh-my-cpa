@@ -64,7 +64,7 @@ func (s *Service) OwnKeys(ctx context.Context, person access.Person) ([]OwnKey, 
 	if err != nil {
 		return nil, err
 	}
-	return s.ownKeysAmong(ctx, person, byID)
+	return s.ownKeysAmong(ctx, person, byID), nil
 }
 
 // KeysOfPeople lists the working keys of everybody given, by the person's ID. It does not ask CPA
@@ -83,11 +83,7 @@ func (s *Service) KeysOfPeople(ctx context.Context, people []access.Person) (map
 				return nil, err
 			}
 		}
-		keys, err := s.ownKeysAmong(ctx, person, byID)
-		if err != nil {
-			return nil, err
-		}
-		result[person.ID] = keys
+		result[person.ID] = s.ownKeysAmong(ctx, person, byID)
 	}
 	return result, nil
 }
@@ -110,7 +106,7 @@ func (s *Service) readKeysByID(ctx context.Context) (map[string]string, error) {
 	return s.keysByID(keys)
 }
 
-func (s *Service) ownKeysAmong(ctx context.Context, person access.Person, byID map[string]string) ([]OwnKey, error) {
+func (s *Service) ownKeysAmong(ctx context.Context, person access.Person, byID map[string]string) []OwnKey {
 	callers := workingCallers(person, byID)
 	ids := make([]string, 0, len(callers))
 	for _, caller := range callers {
@@ -118,13 +114,14 @@ func (s *Service) ownKeysAmong(ctx context.Context, person access.Person, byID m
 	}
 	names, err := s.Repo.ClientKeyAliasesFor(ctx, "default", ids)
 	if err != nil {
-		return nil, err
+		// A name is only a label, and a working key must not be hidden for the lack of one.
+		slog.Warn("the names of client keys could not be read", "error", err)
 	}
 	keys := make([]OwnKey, 0, len(callers))
 	for _, caller := range callers {
 		keys = append(keys, OwnKey{ID: caller.Key, Name: names[caller.Key], Mask: security.MaskSecret(byID[caller.Key]), SinceMS: caller.SinceMS})
 	}
-	return keys, nil
+	return keys
 }
 
 // ownKeyWrite is one hold of the write gate. ctx outlives the request, so that a closed browser
@@ -222,6 +219,7 @@ func (s *Service) CreateOwnKey(ctx context.Context, people *access.People, perso
 	if err != nil {
 		if _, undoErr := write.revoke(id); undoErr != nil {
 			slog.Warn("a key that did not reach its owner could not be taken out", "error", undoErr)
+			_ = s.nameKey(write.ctx, id, name) // so that the person recognizes it on their page
 		} else if undoErr := people.RemoveCaller(write.ctx, id); undoErr != nil {
 			slog.Warn("a key that was never handed out still has an owner", "error", undoErr)
 		}

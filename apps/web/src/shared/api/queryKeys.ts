@@ -82,7 +82,7 @@ const SCOPE_TO_QUERY_KEYS = new Map<string, ReadonlyArray<QueryKey>>([
   ['management-providers-balances', [QUERY_KEYS.providerBalances, QUERY_KEYS.providerBalancePrefix]],
   ['management-providers-sanitized', [QUERY_KEYS.providersSanitized, QUERY_KEYS.identityDirectory]],
   ['management-identity-directory', [QUERY_KEYS.identityDirectory]],
-  ['management-client-keys', [QUERY_KEYS.clientKeysPrefix, QUERY_KEYS.projectedState]],
+  ['management-client-keys', [QUERY_KEYS.clientKeysPrefix, QUERY_KEYS.people, QUERY_KEYS.projectedState]],
   ['management-routing', [QUERY_KEYS.routing]],
   ['management-logs-status', [QUERY_KEYS.logsStatus]],
   ['management-oauth-model-aliases', [QUERY_KEYS.oauthModelAliases, QUERY_KEYS.projectedState]],

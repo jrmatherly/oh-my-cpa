@@ -16,6 +16,7 @@ export default {
   'people.delete_desc': 'This ends their sessions in every browser. They can sign in again while one of their groups has a role, so disable them to keep them out. The audit trail keeps their name.',
   'people.keys_stop': 'These keys stop working: {names}. Services that use them stop too.',
   'people.keys_unread': 'CPA could not be read, so their keys may keep working.',
+  'people.keys_unread_delete': 'CPA could not be read. If their keys cannot be revoked, this disables the person and does not delete them.',
   'people.keys_still_work': '{n, plural, one {# key still works} other {# keys still work}}',
   'people.keys_may_work': 'Keys may still work',
   'people.no_sign_in_days': 'No sign-in for {n} days',

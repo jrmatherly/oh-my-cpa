@@ -391,7 +391,7 @@ export default {
   'cfg.backups_desc': 'Encrypted backups are created automatically before changes. Restoring replaces gateway configuration and creates a snapshot of the current state.',
   'cfg.backups_retention': 'Keep the latest',
   'cfg.backups_retention_unit': 'copies',
-  'cfg.backups_retention_saved': 'The latest {n} backups will be kept',
+  'cfg.backups_retention_saved': "The latest {n} backups will be kept, and a few more from changes to people's keys",
   'cfg.backups_retention_failed': 'Could not save the retention: {msg}',
   'cfg.backups_create': 'Back up now',
   'cfg.backups_created_now': 'The current configuration file was backed up',

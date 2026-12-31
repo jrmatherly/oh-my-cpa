@@ -63,6 +63,13 @@ it('says which keys stop working before access ends', async () => {
   }
 });
 
+it('says what a delete does when CPA could not be read', async () => {
+  vi.mocked(api.getPeople).mockResolvedValue([{ ...ana, keys: null }]);
+  renderWithOmc(<PeoplePage />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Delete: Ana' }));
+  expect((await screen.findByRole('dialog', { name: 'Delete Ana?' })).textContent).toContain('this disables the person and does not delete them');
+});
+
 describe('warnings about keys', () => {
   const show = async (person: Partial<Person>) => {
     vi.mocked(api.getPeople).mockResolvedValue([{ ...ana, ...person }]);

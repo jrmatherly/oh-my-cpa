@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -20,6 +21,8 @@ var (
 	ErrNoRole         = errors.New("no role matches the person's groups")
 	ErrCallerInvalid  = errors.New("not the fingerprint of a key")
 	ErrCallerOwned    = errors.New("the key already belongs to somebody")
+	// ErrStore goes with the reason why a person could not be stored.
+	ErrStore = errors.New("the person could not be stored")
 )
 
 const (
@@ -276,7 +279,7 @@ func (p *People) Delete(ctx context.Context, id string) error {
 // put writes to the store first, so that memory never holds what a restart would lose.
 func (p *People) put(ctx context.Context, person Person) error {
 	if err := p.store.PutPerson(ctx, person); err != nil {
-		return err
+		return fmt.Errorf("%w: %w", ErrStore, err)
 	}
 	byID := maps.Clone(*p.byID.Load())
 	byID[person.ID] = person

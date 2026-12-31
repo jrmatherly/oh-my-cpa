@@ -369,24 +369,16 @@ func (h *Handler) revokeOwnKey(writer http.ResponseWriter, request *http.Request
 	}
 }
 
-// changeOwnKey changes nothing unless the audit log took the attempt. It answers every failure itself.
+// changeOwnKey is changeAudited for a change of the person's own keys.
 func (h *Handler) changeOwnKey(writer http.ResponseWriter, request *http.Request, action, id string, change func(*operations.Service) error) bool {
-	details := map[string]any{"own": true}
-	if err := h.recordAudit(request, action, "client_api_key", id, "attempt", details); err != nil {
-		writeAuditFailure(writer, "the change was not made, because it could not be recorded in the audit log")
-		return false
-	}
-	err := change(h.operationsService())
-	h.clientKeysChanged()
-	result := "success"
-	if err != nil {
-		result = "failure"
-	}
-	_ = h.recordAudit(request, action, "client_api_key", id, result, details)
-	if err != nil {
-		writeOwnKeyError(writer, err)
-	}
-	return err == nil
+	return h.changeAudited(writer, request, action, "client_api_key", id, map[string]any{"own": true}, func() error {
+		err := change(h.operationsService())
+		h.clientKeysChanged()
+		if err != nil {
+			return keyChangeError{err}
+		}
+		return nil
+	})
 }
 
 // clientKeysChanged drops what the console remembers of CPA's client keys. A failed change counts
@@ -406,6 +398,8 @@ func writeOwnKeyError(writer http.ResponseWriter, err error) {
 		writeError(writer, http.StatusNotFound, "you have no such key")
 	case errors.Is(err, access.ErrPersonDisabled), errors.Is(err, access.ErrPersonNotFound), errors.Is(err, access.ErrNoRole):
 		writeRoleForbidden(writer) // the person lost access after this request came in
+	case errors.Is(err, access.ErrStore):
+		writeInternalError(writer, err)
 	case err.Error() == providerWriteBusyCode:
 		writeProviderWriteError(writer, errProviderWriteBusy)
 	default:

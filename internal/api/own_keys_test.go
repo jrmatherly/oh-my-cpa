@@ -167,6 +167,29 @@ func TestOwnKeyChangesNeedTheGateAndTheAuditLog(t *testing.T) {
 	}
 }
 
+// A full disk is not an outage of CPA, and a missing name does not hide a working key.
+func TestLocalFailuresAreNotBlamedOnCPA(t *testing.T) {
+	t.Parallel()
+	server := newOwnKeysServer(t)
+	handler := server.fixture.handler
+	_, admin := signInAs(t, handler, access.RoleAdmin)
+	anaID, ana := signInAs(t, handler, access.RoleUser)
+	server.create(ana, "Laptop")
+	before := server.stored()
+	if _, err := handler.repo.SQL().ExecContext(t.Context(), `CREATE TRIGGER full BEFORE UPDATE ON ui_preferences BEGIN SELECT RAISE(ABORT, 'disk full'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if reply := server.call(ana, http.MethodPost, "/me/keys", `{"name":"b"}`, http.StatusInternalServerError); strings.Contains(reply, "cpa") || !slices.Equal(server.stored(), before) {
+		t.Errorf("reply %s, CPA holds %v", reply, server.stored())
+	}
+	if _, err := handler.repo.SQL().ExecContext(t.Context(), `DROP TABLE client_key_aliases`); err != nil {
+		t.Fatal(err)
+	}
+	if keys := server.people(admin)[anaID].Keys; len(keys) != 1 || keys[0].Mask == "" {
+		t.Errorf("without names the keys are %+v", keys)
+	}
+}
+
 func TestOwnKeysShowAtOnceWithTheCoordinator(t *testing.T) {
 	t.Parallel()
 	server := newOwnKeysServer(t)
@@ -183,6 +206,12 @@ func TestOwnKeysShowAtOnceWithTheCoordinator(t *testing.T) {
 		if reply := server.call(admin, http.MethodGet, path, "", http.StatusOK); !strings.Contains(reply, want) {
 			t.Errorf("%s lacks the new key: %s", path, reply)
 		}
+	}
+	anaID, ana := signInAs(t, handler, access.RoleUser)
+	server.create(ana, "Desktop")
+	server.call(admin, http.MethodGet, keyPage, "", http.StatusOK)
+	if person := decodePerson(t, server.call(admin, http.MethodPut, "/management/people/"+anaID+"/status", `{"is_disabled":true}`, http.StatusOK)); person.Keys == nil || len(person.Keys) != 0 {
+		t.Errorf("a disabled person still shows %+v", person.Keys)
 	}
 	server.call(admin, http.MethodDelete, keyPath(created.Key.ID), "", http.StatusNoContent)
 	for path, gone := range map[string]string{"/me/keys": created.Key.ID, keyPage: created.Secret} {
@@ -284,6 +313,10 @@ func TestKeysEndWithThePerson(t *testing.T) {
 	if people := server.people(admin); !people[anaID].IsDisabled || len(people[anaID].Keys) != 2 {
 		t.Errorf("after a failed delete: %+v", people[anaID])
 	}
+	server.call(admin, http.MethodDelete, "/management/people/"+benID, "", http.StatusBadGateway)
+	if ben := server.people(admin)[benID]; !ben.IsDisabled || len(ben.Keys) != 1 {
+		t.Errorf("a failed delete left an active person as they were: %+v", ben)
+	}
 	server.failWrites(0)
 
 	person = decodePerson(t, server.call(admin, http.MethodPost, "/management/people/"+anaID+"/revoke-keys", "", http.StatusOK))
@@ -317,6 +350,12 @@ func TestKeysEndWithThePerson(t *testing.T) {
 	seen := map[string]bool{}
 	for _, event := range events {
 		seen[fmt.Sprintf("%s %s %s %v", event.Action, event.Result, event.TargetID, event.Details["revoked_keys"])] = true
+		if reason, _ := event.Details["error"].(string); event.Result == "failure" && reason == "" {
+			t.Errorf("%s failed without a reason: %+v", event.Action, event)
+		}
+		if event.Action == "person.delete" && event.Result == "failure" && event.Details["is_disabled"] != true {
+			t.Errorf("a failed delete does not say that it disabled the person: %+v", event)
+		}
 	}
 	for _, want := range []string{
 		"person.disable success " + anaID + " 0", "person.revoke_keys failure " + anaID + " <nil>",

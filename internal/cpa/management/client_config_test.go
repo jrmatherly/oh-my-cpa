@@ -1192,3 +1192,12 @@ func TestStoredConfigYAMLRefusesProjectedResponseFromOlderV8Gateway(t *testing.T
 		}
 	})
 }
+
+func TestARefusedWriteQuotesNoClientKey(t *testing.T) {
+	t.Parallel()
+	err := &HTTPError{StatusCode: http.StatusUnprocessableEntity, Body: `{"error":"duplicate key team-alpha-0123456789"}`}
+	scrubWriteRejection(err, "config-version: 8\n", []ConfigChange{{Path: CLIENT_KEYS_PATH, Value: []string{"team-alpha-0123456789", "key"}}})
+	if err.Body != `{"error":"duplicate key [hidden]"}` {
+		t.Errorf("body %s", err.Body)
+	}
+}

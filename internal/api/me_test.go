@@ -37,6 +37,10 @@ func seedOwnUsage(t *testing.T, handler *Handler) {
 		}
 	}
 	storeUsage(t, handler, events)
+	// The newest request of each key succeeded and has a price of 0.25 USD.
+	if _, err := handler.repo.SQL().ExecContext(t.Context(), `DROP TRIGGER usage_cost_no_reprice; UPDATE usage_events SET failed = 0, cost_nanos = 250000000, pricing_status = 'priced' WHERE request_id LIKE '%-0'`); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func storeUsage(t *testing.T, handler *Handler, events []usage.Event) {
@@ -80,7 +84,7 @@ func TestOwnUsage(t *testing.T) {
 	if err := json.Unmarshal([]byte(usageReply), &decoded); err != nil {
 		t.Fatal(err)
 	}
-	want := OwnUsageNumbersDTO{Requests: 3, Failed: 3, InputTokens: 300, OutputTokens: 60, CachedTokens: 120, TotalTokens: 360, UnpricedRequests: 3}
+	want := OwnUsageNumbersDTO{Requests: 3, Failed: 2, InputTokens: 300, OutputTokens: 60, CachedTokens: 120, TotalTokens: 360, CostUSD: 0.25, UnpricedRequests: 2}
 	if decoded.Totals != want || hidden.MatchString(usageReply) {
 		t.Errorf("usage = %s", usageReply)
 	}
@@ -113,8 +117,11 @@ func TestOwnUsage(t *testing.T) {
 	if want := []string{"cached_tokens", "cost_usd", "fail_status_code", "failed", "input_tokens", "key_id", "key_name", "latency_ms", "model", "output_tokens", "request_id", "timestamp_ms", "total_tokens"}; !slices.Equal(fields, want) {
 		t.Errorf("fields %v, want %v", fields, want)
 	}
-	if item := page.Items[0]; item["key_name"] != "Laptop" || item["key_id"] != ownFingerprint || item["cost_usd"] != nil || item["total_tokens"] != 120.0 {
+	if item := page.Items[0]; item["key_name"] != "Laptop" || item["key_id"] != ownFingerprint || item["cost_usd"] != 0.25 || item["failed"] != false || item["latency_ms"] != 250.0 || item["total_tokens"] != 120.0 {
 		t.Errorf("item %v", item)
+	}
+	if item := page.Items[1]; item["cost_usd"] != nil || item["failed"] != true || item["fail_status_code"] != 429.0 {
+		t.Errorf("a failed request without a price: %v", item)
 	}
 
 	// Without a key there is nothing to filter by, and an empty filter would match everybody.

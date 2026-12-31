@@ -278,8 +278,8 @@ func TestOwnKeyCreate(t *testing.T) {
 			t.Error("the keys were listed without CPA")
 		}
 		f.cpa.set(func() { f.cpa.isDown, f.cpa.onWrite = false, nil })
-		if names := f.names(ana); len(names) != 1 {
-			t.Errorf("the key is not on the person's page: %v", names)
+		if names := f.names(ana); !slices.Equal(names, []string{"a"}) {
+			t.Errorf("the key is not by its name on the person's page: %v", names)
 		}
 	})
 
@@ -411,25 +411,37 @@ func TestOwnKeysEndWithThePerson(t *testing.T) {
 		}
 	})
 
+	// The creation holds the write gate and has recorded its owner when the person is disabled.
 	t.Run("a key that is created while the person is disabled", func(t *testing.T) {
 		f := newOwnKeysFixture(t)
-		for round := range 50 {
-			ana := f.signIn(fmt.Sprint("ana", round))
-			done := make(chan struct{})
-			go func() {
-				defer close(done)
-				_, _, _ = f.create(ana, "a")
-			}()
-			if _, err := f.people.SetDisabled(t.Context(), ana, true); err != nil {
-				t.Fatal(err)
+		ana := f.signIn("ana")
+		disabled := make(chan error, 1)
+		f.cpa.set(func() {
+			f.cpa.onWrite = func(apply func()) int {
+				f.cpa.onWrite = nil
+				f.cpa.mu.Unlock()
+				_, err := f.people.SetDisabled(context.Background(), ana, true)
+				disabled <- err
+				time.Sleep(50 * time.Millisecond) // lets a revoke that ignores the gate run too early
+				f.cpa.mu.Lock()
+				apply()
+				return http.StatusOK
 			}
-			if _, err := f.RevokeKeysOf(t.Context(), f.people, ana); err != nil {
-				t.Fatal(err)
-			}
-			<-done
-			if names := f.names(ana); len(names) != 0 {
-				t.Fatalf("round %d: a disabled person has %v", round, names)
-			}
+		})
+		created := make(chan error, 1)
+		go func() {
+			_, _, err := f.create(ana, "a")
+			created <- err
+		}()
+		if err := <-disabled; err != nil {
+			t.Fatal(err)
+		}
+		count, err := f.RevokeKeysOf(t.Context(), f.people, ana)
+		if createErr := <-created; err != nil || createErr != nil || count != 1 {
+			t.Fatalf("revoked %d, %v; created %v", count, err, createErr)
+		}
+		if names := f.names(ana); len(names) != 0 {
+			t.Fatalf("a disabled person has %v", names)
 		}
 	})
 }

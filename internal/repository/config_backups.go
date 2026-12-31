@@ -37,8 +37,8 @@ const (
 // original file, so everyday writes must not push it out.
 const CONFIG_LEGACY_BACKUP_RETENTION = 10
 
-// CONFIG_OWN_KEY_BACKUP_RETENTION is how many copies are kept from before somebody created or
-// revoked a key of their own. They are counted apart, because the key changes of many people would
+// CONFIG_OWN_KEY_BACKUP_RETENTION is how many copies are kept from before a person's key was
+// created or revoked, by them or by an administrator. They are counted apart, because the key changes of many people would
 // push out every copy that an administrator made.
 const CONFIG_OWN_KEY_BACKUP_RETENTION = 5
 

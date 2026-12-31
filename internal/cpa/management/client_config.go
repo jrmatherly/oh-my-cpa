@@ -693,6 +693,14 @@ func scrubWriteRejection(err error, storedYAML string, changes []ConfigChange) {
 	// JSON is YAML, so the sent values are scrubbed by the same rules.
 	if encoded, marshalErr := json.Marshal(sent); marshalErr == nil {
 		body = configyaml.ScrubStoredSecrets(body, string(encoded))
+		// An Admin may read the client keys, but the log and the audit trail must not hold them.
+		var view map[string]any
+		_ = json.Unmarshal(encoded, &view)
+		for _, key := range ClientAPIKeysFromView(view) {
+			if len(key) >= 8 { // a shorter one, such as "test", could cut words out of the reason
+				body = strings.ReplaceAll(body, key, configyaml.SCRUBBED_SECRET_TEXT)
+			}
+		}
 	}
 	httpErr.Body = body
 }
