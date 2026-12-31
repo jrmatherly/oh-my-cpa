@@ -491,7 +491,7 @@ func (h *Handler) updateClientAPIKey(writer http.ResponseWriter, request *http.R
 }
 
 // @Summary Delete a client API key
-// @Description Remove a caller API key at the given positional index with optional fingerprint verification.
+// @Description Remove a caller API key at the given positional index with optional fingerprint verification. Removing the last usable key puts a random one in its place.
 // @Tags ClientKeys
 // @Produce json
 // @Security CookieAuth

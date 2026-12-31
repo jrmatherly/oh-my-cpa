@@ -217,7 +217,7 @@ export default {
   'keys.stat_idle_hint': 'Keys with no request in the last 24 hours',
   'keys.use_filter': 'Filter by use',
   'keys.empty_title': 'No client keys',
-  'keys.delete_confirm_desc': 'Removes key from gateway client list; deleted plaintext cannot be recovered. Copy key before deleting if needed. If this is the last key, a random one takes its place, so that CPA does not accept requests without a key.',
+  'keys.delete_confirm_desc': 'Removes key from gateway client list; deleted plaintext cannot be recovered. Copy key before deleting if needed. If this is the last key, a random one replaces it, so CPA stays closed.',
   'keys.gateway_open': 'CPA has no client key. Unless a plugin checks requests, anybody who can reach CPA can use it.',
   'cfg.source_save_confirm': 'Review configuration changes',
   'cfg.source_save_confirm_desc': 'Invalid YAML can prevent CPA from starting.',

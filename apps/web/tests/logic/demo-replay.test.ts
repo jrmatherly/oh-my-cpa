@@ -1362,3 +1362,16 @@ describe('sandbox verify cooldown behavior', () => {
     assert.equal(badRoutePatch?.status, 400);
   });
 });
+
+test('deleting the last demo key leaves the key that keeps the gateway closed', async () => {
+  resetDemoSandbox();
+  try {
+    const baseline = async () => new Response(JSON.stringify({ keys: [{ key: 'sk-omc-baseline-1234', fingerprint: 'fp-1' }], total: 1 }));
+    await interceptDemoRequest('/management/api-keys/0', { method: 'DELETE' }, baseline);
+    const reply = await interceptDemoRequest('/management/api-keys?include_keys=true', { method: 'GET' }, baseline);
+    const { keys } = await reply!.json() as { keys: { alias?: string }[] };
+    assert.deepEqual(keys.map((key) => key.alias), ['Keeps the gateway closed']);
+  } finally {
+    resetDemoSandbox();
+  }
+});

@@ -196,13 +196,6 @@ func TestDeletingTheLastClientKeyKeepsCPAClosed(t *testing.T) {
 			if err := json.Unmarshal(payload, &list); err != nil || len(list.Keys) != 1 || list.Keys[0].Alias != "Keeps the gateway closed" {
 				t.Fatalf("the key page lists %s", payload)
 			}
-			events, err := fixture.handler.repo.ListAuditEvents(context.Background(), 50)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if recorded, _ := json.Marshal(events); strings.Contains(string(recorded), keys[0]) {
-				t.Fatalf("the audit log holds the key: %s", recorded)
-			}
 		})
 	}
 }

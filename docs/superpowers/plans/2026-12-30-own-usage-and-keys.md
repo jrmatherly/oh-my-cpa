@@ -115,7 +115,7 @@ A stands alone and can be released first, because the problem exists today.
 ### Task 1: CPA stays closed without a client key
 
 **Files:**
-- Modify: `internal/operations/keys.go`, `internal/api/management_client_keys.go`, `apps/web/src/features/keys/ApiKeysPage.tsx`, `apps/web/src/shared/i18n/locales/en/config.ts`, `docs/operate/keys.md`, `docs/install/compose.md`
+- Modify: `internal/operations/keys.go`, `internal/api/management_client_keys.go`, `apps/web/src/features/keys/ApiKeysPage.tsx`, `apps/web/src/shared/i18n/locales/en/config.ts`, `apps/web/src/features/demo/sandbox.ts`, `docs/operate/keys.md`, `docs/install/compose.md`, `docs/quickstart.md`, `docs/openapi/swagger.json`
 - Test: `internal/operations/keys_test.go` (create it if there is none), `internal/api/management_client_keys_test.go`, `apps/web/tests/api-keys.component.test.tsx`
 
 **Interfaces:**
@@ -151,8 +151,8 @@ go test -short ./internal/operations ./internal/api -run 'KeepGatewayClosed|Last
 pnpm exec vitest run --config apps/web/vitest.config.ts api-keys
 ```
 
-- [x] **Step 3: Implement.** Call it in two places: in the branch of `deleteClientAPIKey` that uses the state coordinator, and in `Service.DeleteKey`, which the other branch and the agent use. Each stores the alias with `SetClientKeyAlias` after its write. A failed alias is logged and does not fail the deletion. An install that has no key today is left alone, because only a deletion calls this. The Admin-only ways to write the whole configuration (its page, its source, a restored copy and plugin pages) stay unguarded, because there the empty list is what the Admin wrote.
-- [x] **Step 4: Say it.** `keys.delete_confirm_desc` gains: "If this is the last key, a random one takes its place, so that CPA does not accept requests without a key." `docs/operate/keys.md` gains a section "Client keys" that says the same, and that an empty list in the configuration opens CPA to everybody who reaches it. `docs/install/compose.md` tells the reader to create the first key before they publish CPA's port.
+- [x] **Step 3: Implement.** Call it in two places: in the branch of `deleteClientAPIKey` that uses the state coordinator, and in `Service.DeleteKey`, which the other branch and the agent use. Each names the key without waiting for the outcome of its write, because CPA may hold the key although its answer was lost. A failed alias is logged and does not fail the deletion. An install that has no key today is left alone, because only a deletion calls this. The Admin-only ways to write the whole configuration (its page, its source, a restored copy and plugin pages) stay unguarded, because there the empty list is what the Admin wrote.
+- [x] **Step 4: Say it.** `keys.delete_confirm_desc` gains: "If this is the last key, a random one replaces it, so CPA stays closed." `docs/operate/keys.md` gains a section "Client keys" that says the same, and that an empty list in the configuration opens CPA to everybody who reaches it. `docs/install/compose.md` tells the reader to create the first key before they publish CPA's port.
 - [x] **Step 5: Run** the commands of Step 2, then `go test -short ./...` and `pnpm test:fast`. Expected: pass. Then run `private/own-keys/cpa-facts.mjs` against the new binary: after the last deletion, a request without a key gets 401.
 - [ ] **Step 6: Commit** when approved.
 

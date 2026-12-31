@@ -467,8 +467,8 @@ export const ApiKeysPage: React.FC = () => {
         />
       )}
 
-      {/* CPA ignores blank entries. A deletion empties the cached list before the server answers with
-          the key that replaces the last one. */}
+      {/* CPA ignores blank entries. While a deletion is pending the cached list can be empty, and
+          the reload after it brings the key that replaces the last one. */}
       {keysQuery.isSuccess && currentKeys.every((item) => item.length === 0) && !keyMutation.isPending && (
         <Notice tone="warning" title={t('keys.gateway_open')} />
       )}
