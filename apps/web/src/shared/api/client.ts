@@ -552,6 +552,53 @@ export interface Person {
   keys: PersonKey[] | null;
 }
 
+export type OwnUsagePreset = '24h' | '7d' | '30d';
+
+export interface OwnUsageNumbers {
+  requests: number;
+  failed: number;
+  /** Includes the cached tokens. */
+  input_tokens: number;
+  output_tokens: number;
+  cached_tokens: number;
+  total_tokens: number;
+  /** From list prices, without the unpriced requests. */
+  cost_usd: number;
+  unpriced_requests: number;
+}
+
+/** The buckets, models and keys are only those with requests. */
+export interface OwnUsage {
+  window: { preset: OwnUsagePreset; from: number; to: number };
+  bucket_ms: number;
+  totals: OwnUsageNumbers;
+  buckets: (OwnUsageNumbers & { start_ms: number })[];
+  models: (OwnUsageNumbers & { model: string })[];
+  keys: (OwnUsageNumbers & { id: string })[];
+}
+
+export interface OwnRequest {
+  request_id: string;
+  timestamp_ms: number;
+  model: string;
+  failed: boolean;
+  fail_status_code: number;
+  input_tokens: number;
+  output_tokens: number;
+  cached_tokens: number;
+  total_tokens: number;
+  /** Null without a known price. */
+  cost_usd: number | null;
+  latency_ms: number;
+  key_id: string;
+  key_name: string;
+}
+
+export interface OwnKey extends PersonKey {
+  /** When it was created or assigned. */
+  since_ms: number;
+}
+
 // This marker controls the demo's sign-in presentation only; the public API remains
 // sandboxed independently. Never send or retain the visitor's entered password.
 const DEMO_AUTH_STORAGE_KEY = 'omc:demo-authenticated:v1';
@@ -1298,6 +1345,22 @@ export const api = {
   },
   revokePersonKeys(id: string): Promise<Person> {
     return request(`/management/people/${encodeURIComponent(id)}/revoke-keys`, { method: 'POST' });
+  },
+  getOwnUsage(preset: OwnUsagePreset, signal?: AbortSignal): Promise<OwnUsage> {
+    return request(`/me/usage?preset=${preset}`, { signal });
+  },
+  getOwnRequests(preset: OwnUsagePreset, cursor: string, signal?: AbortSignal): Promise<{ items: OwnRequest[]; next_cursor: string; has_more: boolean }> {
+    return request(`/me/requests?${new URLSearchParams(cursor ? { preset, cursor } : { preset }).toString()}`, { signal });
+  },
+  getOwnKeys(signal?: AbortSignal): Promise<{ keys: OwnKey[]; limit: number }> {
+    return request('/me/keys', { signal });
+  },
+  /** The only reply that holds the key itself. */
+  createOwnKey(name: string): Promise<{ secret: string; key: OwnKey }> {
+    return request('/me/keys', { method: 'POST', body: JSON.stringify({ name }) });
+  },
+  revokeOwnKey(id: string): Promise<void> {
+    return request(`/me/keys/${encodeURIComponent(id)}`, { method: 'DELETE' });
   },
   /** An empty person takes the owner away. */
   setClientKeyOwner(keyFingerprint: string, personID: string): Promise<void> {

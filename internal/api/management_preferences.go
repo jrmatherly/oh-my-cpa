@@ -127,7 +127,7 @@ func parseExcludedPreferenceKeys(raw string) []string {
 }
 
 // @Summary List console preferences
-// @Description Return allowlisted server-persisted UI preferences and the configured OMC timezone, optionally excluding large keys via comma-separated exclude query parameter. Roles other than Admin receive only the shared preferences.
+// @Description Return allowlisted server-persisted UI preferences and the configured OMC timezone, optionally excluding large keys via comma-separated exclude query parameter. Roles other than Admin receive only the shared preferences, and a User only those that affect display.
 // @Tags Preferences
 // @Produce json
 // @Security CookieAuth

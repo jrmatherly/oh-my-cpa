@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -122,7 +123,7 @@ func (h *Handler) stateEventsLive(writer http.ResponseWriter, request *http.Requ
 			}
 			// A stream stays open for minutes, so it asks again who is reading.
 			actor, isSignedIn := h.actorOf(request)
-			if !isSignedIn {
+			if !isSignedIn || !slices.Contains(accessRead, actor.Role) {
 				return
 			}
 			if actor.Role != access.RoleAdmin {

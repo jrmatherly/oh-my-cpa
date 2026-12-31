@@ -27,7 +27,7 @@ import {
   FAKE_UNINSTALLED_PLUGIN_LOGO_URL,
 } from '../dev/fake-cpa.mjs';
 import { createChecker, measureStable } from '../acceptance/harness.mjs';
-import { controlsFor, roleRoutes, runRoleAcceptance } from '../acceptance/roles.mjs';
+import { controlsFor, roleRoutes, runRoleAcceptance, runUserAcceptance } from '../acceptance/roles.mjs';
 import { runRequestListAcceptance } from '../acceptance/request-list.mjs';
 import { runApiConnectionsAcceptance } from '../acceptance/api-connections.mjs';
 import { runMcpAcceptance } from '../acceptance/mcp.mjs';
@@ -585,6 +585,32 @@ try {
     }
     console.log(`Swept the console as ${role} in ${((Date.now() - startedAt) / 1000).toFixed(1)}s`);
   }));
+
+  // By itself, because it changes the client keys that the sweeps above look at.
+  const userPage = await openGuardedPage(undefined, listenerOptions, contextOptions);
+  try {
+    await signInWithCompany(userPage.targetPage, 'user');
+    await userPage.targetPage.getByTestId('page-refused').waitFor({ state: 'visible', timeout: 15_000 });
+    await runUserAcceptance({
+      appURL, page: userPage.targetPage, check, checkEventually,
+      adminRequest: async (method, route, body) => {
+        const reply = await context.request.fetch(`${appURL}/api/v1${route}`, { method, data: body, headers: { Origin: new URL(appURL).origin } });
+        if (!reply.ok()) throw new Error(`${method} ${route} answered ${reply.status()}`);
+        return reply.status() === 204 ? null : reply.json();
+      },
+      modelsStatus: async (key) => (await fetch(`http://127.0.0.1:${cpaPort}/v1/models`, { headers: { Authorization: `Bearer ${key}` } })).status,
+      foreignTexts: [
+        FAKE_CPA_MANAGEMENT_KEY, FAKE_ACCOUNT_SECRET, FAKE_CLIENT_SECRET, ...providerSecrets, 'owner@example.test', 'Acceptance operator',
+        'fixture-list-', 'fixture-agent-slow', 'fixture-auth-index', 'fixture-workbuddy',
+      ],
+    });
+  } catch (error) {
+    await captureFailureDiagnostics(userPage.targetPage, 'failure-user');
+    throw error;
+  } finally {
+    network.problems.push(...userPage.workerNetwork.problems);
+    await userPage.ownedContext.close();
+  }
 
   await page.goto(`${appURL}/plugins/store`, { waitUntil: 'domcontentloaded' });
   // Both cards draw the artwork their registry publishes: a store is how an operator picks a

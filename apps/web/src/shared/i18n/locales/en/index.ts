@@ -19,6 +19,7 @@ import system from './system';
 import settings from './settings';
 import routing from './routing';
 import people from './people';
+import me from './me';
 
 export default {
   ...shell,
@@ -42,4 +43,5 @@ export default {
   ...settings,
   ...routing,
   ...people,
+  ...me,
 };

@@ -22,6 +22,8 @@ import { ShellLoading } from './shared/components/common/ShellLoading';
 
 import {
   AppLayout,
+  UserShell,
+  MyUsagePage,
   UsageEventsPage,
   PricingPage,
   ApiConnectionsPage,
@@ -58,6 +60,7 @@ import { hydrateBootstrapCache } from './shared/api/bootstrap';
 import { armAuthenticatedQueryPersistence, hydrateShellQueryCache } from './shared/api/queryPersistence';
 import { currentConsolePathname, prefetchLandingRouteData, preloadBootChunks, warmRouteIntent } from './routePreload';
 import { getTimeZone } from './shared/utils/time';
+import { currentRole, homePath, useRole } from './shared/access/role';
 import { useEventSource } from './shared/hooks/useEventSource';
 import { consumeStandaloneRoute } from './shared/utils/reloadRecovery';
 
@@ -112,20 +115,26 @@ const FontSync: React.FC = () => {
   return null;
 };
 
-/** Renders nothing; maintains the authenticated tab-wide '/api/events' SSE reconciliation stream. */
+/** Renders nothing; maintains the authenticated tab-wide '/api/events' SSE reconciliation stream, which a User has no part in. */
 const StateEventsSync: React.FC = () => {
-  useEventSource('/api/events', { isEnabled: !getAppConfig().demo });
+  const role = useRole();
+  useEventSource('/api/events', { isEnabled: !getAppConfig().demo && role !== 'user' });
   return null;
 };
 
 /**
  * Restores the last whitelisted console route when an installed standalone PWA restarts at
- * `start_url` (`./`); regular browser tabs always land on `/dashboard` as before.
+ * `start_url` (`./`); regular browser tabs always land on the role's first page.
  */
 const ConsoleIndexRedirect: React.FC = () => {
-  const [target] = React.useState(() => consumeStandaloneRoute() ?? '/dashboard');
+  const [target] = React.useState(() => consumeStandaloneRoute() ?? homePath(currentRole()));
   return <Navigate to={target} replace />;
 };
+
+const HomeRedirect: React.FC = () => <Navigate to={homePath(useRole())} replace />;
+
+/** One address for each page, in the shell of the role that opens it. */
+const ConsoleShell: React.FC = () => (useRole() === 'user' ? <UserShell /> : <AppLayout />);
 
 /** Preserve bookmarked connection details without re-encoding the query string. */
 const LegacyApiConnectionsRedirect: React.FC = () => {
@@ -156,7 +165,7 @@ const AppRoutes: React.FC = () => {
       path: '/',
       element: (
         <React.Suspense fallback={<ShellLoading />}>
-          <AppLayout />
+          <ConsoleShell />
         </React.Suspense>
       ),
       errorElement: <RouteErrorPage />,
@@ -180,6 +189,7 @@ const AppRoutes: React.FC = () => {
         { path: 'logs', element: <LogsPage /> },
         { path: 'audit', element: <AuditPage /> },
         { path: 'people', element: <PeoplePage /> },
+        { path: 'my-usage', element: <MyUsagePage /> },
         { path: 'usage/events', element: <UsageEventsPage /> },
         { path: 'pricing', element: <PricingPage /> },
         { path: 'config', element: <ConfigPage /> },
@@ -192,7 +202,7 @@ const AppRoutes: React.FC = () => {
         { path: 'plugin-store', element: <Navigate to="/plugins/store" replace /> },
         { path: 'plugin-pages/:pluginId/:pageIndex', element: <PluginPageHost /> },
         { path: 'system', element: <SystemPage /> },
-        { path: '*', element: <Navigate to="/dashboard" replace /> },
+        { path: '*', element: <HomeRedirect /> },
       ],
     }, {
       // The authorization screen stands outside the console's shell: see AuthorizePage.

@@ -36,6 +36,7 @@ export const RECOVERABLE_CONSOLE_ROUTES: ReadonlySet<string> = new Set([
   '/config',
   '/omc-settings',
   '/people',
+  '/my-usage',
   '/plugins',
   '/plugins/store',
   '/plugins/settings',

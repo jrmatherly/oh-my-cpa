@@ -21,7 +21,8 @@ func TestCompanySettings(t *testing.T) {
 		"no issuer":                   {change: map[string]string{"OMCPA_OIDC_ISSUER": ""}},
 		"no client ID":                {change: map[string]string{"OMCPA_OIDC_CLIENT_ID": ""}, problem: "OMCPA_OIDC_CLIENT_ID"},
 		"no client secret":            {change: map[string]string{"OMCPA_OIDC_CLIENT_SECRET": ""}, problem: "OMCPA_OIDC_CLIENT_SECRET"},
-		"no group for any role":       {change: map[string]string{"OMCPA_OIDC_OPERATOR_GROUPS": " , "}, problem: "OMCPA_OIDC_ADMIN_GROUPS"},
+		"no group for any role":       {change: map[string]string{"OMCPA_OIDC_OPERATOR_GROUPS": " , "}, problem: "OMCPA_OIDC_USER_GROUPS"},
+		"a group for Users alone":     {change: map[string]string{"OMCPA_OIDC_OPERATOR_GROUPS": "", "OMCPA_OIDC_USER_GROUPS": "staff"}, isOn: true},
 		"no public address":           {change: map[string]string{"OMCPA_PUBLIC_URL": ""}, problem: "OMCPA_PUBLIC_URL"},
 		"a public address, no scheme": {change: map[string]string{"OMCPA_PUBLIC_URL": "omc.example.test"}, problem: "OMCPA_PUBLIC_URL"},
 		"no management key":           {change: map[string]string{"OMCPA_CPA_MANAGEMENT_KEY": ""}, problem: "OMCPA_CPA_MANAGEMENT_KEY"},
@@ -66,8 +67,12 @@ func TestCompanySettings(t *testing.T) {
 		company.GroupsClaim != "groups" || company.EmailClaim != "email" {
 		t.Errorf("company = %+v", company)
 	}
+	if company.UserGroups != nil {
+		t.Errorf("User groups nobody set: %v", company.UserGroups)
+	}
+	t.Setenv("OMCPA_OIDC_USER_GROUPS", "staff, all hands")
 	t.Setenv("OMCPA_OIDC_SCOPES", "groups email")
-	if cfg, err = Load(); err != nil || !slices.Equal(cfg.Company.Scopes, []string{"openid", "groups", "email"}) {
-		t.Errorf("scopes = %v, %v", cfg.Company, err)
+	if cfg, err = Load(); err != nil || !slices.Equal(cfg.Company.Scopes, []string{"openid", "groups", "email"}) || !slices.Equal(cfg.Company.UserGroups, []string{"staff", "all hands"}) {
+		t.Errorf("company = %+v, %v", cfg.Company, err)
 	}
 }

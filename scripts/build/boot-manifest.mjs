@@ -20,6 +20,7 @@ const ROUTE_MODULE_MAP = {
   'apps/web/src/features/logs/LogsPage.tsx': '/logs',
   'apps/web/src/features/audit/AuditPage.tsx': '/audit',
   'apps/web/src/features/people/PeoplePage.tsx': '/people',
+  'apps/web/src/features/me/MyUsagePage.tsx': '/my-usage',
   'apps/web/src/features/pricing/PricingPage.tsx': '/pricing',
   'apps/web/src/features/config/ConfigPage.tsx': '/config',
   'apps/web/src/features/settings/OmcSettingsPage.tsx': '/omc-settings',
@@ -28,6 +29,7 @@ const ROUTE_MODULE_MAP = {
 };
 
 const APP_LAYOUT_MODULE = 'apps/web/src/shared/components/common/AppLayout.tsx';
+const USER_SHELL_MODULE = 'apps/web/src/features/me/UserShell.tsx';
 
 function toPosixRelative(repoRoot, id) {
   return path.relative(repoRoot, id.split('?')[0]).replaceAll('\\', '/');
@@ -46,6 +48,7 @@ export function bootManifestPlugin(repoRoot) {
       const chunksByFile = new Map();
       const entryFiles = new Set();
       let appLayoutChunk = null;
+      let userShellChunk = null;
       const routeChunks = new Map();
 
       for (const output of Object.values(bundle)) {
@@ -55,6 +58,7 @@ export function bootManifestPlugin(repoRoot) {
         for (const moduleId of Object.keys(output.modules)) {
           const rel = toPosixRelative(repoRoot, moduleId);
           if (rel === APP_LAYOUT_MODULE) appLayoutChunk = output.fileName;
+          if (rel === USER_SHELL_MODULE) userShellChunk = output.fileName;
           const routePath = ROUTE_MODULE_MAP[rel];
           if (routePath) routeChunks.set(routePath, output.fileName);
         }
@@ -88,6 +92,8 @@ export function bootManifestPlugin(repoRoot) {
       for (const entry of entryFiles) markEntry(entry);
 
       const appLayout = appLayoutChunk ? collectGraph(appLayoutChunk, entryClosure) : [];
+      // A User gets one page in a shell of its own, so the two are one list.
+      const userPage = [userShellChunk, routeChunks.get('/my-usage')].flatMap((file) => (file ? collectGraph(file, entryClosure) : []));
       const routes = {};
       const appLayoutSet = new Set([...entryClosure, ...appLayout]);
       for (const [routePath, chunkFile] of routeChunks.entries()) {
@@ -98,7 +104,7 @@ export function bootManifestPlugin(repoRoot) {
       this.emitFile({
         type: 'asset',
         fileName: 'assets/boot-manifest.json',
-        source: `${JSON.stringify({ appLayout: appLayout.slice(0, 24), routes })}\n`,
+        source: `${JSON.stringify({ appLayout: appLayout.slice(0, 24), userPage: [...new Set(userPage)].slice(0, 24), routes })}\n`,
       });
     },
   };

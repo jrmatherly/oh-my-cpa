@@ -1,4 +1,5 @@
 import type { QueryKey } from '@tanstack/react-query';
+import type { OwnUsagePreset } from './client';
 
 /**
  * Default SWR freshness window for non-secret configuration and directory queries.
@@ -25,6 +26,9 @@ export const QUERY_KEYS = {
   identityDirectory: ['management-identity-directory'] as const,
   clientKeys: (mode: 'with-keys' | 'masked' = 'masked') => ['management-client-keys', mode] as const,
   people: ['people'] as const,
+  ownUsage: (preset: OwnUsagePreset) => ['me', 'usage', preset] as const,
+  ownRequests: (preset: OwnUsagePreset) => ['me', 'requests', preset] as const,
+  ownKeys: ['me', 'keys'] as const,
   clientKeysPrefix: ['management-client-keys'] as const,
   clientKeyUsage: ['management-client-key-usage'] as const,
   authFiles: ['management-auth-files'] as const,

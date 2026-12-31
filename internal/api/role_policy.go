@@ -18,7 +18,8 @@ var (
 	accessOperate = routeAccess{access.RoleAdmin, access.RoleOperator}
 	accessAudit   = routeAccess{access.RoleAdmin, access.RoleAuditor}
 	accessAdmin   = routeAccess{access.RoleAdmin}
-	// accessOwn is for routes that serve what belongs to the caller alone.
+	// accessOwn is for routes that serve what belongs to the caller alone, or what every page needs
+	// to show it.
 	accessOwn = routeAccess{access.RoleAdmin, access.RoleOperator, access.RoleAuditor, access.RoleUser}
 )
 
@@ -95,12 +96,12 @@ var rolePolicy = map[string]routeAccess{
 	"GET /api/v1/management/identity-directory":                   accessRead,
 	"GET /api/v1/management/providers":                            accessRead,
 	"GET /api/v1/management/ranking/status":                       accessRead,
-	"GET /api/v1/preferences":                                     accessRead,
-	"GET /api/v1/preferences/{key}":                               accessRead,
+	"GET /api/v1/preferences":                                     accessOwn,
+	"GET /api/v1/preferences/{key}":                               accessOwn,
 	"GET /api/v1/custom-icons":                                    accessRead,
 	"GET /api/v1/custom-icons/{id}/content":                       accessRead,
 	"HEAD /api/v1/custom-icons/{id}/content":                      accessRead,
-	"GET /api/v1/exchange-rates":                                  accessRead,
+	"GET /api/v1/exchange-rates":                                  accessOwn,
 	"GET /api/v1/fonts":                                           accessRead,
 	"GET /api/v1/fonts/{id}/faces/{faceId}":                       accessRead,
 	"HEAD /api/v1/fonts/{id}/faces/{faceId}":                      accessRead,

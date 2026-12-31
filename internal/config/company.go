@@ -19,6 +19,7 @@ type CompanyConfig struct {
 	AdminGroups    []string
 	OperatorGroups []string
 	AuditorGroups  []string
+	UserGroups     []string
 }
 
 // loadCompanyConfig returns nil when company sign-in is off, and says why when that is not
@@ -36,6 +37,7 @@ func loadCompanyConfig(publicURL, managementKey string) (company *CompanyConfig,
 		AdminGroups:    groupNames("OMCPA_OIDC_ADMIN_GROUPS"),
 		OperatorGroups: groupNames("OMCPA_OIDC_OPERATOR_GROUPS"),
 		AuditorGroups:  groupNames("OMCPA_OIDC_AUDITOR_GROUPS"),
+		UserGroups:     groupNames("OMCPA_OIDC_USER_GROUPS"),
 	}
 	if company.Issuer == "" {
 		return nil, ""
@@ -51,8 +53,8 @@ func loadCompanyConfig(publicURL, managementKey string) (company *CompanyConfig,
 		return nil, "OMCPA_OIDC_CLIENT_ID is missing"
 	case company.ClientSecret == "":
 		return nil, "OMCPA_OIDC_CLIENT_SECRET is missing"
-	case len(company.AdminGroups)+len(company.OperatorGroups)+len(company.AuditorGroups) == 0:
-		return nil, "OMCPA_OIDC_ADMIN_GROUPS, OMCPA_OIDC_OPERATOR_GROUPS or OMCPA_OIDC_AUDITOR_GROUPS must name a group"
+	case len(company.AdminGroups)+len(company.OperatorGroups)+len(company.AuditorGroups)+len(company.UserGroups) == 0:
+		return nil, "OMCPA_OIDC_ADMIN_GROUPS, OMCPA_OIDC_OPERATOR_GROUPS, OMCPA_OIDC_AUDITOR_GROUPS or OMCPA_OIDC_USER_GROUPS must name a group"
 	case !isWebAddress(publicURL):
 		return nil, "OMCPA_PUBLIC_URL must be the full address of the console, with http:// or https://"
 	case managementKey == "":

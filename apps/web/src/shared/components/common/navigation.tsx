@@ -23,6 +23,7 @@ import {
   SettingOutlined,
   TestTubeDiagonalOutlined,
   TrophyOutlined,
+  UserOutlined,
   UsersOutlined,
   BlockOutlined,
 } from '../icons';
@@ -43,6 +44,7 @@ const NAV_ENTRY_ICONS: Readonly<Record<string, React.ReactNode>> = {
   '/agent': <RobotOutlined />,
   '/playground': <TestTubeDiagonalOutlined />,
   '/model-square': <BlockOutlined />,
+  '/my-usage': <UserOutlined />,
   '/api-connections': <CloudOutlined />,
   '/oauth-management': <LoginOutlined />,
   '/api-keys': <KeyOutlined />,
