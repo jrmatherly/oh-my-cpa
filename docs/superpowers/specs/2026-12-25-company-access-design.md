@@ -1,6 +1,6 @@
 # Company access: people, roles and load
 
-**Status:** proposed on 2026-12-25 and reviewed against the code the same day. The owner's decisions below are settled. Phases 1 to 4 are done, by the plans `docs/superpowers/plans/completed/2026-12-25-console-load.md`, `docs/superpowers/plans/completed/2026-12-26-audit-actor-and-roles.md`, `docs/superpowers/plans/completed/2026-12-26-gateway-identity-trial.md` and `docs/superpowers/plans/completed/2026-12-27-company-sign-in.md`. Phase 3 was a trial, and its plugin was not kept as code. Phase 5 is planned in `docs/superpowers/plans/2026-12-30-own-usage-and-keys.md` and was reviewed against the code. Phases 5 to 7 are not built.
+**Status:** proposed on 2026-12-25 and reviewed against the code the same day. The owner's decisions below are settled. Phases 1 to 5 are done, by the plans `docs/superpowers/plans/completed/2026-12-25-console-load.md`, `docs/superpowers/plans/completed/2026-12-26-audit-actor-and-roles.md`, `docs/superpowers/plans/completed/2026-12-26-gateway-identity-trial.md`, `docs/superpowers/plans/completed/2026-12-27-company-sign-in.md` and `docs/superpowers/plans/completed/2026-12-30-own-usage-and-keys.md`, whose section "Where this plan differs from the spec" says what changed. Phase 3 was a trial, and its plugin was not kept as code. Phases 6 and 7 are not built.
 
 ## Goal
 
@@ -268,7 +268,7 @@ Phase 3 comes early because the way people are linked rests on it, and nobody ha
 
 Phases 4 to 6 make this fork differ more from upstream. The role table and the `/me` routes live in new files, which keeps the changes to shared files small.
 
-Phases 5 to 7 get their own plans when they are next.
+Phases 6 and 7 get their own plans when they are next.
 
 ## Risks
 

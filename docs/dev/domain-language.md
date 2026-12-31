@@ -100,7 +100,11 @@ request logs and OMC's service logs.
 system itself.
 
 **Person**: Somebody who signed in with a company account. The provider's issuer and subject
-identify them; the name, the email and the role are what the provider said last.
+identify them; the name, the email and the role are what the provider said last. A person can
+own client keys, and their own usage is the usage of those keys.
+
+**User**: The role of a person who sees only their own usage and keys. In other text, prefer
+"person" for anybody who signs in.
 
 **Updater**: What applies product updates: a separate Docker-authorized process, or the
 console itself on a native install.

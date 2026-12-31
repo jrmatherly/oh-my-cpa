@@ -14,7 +14,8 @@ covers what a backup needs to stay restorable.
 ## Client keys
 
 Clients send a client key to CPA with each request. The **Key Management** page adds,
-names and deletes these keys.
+names and deletes these keys. People who sign in with a company account can also create and
+revoke [their own](company-sign-in.md#users-their-own-usage-and-keys).
 
 CPA accepts requests without any key once its list of client keys is empty, unless a
 plugin checks them. Deleting the last key on this page or through the agent, and revoking

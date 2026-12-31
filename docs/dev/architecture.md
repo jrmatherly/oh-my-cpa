@@ -106,6 +106,13 @@ of a stored credential, because whoever does can receive everybody's prompts and
 keys. An Operator can still sign in an account of their own, through a proxy that they name, and
 requests can then run through it. An Operator is trusted that far.
 
+A User is refused on every route but their own under `/api/v1/me`, the preferences that affect
+display, and the exchange rates. The handlers under `/me` take the person from the session and
+accept no parameter that names one. A filter added to the shared usage routes would show a
+colleague's data wherever somebody forgot it. A person owns keys by their fingerprints. The owner
+is recorded before CPA gets a key that a person creates, so no such key works without one. Whether a
+key still works comes from CPA's own list.
+
 A session names the management key or a person. A person's role is not in the cookie. It is
 looked up on each request, so disabling or deleting somebody ends their sessions for every new
 request, and enabling them again does not revive one. Signing out ends all sessions of the person,
