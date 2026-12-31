@@ -5,6 +5,7 @@ import { api, describeError, type Person } from '../../shared/api/client';
 import { ROLE_LABELS, useCan } from '../../shared/access/role';
 import { useT } from '../../shared/i18n';
 import { ConfirmAction } from '../../shared/components/common/ConfirmAction';
+import { Button } from '@/shared/components/ui/button';
 import { DeleteOutlined, PlayCircleOutlined, StopOutlined } from '../../shared/components/icons';
 import { PageHeader } from '../../shared/components/common/PageHeader';
 import { ResponsiveList } from '../../shared/components/common/ResponsiveList';
@@ -13,8 +14,9 @@ import { ToolButton } from '../../shared/components/common/ToolButton';
 import { LoadFailure, useToast } from '../../shared/components/feedback';
 import { useTimeZone } from '../../shared/utils/TimeZoneProvider';
 import dayjs from '../../shared/utils/time';
-
-const PEOPLE_QUERY_KEY = ['people'] as const;
+import { useVisibleNow } from '../../shared/hooks/useVisibleNow';
+import { QUERY_KEYS } from '../../shared/api/queryKeys';
+import { keyNames, keyWarningOf } from './personKeys';
 
 const PHONE_LAYOUT = { identity: 'name', actions: ['actions'] } as const;
 
@@ -25,17 +27,55 @@ export const PeoplePage: React.FC = () => {
   const toast = useToast();
   const queryClient = useQueryClient();
   const canAdminister = useCan('administer');
-  const query = useQuery({ queryKey: PEOPLE_QUERY_KEY, queryFn: api.getPeople, staleTime: 10_000, meta: { silent: true } });
+  const query = useQuery({ queryKey: QUERY_KEYS.people, queryFn: api.getPeople, staleTime: 10_000, meta: { silent: true } });
   const change = useMutation({
-    mutationFn: ({ person, isDisabled }: { person: Person; isDisabled?: boolean }): Promise<unknown> => (
-      isDisabled === undefined ? api.deletePerson(person.id) : api.setPersonDisabled(person.id, isDisabled)
-    ),
+    mutationFn: (send: () => Promise<unknown>) => send(),
     onError: (error) => toast.error(t('people.change_failed', { err: describeError(error) })),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: PEOPLE_QUERY_KEY }),
+    onSettled: () => Promise.all([
+      queryClient.invalidateQueries({ queryKey: QUERY_KEYS.people }),
+      queryClient.invalidateQueries({ queryKey: QUERY_KEYS.clientKeysPrefix }),
+    ]),
   });
 
   const nameOf = (person: Person) => person.name || person.email || person.id;
   const isBlocked = query.isError && !query.data;
+  const nowMS = useVisibleNow();
+  const confirmChange = (send: () => Promise<unknown>) => change.mutateAsync(send).catch(() => undefined);
+
+  /** What a confirmation adds about the keys that end with it. */
+  const keysEnding = (person: Person, unread = t('people.keys_unread')) => {
+    if (person.keys === null) return unread;
+    return person.keys.length > 0 ? t('people.keys_stop', { names: keyNames(person.keys) }) : undefined;
+  };
+  const withKeys = (text: string, person: Person, unread?: string) => {
+    const keys = keysEnding(person, unread);
+    return keys ? <><p>{text}</p><p>{keys}</p></> : text;
+  };
+
+  const keysCell = (person: Person) => {
+    const warning = keyWarningOf(person, nowMS);
+    if (!warning) return person.keys === null ? '—' : <span className="tabular-nums">{person.keys.length}</span>;
+    const text = warning.kind === 'unread' ? t('people.keys_may_work')
+      : warning.kind === 'working' ? t('people.keys_still_work', { n: warning.count })
+        : t('people.no_sign_in_days', { n: warning.days });
+    return (
+      <div className="flex flex-wrap items-center gap-2">
+        <StatusLabel tone="warn">{text}</StatusLabel>
+        {canAdminister && (
+          <ConfirmAction
+            title={t('people.revoke_title', { name: nameOf(person) })}
+            description={keysEnding(person)}
+            confirmLabel={t('people.revoke_keys')}
+            isDanger
+            disabled={change.isPending}
+            onConfirm={() => confirmChange(() => api.revokePersonKeys(person.id))}
+          >
+            <Button variant="ghost" size="sm" disabled={change.isPending} aria-label={`${t('people.revoke_keys')}: ${nameOf(person)}`}>{t('people.revoke_keys')}</Button>
+          </ConfirmAction>
+        )}
+      </div>
+    );
+  };
 
   const columns: ColumnsType<Person> = [
     { key: 'name', title: t('people.col_name'), render: (_, person) => nameOf(person) },
@@ -55,6 +95,7 @@ export const PeoplePage: React.FC = () => {
         <StatusLabel tone={person.is_disabled ? 'warn' : 'success'}>{t(person.is_disabled ? 'people.disabled' : 'people.active')}</StatusLabel>
       ),
     },
+    { key: 'keys', title: t('people.col_keys'), width: 260, render: (_, person) => keysCell(person) },
   ];
   const actionColumns: ColumnsType<Person> = [
     {
@@ -72,27 +113,27 @@ export const PeoplePage: React.FC = () => {
               label={`${t('people.enable')}: ${nameOf(person)}`}
               tooltip={t('people.enable')}
               disabled={change.isPending}
-              onClick={() => change.mutate({ person, isDisabled: false })}
+              onClick={() => change.mutate(() => api.setPersonDisabled(person.id, false))}
             />
           ) : (
             <ConfirmAction
               title={t('people.disable_title', { name: nameOf(person) })}
-              description={t('people.disable_desc')}
+              description={withKeys(t('people.disable_desc'), person)}
               confirmLabel={t('people.disable')}
               isDanger
               disabled={change.isPending}
-              onConfirm={() => change.mutateAsync({ person, isDisabled: true }).catch(() => undefined)}
+              onConfirm={() => confirmChange(() => api.setPersonDisabled(person.id, true))}
             >
               <ToolButton variant="ghost" size="sm" icon={<StopOutlined />} disabled={change.isPending} label={`${t('people.disable')}: ${nameOf(person)}`} tooltip={t('people.disable')} />
             </ConfirmAction>
           )}
           <ConfirmAction
             title={t('people.delete_title', { name: nameOf(person) })}
-            description={t('people.delete_desc')}
+            description={withKeys(t('people.delete_desc'), person, t('people.keys_unread_delete'))}
             confirmLabel={t('common.delete')}
             isDanger
             disabled={change.isPending}
-            onConfirm={() => change.mutateAsync({ person }).catch(() => undefined)}
+            onConfirm={() => confirmChange(() => api.deletePerson(person.id))}
           >
             <ToolButton variant="ghost" size="sm" danger icon={<DeleteOutlined />} disabled={change.isPending} label={`${t('common.delete')}: ${nameOf(person)}`} tooltip={t('common.delete')} />
           </ConfirmAction>

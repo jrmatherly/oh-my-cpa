@@ -17,6 +17,8 @@ export interface ApiKeyRecord {
   alias?: string;
   aliasVersion: number;
   usage?: ClientKeyUsageItem;
+  /** Whose key it is, for a role that may read the people. */
+  ownerName?: string;
 }
 
 /**
@@ -39,6 +41,7 @@ export function buildKeyRecords(
       usageFingerprint,
       alias: item.alias || undefined,
       aliasVersion: item.alias_version,
+      ownerName: item.owner_name,
       usage: usageFingerprint ? usage?.[usageFingerprint] : undefined,
     };
   });

@@ -52,7 +52,7 @@ and the page lists up to 20 of the groups that the provider sent.
 | Client keys | Everything, with the raw key | Add, name, delete | Read masks |
 | Error text of requests and credentials | Yes | Yes | No, only the status |
 | Audit trail | Read and export | Read | Read and export |
-| People | Disable and delete | No | Read |
+| People | Disable, delete, and revoke their keys | No | Read |
 | OMC Settings, which apply to the whole install | Everything | All but updates, plugins, network and data retention | No |
 | Agent, Playground, logs, plugins, CPA configuration, backups, updates, joining the usage ranking | Yes | No | No |
 
@@ -85,9 +85,11 @@ own session. While that is open, the button can sign the same person in again wi
 ## Stored data
 
 The console stores the provider's address, the account's ID there, the name, the email, the role
-and the time of the last sign-in. It does not store groups or tokens. The email appears only on the People page.
+and the time of the last sign-in. For each client key of the person it stores a fingerprint and the
+time from which the key was theirs, also after the key is revoked. It does not store groups, tokens or
+the keys themselves. The email appears only on the People page.
 
-Deleting a person removes all of this. The audit trail keeps the name on past entries, and older
+Disabling or deleting a person revokes their client keys for good. Deleting also removes all of this. The audit trail keeps the name on past entries, and older
 backups still contain the person. Restoring one also restores its people, so somebody you
 disabled since then is enabled again.
 

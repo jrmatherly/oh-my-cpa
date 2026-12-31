@@ -10,7 +10,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-25-company-access-design.md`, phase 5 (sections "Own usage", "Own keys", "People" and "Roles").
 
-**Status:** proposed on 2026-12-30 and reviewed against the code the same day by two fresh reviewers. Their confirmed findings are in the text. The owner then asked for more research on the open questions and took its results as decisions. A third review the same day checked the plan with those decisions against the code and a real CPA, and corrected it. Task 1 is built. Tasks 2 to 8 are not.
+**Status:** proposed on 2026-12-30 and reviewed against the code the same day by two fresh reviewers. Their confirmed findings are in the text. The owner then asked for more research on the open questions and took its results as decisions. A third review the same day checked the plan with those decisions against the code and a real CPA, and corrected it. Task 1 is released in v1.13.1. Tasks 2 to 5 are built. Tasks 6 to 8 are not.
 
 ## The owner's decisions
 
@@ -39,7 +39,7 @@ O1 to O9 and D1 to D6 stand. The spec left these open. Settled 2026-12-30.
 On 2026-12-30, with v1.13.0 of the console and CPA v8.1.29, v8.1.38 and v8.1.41 (`private/own-keys/cpa-facts.mjs`). All three behave alike:
 
 - **The last key.** With one key configured, a request without a key or with a wrong one gets 401. After the last key was deleted in the console, requests without a key, with a made-up key and with the deleted key all got 200. The console gives no warning today, and an Operator may delete keys.
-- **Waiting for CPA.** The usual write answers in 1 to 4 ms, and the key then works or stops about 265 to 285 ms later. A write that waits (`X-OMC-Sync`) answers in 5 to 19 ms, and the change counts at once. Once, right after a restart of CPA, one request still met the state before the change, and two more runs did not repeat it.
+- **Waiting for CPA.** The usual write answers in 1 to 4 ms, and the key then works or stops about 265 to 285 ms later. A write that waits (`X-OMC-Sync`) answers in 5 to 19 ms, and the change then counts. Corrected on 2026-12-31 (`private/own-keys/lag.mjs`): CPA answers up to 7 ms before the new list counts, so a request in that moment still meets the old one.
 - **Several at once.** Eight creations that waited took 8 to 68 ms, and all eight keys were there.
 - **Open connections.** Read in CPA v8.1.41: it checks the key again before each turn on a WebSocket. An answer that is already on its way finishes.
 
@@ -56,13 +56,15 @@ Read in the code:
 - **`Service.Notify` does more than a key change needs.** It also starts a price sync and a refresh of the model catalog, which the key page does not.
 - **`operations` writes no audit events.** The handlers do, and the attempt must name its target before anything changes.
 - **A busy write gate answers as an outage.** `Service.lock` returns a plain `write_busy` error, which `writeCPAFacadeError` turns into 502 `cpa_unavailable`.
-- **A filter takes at most 256 values** (`MaxUsageEventFilterValues`), and a longer list is an error.
+- **A filter takes at most 256 values** (`MaxUsageEventFilterValues`), and a longer list is an error. A person keeps every key they ever had, so after 200 newer ones the usage of an older key leaves their page.
 
 ## Where this plan differs from the spec
 
 - **Working keys are not stored.** The row holds the fingerprints. Whether a key still works comes from CPA's own list, so a key that somebody deletes on the key page, in `config.yaml` or by restoring a backup is never shown wrongly.
 - **The owner is recorded before CPA gets the key.** The spec wants the opposite order, so that nobody sees a key that never works. The list of working keys comes from CPA, so that cannot happen here. In return, no key can work without an owner, also after a crash.
 - **Assigning is for Admins** (E2), and only for a key without an owner. Whoever created a key knows its text, so a key does not move from one person to another.
+- **An owner can be taken away.** An Admin needs this to undo a wrong assignment. The key then keeps working when the person loses access, and the dialog says so.
+- **An Operator still reads the audit log.** It names who created a key, as it names every actor. E2 hides the owner on the key page.
 - **No version in a write yet.** Adding and removing a fingerprint are single changes under the lock of `People`, and none overwrites another. Editing a person's fields still has no route.
 
 ## Global Constraints
@@ -154,7 +156,7 @@ pnpm exec vitest run --config apps/web/vitest.config.ts api-keys
 - [x] **Step 3: Implement.** Call it in two places: in the branch of `deleteClientAPIKey` that uses the state coordinator, and in `Service.DeleteKey`, which the other branch and the agent use. Each names the key without waiting for the outcome of its write, because CPA may hold the key although its answer was lost. A failed alias is logged and does not fail the deletion. An install that has no key today is left alone, because only a deletion calls this. The Admin-only ways to write the whole configuration (its page, its source, a restored copy and plugin pages) stay unguarded, because there the empty list is what the Admin wrote.
 - [x] **Step 4: Say it.** `keys.delete_confirm_desc` gains: "If this is the last key, a random one replaces it, so CPA stays closed." `docs/operate/keys.md` gains a section "Client keys" that says the same, and that an empty list in the configuration opens CPA to everybody who reaches it. `docs/install/compose.md` tells the reader to create the first key before they publish CPA's port.
 - [x] **Step 5: Run** the commands of Step 2, then `go test -short ./...` and `pnpm test:fast`. Expected: pass. Then run `private/own-keys/cpa-facts.mjs` against the new binary: after the last deletion, a request without a key gets 401.
-- [ ] **Step 6: Commit** when approved.
+- [x] **Step 6: Commit** when approved.
 
 ---
 
@@ -191,7 +193,7 @@ func (p *People) RemoveCaller(ctx context.Context, key string) error
 var ErrCallerInvalid, ErrCallerOwned error
 ```
 
-- [ ] **Step 1: Write the failing test**, `TestCallers`:
+- [x] **Step 1: Write the failing test**, `TestCallers`:
 
   | Case | Expected |
   | --- | --- |
@@ -206,14 +208,14 @@ var ErrCallerInvalid, ErrCallerOwned error
 
   `TestPeopleStayOutOfPreferences` also covers a person with callers.
 
-- [ ] **Step 2: Run it and see it fail**
+- [x] **Step 2: Run it and see it fail**
 
 ```bash
 go test -short ./internal/access ./internal/repository -run 'Caller|People'
 ```
 
-- [ ] **Step 3: Implement.** A valid key starts with `hmac:` and is not `hmac:none`. `CallerKeys` leaves out what is not valid.
-- [ ] **Step 4: Run** the command of Step 2 again. Expected: pass.
+- [x] **Step 3: Implement.** A valid key starts with `hmac:` and is not `hmac:none`. `CallerKeys` leaves out what is not valid.
+- [x] **Step 4: Run** the command of Step 2 again. Expected: pass.
 - [ ] **Step 5: Commit** when approved: `feat(api): record which keys belong to whom`
 
 ### Task 3: Own usage
@@ -233,7 +235,7 @@ go test -short ./internal/access ./internal/repository -run 'Caller|People'
 
 An item holds `request_id, timestamp_ms, model, failed, fail_status_code, input_tokens, output_tokens, cached_tokens, total_tokens, cost_usd, latency_ms, key_id, key_name` and nothing else. The preset is `24h`, `7d` or `30d`, and anything else gives 400. There is no route for one request.
 
-- [ ] **Step 1: Write the failing test**, `TestOwnUsage`. Seed records of person A, of person B, and of a key without an owner. Each has its own model, key, account, credential, client address and error text.
+- [x] **Step 1: Write the failing test**, `TestOwnUsage`. Seed records of person A, of person B, and of a key without an owner. Each has its own model, key, account, credential, client address and error text.
 
   - A's usage and requests hold A's three records and none of the others' values.
   - A person without a key gets zero totals and empty lists.
@@ -243,15 +245,15 @@ An item holds `request_id, timestamp_ms, model, failed, fail_status_code, input_
   - The management key gets 403 `person_required`. Without a session it is 401.
   - A disabled person's next request gets 401.
 
-- [ ] **Step 2: Write the second failing test**, `TestAUserReadsNothingOfAnotherPerson`. For each entry of `rolePolicy`, call the route through the real router as a User. Everything outside this list gives 403 `role_forbidden`, and the list is part of the test: the public routes, the routes under `/api/v1/me`, `GET /api/v1/preferences`, `GET /api/v1/preferences/{key}` and `GET /api/v1/exchange-rates`. Task 6 opens the last three. Until then the test expects 403 for them.
-- [ ] **Step 3: Run them and see them fail**
+- [x] **Step 2: Write the second failing test**, `TestAUserReadsNothingOfAnotherPerson`. For each entry of `rolePolicy`, call the route through the real router as a User. Everything outside this list gives 403 `role_forbidden`, and the list is part of the test: the public routes, the routes under `/api/v1/me`, `GET /api/v1/preferences`, `GET /api/v1/preferences/{key}` and `GET /api/v1/exchange-rates`. Task 6 opens the last three. Until then the test expects 403 for them.
+- [x] **Step 3: Run them and see them fail**
 
 ```bash
 go test -short ./internal/api -run 'Own|AUser|RoleGuard|RolePolicy'
 ```
 
-- [ ] **Step 4: Implement.** Use `QueryUsageFacts` with `Filters: {UsageDimensionKey: person.CallerKeys()}`, and `ListUsageEvents` with `APIGroupKeys: person.CallerKeys()`. Copy into the reply's own types and never embed `UsageEventRow`. `key_id` is the fingerprint, and `key_name` comes from `ClientKeyAliasesFor`.
-- [ ] **Step 5: Run** the command of Step 3, then `pnpm openapi:generate` and `go test -short ./internal/api`. Expected: pass.
+- [x] **Step 4: Implement.** Use `QueryUsageFacts` with `Filters: {UsageDimensionKey: person.CallerKeys()}`, and `ListUsageEvents` with `APIGroupKeys: person.CallerKeys()`. Copy into the reply's own types and never embed `UsageEventRow`. `key_id` is the fingerprint, and `key_name` comes from `ClientKeyAliasesFor`.
+- [x] **Step 5: Run** the command of Step 3, then `pnpm openapi:generate` and `go test -short ./internal/api`. Expected: pass.
 - [ ] **Step 6: Commit** when approved: `feat(api): show people their own usage`
 
 ### Task 4: Own keys
@@ -280,7 +282,8 @@ func NewClientKey() string
 func (s *Service) CreateOwnKey(ctx context.Context, people *access.People, personID, name, secret string) (OwnKey, error)
 func (s *Service) RevokeOwnKey(ctx context.Context, people *access.People, personID, keyID string) error
 // RevokeKeysOf does nothing, and does not ask CPA, for somebody unknown or without keys.
-func (s *Service) RevokeKeysOf(ctx context.Context, people *access.People, personID string) error
+// The number is how many worked, for the audit event.
+func (s *Service) RevokeKeysOf(ctx context.Context, people *access.People, personID string) (int, error)
 
 var ErrOwnKeyLimit, ErrOwnKeyMissing error
 ```
@@ -291,7 +294,7 @@ var ErrOwnKeyLimit, ErrOwnKeyMissing error
 | `POST /api/v1/me/keys` with `{name}` | `accessOwn` | 201 `{secret, key}`. 400 for a missing or bad name, 409 `own_key_limit`, 502 when CPA refuses, 503 `write_busy` when another write holds the gate |
 | `DELETE /api/v1/me/keys/{id}` | `accessOwn` | 204. 404 for a key that is unknown or not theirs, 502 and 503 as above |
 
-- [ ] **Step 1: Write the failing tests.** `own_keys_test.go` needs one small fake CPA that keeps a list of keys and can refuse a write, lose an answer or stop. For the API tests, `startProviderTestServer` already keeps `clientKeys`. A test that also has a waiting change of the key page needs `configFixtureCPA`, whose revision follows its content.
+- [x] **Step 1: Write the failing tests.** `own_keys_test.go` needs one small fake CPA that keeps a list of keys and can refuse a write, lose an answer or stop. For the API tests, `startProviderTestServer` already keeps `clientKeys`. A test that also has a waiting change of the key page needs `configFixtureCPA`, whose revision follows its content.
 
   | Case | Expected |
   | --- | --- |
@@ -312,22 +315,22 @@ var ErrOwnKeyLimit, ErrOwnKeyMissing error
 
   The secret is in the reply of the create and nowhere else: not in the audit events, the log, or any later reply.
 
-- [ ] **Step 2: Write the failing test for the backups**, `TestOwnKeyBackupsDoNotDisplaceOthers`: 20 copies with the reason `config_source`, then 30 with `own_keys`. All 20 are still there, with the newest 5 of the others.
-- [ ] **Step 3: Run them and see them fail**
+- [x] **Step 2: Write the failing test for the backups**, `TestOwnKeyBackupsDoNotDisplaceOthers`: 20 copies with the reason `config_source`, then 30 with `own_keys`. All 20 are still there, with the newest 5 of the others.
+- [x] **Step 3: Run them and see them fail**
 
 ```bash
 go test -short ./internal/operations ./internal/api ./internal/repository -run 'OwnKey|Own'
 ```
 
-- [ ] **Step 4: Implement.** Everything after the audit event runs between `s.lock` and its release, in one hold. After the lock, continue on `context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)`, so that a closed browser ends nothing halfway, and set the backup reason only then. The order of a create is: read the keys, check the limit, `AddCaller`, write to CPA, store the alias. When the write fails, read the keys again, take the new one out if it is there, and call `RemoveCaller` only if CPA surely does not have it.
+- [x] **Step 4: Implement.** Everything after the audit event runs between `s.lock` and its release, in one hold. After the lock, continue on `context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)`, so that a closed browser ends nothing halfway, and set the backup reason only then. The order of a create is: read the keys, check the limit, `AddCaller`, write to CPA, store the alias. When the write fails, read the keys again, take the new one out if it is there, and call `RemoveCaller` only if CPA surely does not have it.
 
   `OwnKeys` reads `s.ClientAPIKeys`, the list in memory, as `ListModelSquare` does, so that an open page does not ask CPA once a minute. Under the lock, read CPA itself. After every change, also a failed one, the handler calls `invalidateClientKeyCatalog` and `invalidateCoordinator("management-client-keys", "management-config")`, and not `Notify`.
 
   Fingerprint CPA's keys with `security.Fingerprint(s.Cipher, repository.UsageClientKeyPurpose, key)`. `UsageClientKeyFingerprint` returns a text that starts with `hmac:` unchanged. The new reason is `BackupReasonOwnKeys = "own_keys"`, and `pruneConfigBackups` counts it apart, with 5 copies. The configuration page names it "A person's key change". The audit actions are `api_key.create` and `api_key.delete`, as today, with the fingerprint as target and `own: true` in the details.
-- [ ] **Step 5: Keep the other users of client keys right**, each with a failing test first.
+- [x] **Step 5: Keep the other users of client keys right**, each with a failing test first.
   - A key that belongs to somebody other than the actor counts as missing: the Playground answers 409 `client_key_missing`, and the agent fails with `resource_missing`. The check stands in `clientKeyForResolution`, which both Playground routes use, and in `inferenceClient`, outside the cache of `cachedClientKeyForResolution`. Task 5 takes these keys out of the two pickers, because the list has no owners before that.
   - `secret_provision` and `resource_delete` work with 101 client keys. `ListKeys` refuses more than 100, which eleven people with 10 keys reach. Only the two previews and one performance test call it, and none returns the list, so delete the limit.
-- [ ] **Step 6: Run** the command of Step 3, then `go test -race -short ./internal/operations ./internal/access` and `pnpm openapi:generate`. Expected: pass.
+- [x] **Step 6: Run** the command of Step 3, then `go test -race -short ./internal/operations ./internal/access` and `pnpm openapi:generate`. Expected: pass.
 - [ ] **Step 7: Commit** when approved: `feat(api): let people create and revoke their own keys`
 
 ### Task 5: Keys end with the person
@@ -347,16 +350,16 @@ go test -short ./internal/operations ./internal/api ./internal/repository -run '
 | `PUT /api/v1/management/client-key-owners` with `{key_fingerprint, person_id}` | `accessAdmin` | new. An empty `person_id` takes the owner away. 404 for an unknown person. 409 for a key that CPA does not have or that has an owner, and for somebody who is disabled or has no role |
 | `GET /api/v1/management/api-keys` | `accessRead` | each key gains `owner_id`, `owner_name` and `is_owned_by_other`, for an Admin and an Auditor. The last one compares the owner with the actor, because the pages do not know the person's ID |
 
-- [ ] **Step 1: Write the failing Go tests.** Disabling removes the person's sessions first and their keys second, and leaves everybody else's keys. When CPA refuses the write, the person is disabled and the reply names their two working keys. When CPA cannot be read, `keys` is `null`. In both cases `revoke-keys` finishes the work later. Enabling again brings no key back. After an assignment, the person's own usage includes the key's past records. An Operator's list of keys holds no owner. For an Admin who signed in, `is_owned_by_other` is false for their own key and for one without an owner; with the management key it is true for every owned key. Replacing the text of an owned key leaves the new key without an owner. `TestPeopleRoutes` still passes as it is: it deletes a person twice, without a CPA. Each route records `person.disable`, `person.delete`, `person.revoke_keys` or `client_key.assign`, with the ID as target and the number of keys. An Operator gets 403 on all four writes.
-- [ ] **Step 2: Run them and see them fail**
+- [x] **Step 1: Write the failing Go tests.** Disabling removes the person's sessions first and their keys second, and leaves everybody else's keys. When CPA refuses the write, the person is disabled and the reply names their two working keys. When CPA cannot be read, `keys` is `null`. In both cases `revoke-keys` finishes the work later. Enabling again brings no key back. After an assignment, the person's own usage includes the key's past records. An Operator's list of keys holds no owner. For an Admin who signed in, `is_owned_by_other` is false for their own key and for one without an owner; with the management key it is true for every owned key. Replacing the text of an owned key leaves the new key without an owner. `TestPeopleRoutes` still passes as it is: it deletes a person twice, without a CPA. Each route records `person.disable`, `person.delete`, `person.revoke_keys` or `client_key.assign`, with the ID as target and the number of keys. An Operator gets 403 on all four writes.
+- [x] **Step 2: Run them and see them fail**
 
 ```bash
 go test -short ./internal/api -run 'People|Person|ClientKey'
 ```
 
-- [ ] **Step 3: Implement the routes.**
-- [ ] **Step 4: Write the failing component tests.** The confirmation of a disable and of a delete lists the names of the keys that stop working, and says that services which use them stop too. A disabled person, or one without a role, whose keys still work shows a warning with their number and a "Revoke keys" button. When `keys` is `null` for a disabled person, the warning says that their keys may still work. Somebody with working keys whose last sign-in is 90 days ago or more shows "No sign-in for {n} days" with the same button, and with 89 days they do not. The dialog that assigns a key says that the person will see all past requests of this key, also those of others who used it. The key page shows the owner's name, and only an Admin gets "Assign to a person". The key pickers of the Playground and the agent leave out keys with `is_owned_by_other`, and a stored choice of such a key falls back as it does for a deleted key.
-- [ ] **Step 5: Implement the pages**, then run `go test -short ./...`, `pnpm test:frontend` and `pnpm openapi:generate`. Expected: pass.
+- [x] **Step 3: Implement the routes.**
+- [x] **Step 4: Write the failing component tests.** The confirmation of a disable and of a delete lists the names of the keys that stop working, and says that services which use them stop too. A disabled person, or one without a role, whose keys still work shows a warning with their number and a "Revoke keys" button. When `keys` is `null` for a disabled person, the warning says that their keys may still work. Somebody with working keys whose last sign-in is 90 days ago or more shows "No sign-in for {n} days" with the same button, and with 89 days they do not. The dialog that assigns a key says that the person will see all past requests of this key, also those of others who used it. The key page shows the owner's name, and only an Admin gets "Assign to a person". The key pickers of the Playground and the agent leave out keys with `is_owned_by_other`, and a stored choice of such a key falls back as it does for a deleted key.
+- [x] **Step 5: Implement the pages**, then run `go test -short ./...`, `pnpm test:frontend` and `pnpm openapi:generate`. Expected: pass.
 - [ ] **Step 6: Commit** when approved: `feat(web): end a person's keys with their access`
 
 ---
@@ -426,7 +429,7 @@ pnpm exec vitest run --config apps/web/vitest.config.ts my-usage sidebar-nav
 - Modify: `scripts/dev/fake-oidc.mjs` (a person `user` in the group `omc-users`), `scripts/acceptance/roles.mjs`, `scripts/verify/browser-acceptance.mjs`, `docs/operate/company-sign-in.md`, `docs/operate/keys.md`, `docs/dev/architecture.md`, `docs/dev/domain-language.md`, the spec, `deviations.md`
 
 - [ ] **Step 1: Add the User to the acceptance run.** Sign in as the User, sweep every console address, and check that the page source and every reply hold nothing of the seeded data of others. No request of the page gets 403. Create a key, and `/v1/models` of the fake CPA accepts it. Seed one record with its fingerprint, and it is on the page. Revoke the key, and `/v1/models` gives 401. The fake CPA records no usage, so Step 2 covers the whole path.
-- [ ] **Step 2: Test it against a real CPA, v8.1.38 and the newest version**, with a second script in `private/own-keys/`: two Users, one key each, and one request each through a fake upstream. Each sees their own request alone. Disable one, and their key gets 401 at once while the other's works. Revoke the last key, and a request without a key gets 401.
+- [ ] **Step 2: Test it against a real CPA, v8.1.38 and the newest version**, with a second script in `private/own-keys/`: two Users, one key each, and one request each through a fake upstream. Each sees their own request alone. Disable one, and their key gets 401 within milliseconds while the other's works. Revoke the last key, and a request without a key gets 401.
 - [ ] **Step 3: Repeat the sign-in in Safari, Firefox and WebKit** with the User added to `private/company-sign-in/safari.mjs` and `engines.mjs`.
 - [ ] **Step 4: Write the guide**: the User row in the table of roles, `OMCPA_OIDC_USER_GROUPS`, the limits, and these points:
   - Whoever loses their groups or their account at the provider keeps working keys until an Admin disables them. The console asks the provider only at a sign-in. Make disabling the person on the People page a step of how your company handles somebody who leaves.

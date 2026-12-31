@@ -44,6 +44,15 @@
   font-size: var(--text-caption);
 }
 
+.owner {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--text-caption);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .secret-headline {
   color: var(--fg);
   font-size: var(--text-body);

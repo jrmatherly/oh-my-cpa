@@ -42,7 +42,7 @@ import type { GatewayModelItem } from '../../shared/types/gatewayModels';
 import { DEFAULT_INFERENCE_ENDPOINT, parseInferenceEndpoint } from '../../shared/types/inferenceEndpoints';
 import type { InferenceEndpoint } from '../../shared/types/inferenceEndpoints';
 import { referenceContextWindow } from '../../shared/types/modelSquare';
-import type { ClientAPIKeyItem } from '../../shared/types/providers';
+import { usableClientKeys, type ClientAPIKeyItem } from '../../shared/types/providers';
 import { useTokenDisplayStyle } from '../../shared/types/tokenDisplayContext';
 import { saveBlob } from '../../shared/utils/download';
 import { createNamedLoader, lazyRoute } from '../../shared/utils/routeLoader';
@@ -95,6 +95,11 @@ const loadCapabilityDirectory = createNamedLoader(() => import('./CapabilityDire
 const loadExternalAgentGuide = createNamedLoader(() => import('./ExternalAgentGuide'), 'ExternalAgentGuide');
 const CapabilityDirectory = lazyRoute(loadCapabilityDirectory);
 const ExternalAgentGuide = lazyRoute(loadExternalAgentGuide);
+
+/** Module-level so the selection is not re-run on every render of the page. */
+function selectUsableKeys(response: Awaited<ReturnType<typeof api.getClientAPIKeys>>) {
+  return { ...response, keys: usableClientKeys(response.keys) };
+}
 
 const NO_KEYS: ClientAPIKeyItem[] = [];
 const NO_MODELS: GatewayModelItem[] = [];
@@ -182,7 +187,7 @@ export function AgentPage() {
   const session = useQuery({ queryKey: ['agent-session'], queryFn: ({ signal }) => getSession(signal), subscribed: isPollingActive });
   const capabilities = useQuery({ queryKey: ['capabilities'], queryFn: ({ signal }) => getCapabilities(signal), subscribed: isPollingActive });
   // The console's own key list entry, so creating a key on the key page refreshes this selector.
-  const keys = useQuery({ queryKey: ['management-client-keys'], queryFn: () => api.getClientAPIKeys(), subscribed: isPollingActive });
+  const keys = useQuery({ queryKey: ['management-client-keys'], queryFn: () => api.getClientAPIKeys(), select: selectUsableKeys, subscribed: isPollingActive });
   // Shared with the model directory page's cache, for the context window and the picker's facts.
   const reference = useQuery({ queryKey: QUERY_KEYS.modelSquare, queryFn: () => api.getModelSquare(), staleTime: 30_000, subscribed: isPollingActive });
   const directory = useQuery({

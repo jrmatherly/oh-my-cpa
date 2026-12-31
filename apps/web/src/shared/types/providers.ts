@@ -20,6 +20,16 @@ export interface ClientAPIKeyItem {
   alias?: string;
   /** Version a rename must cite; 0 when no alias exists. */
   alias_version: number;
+  /** Whose key it is; absent for a key without an owner, and for an Operator. */
+  owner_id?: string;
+  owner_name?: string;
+  /** The key belongs to a person other than the one who is signed in. */
+  is_owned_by_other?: boolean;
+}
+
+/** The keys this browser may send requests with. A request counts as the key's owner's. */
+export function usableClientKeys(keys: readonly ClientAPIKeyItem[]): ClientAPIKeyItem[] {
+  return keys.filter((key) => Boolean(key.usage_fingerprint) && !key.is_owned_by_other);
 }
 
 /** One key's observed traffic within the queried window. */

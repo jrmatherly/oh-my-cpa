@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeAll, afterAll, expect, it } from 'vitest';
 import { ApiKeysPage } from '../src/features/keys/ApiKeysPage';
@@ -14,6 +14,7 @@ afterAll(() => { delete rollingElement.willUpdate; delete rollingElement.didUpda
 it('keeps a new key in reach of an Operator when only its name failed to save', async () => {
   setRole('operator');
   const api = installOmcApi();
+  api.on('GET', '/management/people', () => ({ people: [] }));
   let keys: object[] = [];
   api.on('GET', '/management/api-keys', () => ({ keys, total: keys.length }));
   api.on('GET', /^\/management\/client-key-usage/, () => ({ usage: [] }));
@@ -40,6 +41,7 @@ it('keeps a new key in reach of an Operator when only its name failed to save', 
 it('names the key that was opened when another key has the same mask', async () => {
   setRole('operator');
   const api = installOmcApi();
+  api.on('GET', '/management/people', () => ({ people: [] }));
   const keys = [0, 1].map((index) => ({ index, key: '••••', fingerprint: `fp-${index}`, usage_fingerprint: `use-${index}`, alias: `Key ${index}`, length: 4, alias_version: 1 }));
   api.on('GET', '/management/api-keys', () => ({ keys, total: 2 }));
   api.on('GET', /^\/management\/client-key-usage/, () => ({ usage: [] }));
@@ -58,6 +60,7 @@ const OPEN_GATEWAY = 'CPA has no client key. Unless a plugin checks requests, an
 it('warns that CPA is open only while CPA really has no key', async () => {
   setRole('admin');
   const api = installOmcApi();
+  api.on('GET', '/management/people', () => ({ people: [] }));
   let keys: object[] = [];
   api.on('GET', '/management/api-keys', () => ({ keys, total: keys.length }));
   api.on('GET', /^\/management\/client-key-usage/, () => ({ usage: [] }));
@@ -91,9 +94,57 @@ it('warns that CPA is open only while CPA really has no key', async () => {
 it('does not call CPA open when its keys could not be read', async () => {
   setRole('admin');
   const api = installOmcApi();
+  api.on('GET', '/management/people', () => ({ people: [] }));
   api.on('GET', '/management/api-keys', () => json({ error: 'CPA is down' }, 502));
   api.on('GET', /^\/management\/client-key-usage/, () => ({ usage: [] }));
   renderWithOmc(<MemoryRouter><ApiKeysPage /></MemoryRouter>);
   await screen.findByText('Failed to load configuration baseline');
   expect(screen.queryByText(OPEN_GATEWAY)).toBeNull();
+});
+
+const person = (id: string, name: string, state: object = {}) => ({ id, name, role: 'user', is_disabled: false, last_sign_in_ms: 1, keys: [], ...state });
+const ownedKeys = [
+  { index: 0, key: 'sk-shared', fingerprint: 'fp-0', usage_fingerprint: 'use-0', alias: 'Shared', length: 9, alias_version: 1 },
+  { index: 1, key: 'sk-owned', fingerprint: 'fp-1', usage_fingerprint: 'use-1', alias: 'Owned', length: 8, alias_version: 1, owner_id: 'p-1', owner_name: 'Ana', is_owned_by_other: true },
+];
+
+it('names the owner of a key and lets an Admin set or remove one', async () => {
+  setRole('admin');
+  const api = installOmcApi();
+  api.on('GET', '/management/api-keys', () => ({ keys: ownedKeys, total: 2 }));
+  api.on('GET', /^\/management\/client-key-usage/, () => ({ usage: [] }));
+  api.on('GET', '/management/people', () => ({ people: [person('p-1', 'Ana'), person('p-2', 'Ben', { is_disabled: true }), person('p-3', 'Cleo', { role: undefined })] }));
+  api.on('PUT', '/management/client-key-owners', () => new Response(null, { status: 204 }));
+  renderWithOmc(<MemoryRouter><ApiKeysPage /></MemoryRouter>);
+
+  expect(await screen.findByText('Belongs to Ana')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Assign to a person: Owned' })).toBeNull();
+  fireEvent.click(await screen.findByRole('button', { name: 'Assign to a person: Shared' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Assign Shared to a person' });
+  expect(dialog.textContent).toContain('all past requests of this key, also those of others who used it');
+  fireEvent.click(within(dialog).getByRole('combobox', { name: 'Person' }));
+  const options = await screen.findAllByRole('option');
+  expect(options.map((option) => option.textContent)).toEqual(['Ana']);
+  fireEvent.click(options[0]);
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Assign' }));
+  await waitFor(() => expect(api.writes('/management/client-key-owners')[0]?.body).toEqual({ key_fingerprint: 'use-0', person_id: 'p-1' }));
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Remove the owner: Owned' }));
+  fireEvent.click(within(await screen.findByRole('dialog', { name: 'Remove the owner of this key?' })).getByRole('button', { name: 'Remove the owner' }));
+  await waitFor(() => expect(api.writes('/management/client-key-owners')[1]?.body).toEqual({ key_fingerprint: 'use-1', person_id: '' }));
+});
+
+it('offers no owner without people, and none to an Auditor', async () => {
+  for (const [role, people] of [['admin', []], ['auditor', [person('p-1', 'Ana')]]] as const) {
+    setRole(role);
+    const api = installOmcApi();
+    api.on('GET', '/management/api-keys', () => ({ keys: ownedKeys, total: 2 }));
+    api.on('GET', /^\/management\/client-key-usage/, () => ({ usage: [] }));
+    api.on('GET', '/management/people', () => ({ people }));
+    const page = renderWithOmc(<MemoryRouter><ApiKeysPage /></MemoryRouter>);
+    await screen.findByText('Belongs to Ana');
+    await waitFor(() => expect(api.requests.some((request) => request.path === '/management/people')).toBe(role === 'admin'));
+    expect(screen.queryByRole('button', { name: /Assign to a person/ })).toBeNull();
+    page.unmount();
+  }
 });

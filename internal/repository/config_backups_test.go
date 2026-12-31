@@ -170,3 +170,35 @@ func TestConfigBackupDeleteRemovesOneCopy(t *testing.T) {
 		t.Fatalf("load after delete err = %v", err)
 	}
 }
+
+func TestOwnKeyBackupsDoNotDisplaceOthers(t *testing.T) {
+	t.Parallel()
+	repo, cipher := testRepository(t)
+	store := ConfigBackupStore{Repo: repo, Cipher: cipher}
+	save := func(count int, reason string) {
+		t.Helper()
+		for index := range count {
+			input := v8Backup("http://gateway.test", "config-version: 8\n# "+reason+strings.Repeat("x", index)+"\n")
+			input.Reason = reason
+			if _, _, err := store.Save(t.Context(), input, time.UnixMilli(int64(index))); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	save(20, "config_source")
+	save(30, "own_keys")
+	backups, err := store.List(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept := map[string]int{}
+	for _, backup := range backups {
+		kept[backup.Reason]++
+	}
+	if len(kept) != 2 || kept["config_source"] != 20 || kept["own_keys"] != 5 {
+		t.Errorf("kept %v", kept)
+	}
+	if backups[0].CreatedAtMS != 29 || backups[4].CreatedAtMS != 25 {
+		t.Errorf("the newest are not kept: %+v", backups[:5])
+	}
+}

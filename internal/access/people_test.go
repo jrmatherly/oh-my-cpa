@@ -3,7 +3,9 @@ package access
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -87,7 +89,7 @@ func TestPeople(t *testing.T) {
 	t.Run("a sign-in stores the person and names the actor", func(t *testing.T) {
 		people := newPeopleFixture(t)
 		stored, startedAt := people.signIn(ana)
-		if stored.ID != PersonID(ana.Issuer, ana.Subject) || len(stored.ID) != 32 || stored.LastSignInMS != startedAt || people.store.people[stored.ID] != stored {
+		if stored.ID != PersonID(ana.Issuer, ana.Subject) || len(stored.ID) != 32 || stored.LastSignInMS != startedAt || !reflect.DeepEqual(people.store.people[stored.ID], stored) {
 			t.Fatalf("stored %+v, returned %+v", people.store.people, stored)
 		}
 		if actor, ok := people.Actor(stored.ID, startedAt, ""); !ok || actor != (Actor{Kind: KindPerson, ID: stored.ID, Role: RoleOperator, Name: "Ana"}) {
@@ -154,7 +156,7 @@ func TestPeople(t *testing.T) {
 			t.Fatal(err)
 		}
 		people.clock = people.clock.Add(time.Minute)
-		if twice, err := people.SetDisabled(ctx, stored.ID, true); err != nil || twice != once {
+		if twice, err := people.SetDisabled(ctx, stored.ID, true); err != nil || !reflect.DeepEqual(twice, once) {
 			t.Fatalf("disabled twice: %+v, %v; want %+v", twice, err, once)
 		}
 		for range 2 {
@@ -240,6 +242,119 @@ func TestPeople(t *testing.T) {
 		close(people.store.release)
 		if err := <-done; err != nil {
 			t.Fatal(err)
+		}
+	})
+}
+
+func TestCallers(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	ana := Person{Issuer: "https://id.example", Subject: "1", Name: "Ana", Role: RoleUser}
+	ben := Person{Issuer: "https://id.example", Subject: "2", Name: "Ben", Role: RoleUser}
+	nobody := []string{"hmac:none"}
+
+	t.Run("a person without a valid key matches no record", func(t *testing.T) {
+		for _, callers := range [][]Caller{nil, {}, {{Key: " "}}, {{Key: ""}, {Key: "hmac:none"}, {Key: "unknown"}}} {
+			if keys := (Person{Callers: callers}).CallerKeys(); !slices.Equal(keys, nobody) {
+				t.Errorf("%v gave %q", callers, keys)
+			}
+		}
+	})
+
+	t.Run("a sign-in keeps the keys", func(t *testing.T) {
+		people := newPeopleFixture(t)
+		stored, _ := people.signIn(ana)
+		if err := people.AddCaller(ctx, stored.ID, "hmac:a"); err != nil {
+			t.Fatal(err)
+		}
+		want := []Caller{{Key: "hmac:a", SinceMS: people.clock.UnixMilli()}}
+		changed := ana
+		changed.Name, changed.Role, changed.Settings = "Ana B", RoleAuditor, "other"
+		again, _ := people.signIn(changed)
+		withoutRole := ana
+		withoutRole.Role = ""
+		if _, err := people.SignIn(ctx, withoutRole, nil); !errors.Is(err, ErrNoRole) {
+			t.Fatal(err)
+		}
+		after, _ := people.Person(stored.ID)
+		if !reflect.DeepEqual(again.Callers, want) || !reflect.DeepEqual(after.Callers, want) || after.Role != "" {
+			t.Fatalf("after a sign-in %+v, after one without a role %+v; want %+v", again.Callers, after, want)
+		}
+		if !reflect.DeepEqual(people.store.people[stored.ID].Callers, want) {
+			t.Fatal("the store lost the keys")
+		}
+	})
+
+	t.Run("who can get a key", func(t *testing.T) {
+		people := newPeopleFixture(t)
+		first, _ := people.signIn(ana)
+		second, _ := people.signIn(ben)
+		if err := people.AddCaller(ctx, "unknown", "hmac:a"); !errors.Is(err, ErrPersonNotFound) {
+			t.Errorf("unknown person: %v", err)
+		}
+		for _, key := range []string{"", "unknown", "[redacted]", "hmac:none", "hmac:", "sk-raw"} {
+			if err := people.AddCaller(ctx, first.ID, key); !errors.Is(err, ErrCallerInvalid) {
+				t.Errorf("key %q: %v", key, err)
+			}
+		}
+		if err := people.AddCaller(ctx, first.ID, "hmac:a"); err != nil {
+			t.Fatal(err)
+		}
+		if err := people.AddCaller(ctx, second.ID, "hmac:a"); !errors.Is(err, ErrCallerOwned) {
+			t.Errorf("a key of somebody else: %v", err)
+		}
+		if owner, ok := people.OwnerOf("hmac:a"); !ok || owner.ID != first.ID {
+			t.Errorf("owner %+v, %t", owner, ok)
+		}
+		if other, _ := people.Person(second.ID); len(other.Callers) != 0 {
+			t.Errorf("the other person got %+v", other.Callers)
+		}
+
+		if err := people.RemoveCaller(ctx, "hmac:a"); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := people.OwnerOf("hmac:a"); ok {
+			t.Error("a removed key has an owner")
+		}
+		if err := people.RemoveCaller(ctx, "hmac:a"); err != nil {
+			t.Errorf("removing a key without an owner: %v", err)
+		}
+		if err := people.AddCaller(ctx, second.ID, "hmac:a"); err != nil {
+			t.Fatal(err)
+		}
+		if owner, _ := people.OwnerOf("hmac:a"); owner.ID != second.ID {
+			t.Errorf("new owner %+v", owner)
+		}
+
+		if _, err := people.SetDisabled(ctx, first.ID, true); err != nil {
+			t.Fatal(err)
+		}
+		if err := people.AddCaller(ctx, first.ID, "hmac:b"); !errors.Is(err, ErrPersonDisabled) {
+			t.Errorf("disabled person: %v", err)
+		}
+		withoutRole := ben
+		withoutRole.Role = ""
+		_, _ = people.SignIn(ctx, withoutRole, nil)
+		if err := people.AddCaller(ctx, second.ID, "hmac:b"); !errors.Is(err, ErrNoRole) {
+			t.Errorf("person without a role: %v", err)
+		}
+	})
+
+	t.Run("only the newest 200 keys filter usage", func(t *testing.T) {
+		people := newPeopleFixture(t)
+		stored, _ := people.signIn(ana)
+		for index := range 201 {
+			if err := people.AddCaller(ctx, stored.ID, fmt.Sprintf("hmac:%d", index)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		person, _ := people.Person(stored.ID)
+		keys := person.CallerKeys()
+		if len(keys) != 200 || slices.Contains(keys, "hmac:0") || !slices.Contains(keys, "hmac:200") {
+			t.Errorf("%d keys, from %q to %q", len(keys), keys[0], keys[len(keys)-1])
+		}
+		if owner, ok := people.OwnerOf("hmac:0"); !ok || owner.ID != stored.ID {
+			t.Error("the oldest key lost its owner")
 		}
 	})
 }

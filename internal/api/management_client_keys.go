@@ -39,6 +39,11 @@ type ClientAPIKeyItemDTO struct {
 	Alias string `json:"alias,omitempty"`
 	// AliasVersion is the version a rename must cite; zero means no alias exists.
 	AliasVersion int64 `json:"alias_version"`
+	// OwnerID and OwnerName say whose key it is. Only an Admin and an Auditor get them.
+	OwnerID   string `json:"owner_id,omitempty"`
+	OwnerName string `json:"owner_name,omitempty"`
+	// IsOwnedByOther tells an Admin which keys not to send requests with.
+	IsOwnedByOther bool `json:"is_owned_by_other,omitempty"`
 }
 
 var (
@@ -162,6 +167,7 @@ func (h *Handler) listClientAPIKeys(writer http.ResponseWriter, request *http.Re
 	}
 
 	items := h.projectClientAPIKeyItems(keys, aliases, includeKeys)
+	h.attachKeyOwners(request.Context(), items, keys)
 
 	if includeKeys {
 		// The reveal is the audit boundary: a masked response carries no credential,

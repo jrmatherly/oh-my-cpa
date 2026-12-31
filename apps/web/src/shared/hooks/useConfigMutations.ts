@@ -388,6 +388,7 @@ export function useOptimisticClientKeyMutation(options?: {
     ],
     invalidateKeys: [
       QUERY_KEYS.config,
+      QUERY_KEYS.people,
       ['usage-events'],
       ['usage-facets'],
       ['usage-event'],

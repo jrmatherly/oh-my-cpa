@@ -38,6 +38,7 @@ const (
 	BackupReasonConfigSource     = "config_source"
 	BackupReasonProviderKeys     = "provider_keys"
 	BackupReasonClientKeys       = "client_keys"
+	BackupReasonOwnKeys          = "own_keys" // counted apart, see pruneConfigBackups
 	BackupReasonOAuthAliases     = "oauth_aliases"
 	BackupReasonOAuthExclusions  = "oauth_excluded_models"
 	BackupReasonOAuthErrorRules  = "oauth_request_scoped_errors"

@@ -115,6 +115,9 @@ func (h *Handler) inferenceClient(ctx context.Context, fingerprint string) (*gat
 	if fingerprint == "" || len(fingerprint) > 256 {
 		return nil, errors.New("invalid_parameters")
 	}
+	if h.isOwnedByOther(ctx, fingerprint) {
+		return nil, errors.New("resource_missing")
+	}
 	client, err := h.capabilityClient(ctx)
 	if err != nil {
 		return nil, err

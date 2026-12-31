@@ -4286,6 +4286,81 @@
         }
       }
     },
+    "/v1/management/client-key-owners": {
+      "put": {
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "description": "Give a working key without an owner to a person, who then sees all its past requests, or take the owner away. The key itself does not change.",
+        "consumes": [
+          "application/json"
+        ],
+        "tags": [
+          "People"
+        ],
+        "summary": "Set the owner of a client key",
+        "parameters": [
+          {
+            "description": "The key's usage fingerprint and its owner",
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/api.ClientKeyOwnerRequestDTO"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "description": "Bad Request",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          }
+        }
+      }
+    },
     "/v1/management/client-key-usage": {
       "get": {
         "security": [
@@ -7073,7 +7148,7 @@
             "CookieAuth": []
           }
         ],
-        "description": "List everybody who signed in with a company account.",
+        "description": "List everybody who signed in with a company account, with the masks of their working keys.",
         "produces": [
           "application/json"
         ],
@@ -7110,7 +7185,7 @@
             "CookieAuth": []
           }
         ],
-        "description": "Remove a person and end their sessions. They can sign in again while a group gives them a role.",
+        "description": "Remove a person, end their sessions and revoke their keys. They can sign in again while a group gives them a role. If CPA cannot be changed, the person stays and is disabled.",
         "tags": [
           "People"
         ],
@@ -7134,8 +7209,90 @@
               "$ref": "#/definitions/api.ErrorResponseDTO"
             }
           },
+          "409": {
+            "description": "Conflict",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
           "500": {
             "description": "Internal Server Error",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          }
+        }
+      }
+    },
+    "/v1/management/people/{id}/revoke-keys": {
+      "post": {
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "description": "End every working key of a person. Their sessions and their role stay as they are.",
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "People"
+        ],
+        "summary": "Revoke a person's keys",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "Person ID",
+            "name": "id",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/api.PersonDTO"
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
             "schema": {
               "$ref": "#/definitions/api.ErrorResponseDTO"
             }
@@ -7156,7 +7313,7 @@
             "CookieAuth": []
           }
         ],
-        "description": "Disabling ends every session of the person and refuses their next sign-in.",
+        "description": "Disabling ends every session of the person, refuses their next sign-in and revokes their keys. If CPA cannot be changed, the person is disabled all the same, and the reply lists the keys that still work.",
         "consumes": [
           "application/json"
         ],
@@ -13348,6 +13505,354 @@
         }
       }
     },
+    "/v1/me/keys": {
+      "get": {
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "description": "The signed-in person's working keys, the oldest first, as masks.",
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "Me"
+        ],
+        "summary": "List my keys",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/api.OwnKeysResponseDTO"
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          }
+        }
+      },
+      "post": {
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "description": "Create a CPA key that belongs to the signed-in person. The reply holds the key once, after CPA has stored it. At most 10 keys work at once.",
+        "consumes": [
+          "application/json"
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "Me"
+        ],
+        "summary": "Create a key of my own",
+        "parameters": [
+          {
+            "description": "The name of the key",
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/api.OwnKeyCreateRequestDTO"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Created",
+            "schema": {
+              "$ref": "#/definitions/api.OwnKeyCreatedResponseDTO"
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          }
+        }
+      }
+    },
+    "/v1/me/keys/{id}": {
+      "delete": {
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "description": "End a key of the signed-in person. CPA refuses new requests with it. Its past usage stays theirs.",
+        "tags": [
+          "Me"
+        ],
+        "summary": "Revoke a key of my own",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "The ID of the key",
+            "name": "id",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "description": "Unauthorized",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          }
+        }
+      }
+    },
+    "/v1/me/requests": {
+      "get": {
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "description": "The signed-in person's own requests, newest first, 50 at a time.",
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "Me"
+        ],
+        "summary": "List my requests",
+        "parameters": [
+          {
+            "enum": [
+              "24h",
+              "7d",
+              "30d"
+            ],
+            "type": "string",
+            "description": "The window",
+            "name": "preset",
+            "in": "query",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "next_cursor of the previous page",
+            "name": "cursor",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/api.OwnRequestsResponseDTO"
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          }
+        }
+      }
+    },
+    "/v1/me/usage": {
+      "get": {
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "description": "Totals, a time series, models and keys of the signed-in person's own requests. The cost is an estimate from list prices.",
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "Me"
+        ],
+        "summary": "Show my usage",
+        "parameters": [
+          {
+            "enum": [
+              "24h",
+              "7d",
+              "30d"
+            ],
+            "type": "string",
+            "description": "The window",
+            "name": "preset",
+            "in": "query",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/api.OwnUsageResponseDTO"
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          }
+        }
+      }
+    },
     "/v1/playground/chat": {
       "post": {
         "security": [
@@ -17575,12 +18080,23 @@
         "index": {
           "type": "integer"
         },
+        "is_owned_by_other": {
+          "description": "IsOwnedByOther tells an Admin which keys not to send requests with.",
+          "type": "boolean"
+        },
         "key": {
           "description": "Key is the key's display mask (`security.MaskSecret`), and the key itself only\nwhen the caller asked for it with `include_keys=true`: the key page joins this\nlist against the configuration document it edits, and it needs the value to do\nthat, while every other reader renders the mask. The field always carries the\nsame shape for the same key either way, so a reader that masks what it is given\nreads both forms identically.",
           "type": "string"
         },
         "length": {
           "type": "integer"
+        },
+        "owner_id": {
+          "description": "OwnerID and OwnerName say whose key it is. Only an Admin and an Auditor get them.",
+          "type": "string"
+        },
+        "owner_name": {
+          "type": "string"
         },
         "usage_fingerprint": {
           "description": "UsageFingerprint is the identity this key has in the usage records\n(`usage_events.api_group_key`), computed under the \"usage-api-key\"\npurpose. Only this value can be joined to a request record, so it is what\nan alias is stored against and what the \"view requests\" action filters by.\nEmpty when the cipher is unavailable; an empty value must never be used as\nan alias identity.",
@@ -17684,6 +18200,18 @@
           "additionalProperties": {
             "$ref": "#/definitions/api.ClientKeyAliasDTO"
           }
+        }
+      }
+    },
+    "api.ClientKeyOwnerRequestDTO": {
+      "type": "object",
+      "properties": {
+        "key_fingerprint": {
+          "type": "string"
+        },
+        "person_id": {
+          "description": "PersonID is empty to take the owner away.",
+          "type": "string"
         }
       }
     },
@@ -19141,6 +19669,278 @@
         }
       }
     },
+    "api.OwnKeyCreateRequestDTO": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        }
+      }
+    },
+    "api.OwnKeyCreatedResponseDTO": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "$ref": "#/definitions/operations.OwnKey"
+        },
+        "secret": {
+          "description": "Secret is the key itself. No other reply holds it.",
+          "type": "string"
+        }
+      }
+    },
+    "api.OwnKeyUsageDTO": {
+      "type": "object",
+      "properties": {
+        "cached_tokens": {
+          "type": "integer"
+        },
+        "cost_usd": {
+          "description": "CostUSD follows list prices. It leaves out the unpriced requests.",
+          "type": "number"
+        },
+        "failed": {
+          "type": "integer"
+        },
+        "id": {
+          "type": "string"
+        },
+        "input_tokens": {
+          "type": "integer"
+        },
+        "output_tokens": {
+          "type": "integer"
+        },
+        "requests": {
+          "type": "integer"
+        },
+        "total_tokens": {
+          "type": "integer"
+        },
+        "unpriced_requests": {
+          "type": "integer"
+        }
+      }
+    },
+    "api.OwnKeysResponseDTO": {
+      "type": "object",
+      "properties": {
+        "keys": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/operations.OwnKey"
+          }
+        },
+        "limit": {
+          "description": "Limit is how many keys can work at once.",
+          "type": "integer"
+        }
+      }
+    },
+    "api.OwnModelUsageDTO": {
+      "type": "object",
+      "properties": {
+        "cached_tokens": {
+          "type": "integer"
+        },
+        "cost_usd": {
+          "description": "CostUSD follows list prices. It leaves out the unpriced requests.",
+          "type": "number"
+        },
+        "failed": {
+          "type": "integer"
+        },
+        "input_tokens": {
+          "type": "integer"
+        },
+        "model": {
+          "type": "string"
+        },
+        "output_tokens": {
+          "type": "integer"
+        },
+        "requests": {
+          "type": "integer"
+        },
+        "total_tokens": {
+          "type": "integer"
+        },
+        "unpriced_requests": {
+          "type": "integer"
+        }
+      }
+    },
+    "api.OwnRequestDTO": {
+      "type": "object",
+      "properties": {
+        "cached_tokens": {
+          "type": "integer"
+        },
+        "cost_usd": {
+          "description": "CostUSD is null for a request without a known price.",
+          "type": "number"
+        },
+        "fail_status_code": {
+          "type": "integer"
+        },
+        "failed": {
+          "type": "boolean"
+        },
+        "input_tokens": {
+          "type": "integer"
+        },
+        "key_id": {
+          "type": "string"
+        },
+        "key_name": {
+          "type": "string"
+        },
+        "latency_ms": {
+          "type": "integer"
+        },
+        "model": {
+          "type": "string"
+        },
+        "output_tokens": {
+          "type": "integer"
+        },
+        "request_id": {
+          "type": "string"
+        },
+        "timestamp_ms": {
+          "type": "integer"
+        },
+        "total_tokens": {
+          "type": "integer"
+        }
+      }
+    },
+    "api.OwnRequestsResponseDTO": {
+      "type": "object",
+      "properties": {
+        "has_more": {
+          "type": "boolean"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/api.OwnRequestDTO"
+          }
+        },
+        "next_cursor": {
+          "type": "string"
+        }
+      }
+    },
+    "api.OwnUsageBucketDTO": {
+      "type": "object",
+      "properties": {
+        "cached_tokens": {
+          "type": "integer"
+        },
+        "cost_usd": {
+          "description": "CostUSD follows list prices. It leaves out the unpriced requests.",
+          "type": "number"
+        },
+        "failed": {
+          "type": "integer"
+        },
+        "input_tokens": {
+          "type": "integer"
+        },
+        "output_tokens": {
+          "type": "integer"
+        },
+        "requests": {
+          "type": "integer"
+        },
+        "start_ms": {
+          "type": "integer"
+        },
+        "total_tokens": {
+          "type": "integer"
+        },
+        "unpriced_requests": {
+          "type": "integer"
+        }
+      }
+    },
+    "api.OwnUsageNumbersDTO": {
+      "type": "object",
+      "properties": {
+        "cached_tokens": {
+          "type": "integer"
+        },
+        "cost_usd": {
+          "description": "CostUSD follows list prices. It leaves out the unpriced requests.",
+          "type": "number"
+        },
+        "failed": {
+          "type": "integer"
+        },
+        "input_tokens": {
+          "type": "integer"
+        },
+        "output_tokens": {
+          "type": "integer"
+        },
+        "requests": {
+          "type": "integer"
+        },
+        "total_tokens": {
+          "type": "integer"
+        },
+        "unpriced_requests": {
+          "type": "integer"
+        }
+      }
+    },
+    "api.OwnUsageResponseDTO": {
+      "type": "object",
+      "properties": {
+        "bucket_ms": {
+          "type": "integer"
+        },
+        "buckets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/api.OwnUsageBucketDTO"
+          }
+        },
+        "keys": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/api.OwnKeyUsageDTO"
+          }
+        },
+        "models": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/api.OwnModelUsageDTO"
+          }
+        },
+        "totals": {
+          "$ref": "#/definitions/api.OwnUsageNumbersDTO"
+        },
+        "window": {
+          "$ref": "#/definitions/api.OwnUsageWindowDTO"
+        }
+      }
+    },
+    "api.OwnUsageWindowDTO": {
+      "type": "object",
+      "properties": {
+        "from": {
+          "type": "integer"
+        },
+        "preset": {
+          "type": "string"
+        },
+        "to": {
+          "type": "integer"
+        }
+      }
+    },
     "api.PatchProviderStatusResponseDTO": {
       "type": "object",
       "properties": {
@@ -19266,6 +20066,13 @@
         "is_disabled": {
           "type": "boolean"
         },
+        "keys": {
+          "description": "Keys are the person's working keys, or null when CPA's list could not be read.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/api.PersonKeyDTO"
+          }
+        },
         "last_sign_in_ms": {
           "type": "integer"
         },
@@ -19274,6 +20081,20 @@
         },
         "role": {
           "$ref": "#/definitions/access.Role"
+        }
+      }
+    },
+    "api.PersonKeyDTO": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "mask": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
         }
       }
     },
@@ -27729,6 +28550,25 @@
         "ManagementAPIDisabled",
         "ManagementAPIUnknown"
       ]
+    },
+    "operations.OwnKey": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "the fingerprint in the usage records",
+          "type": "string"
+        },
+        "mask": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "since_ms": {
+          "description": "when it was created or assigned",
+          "type": "integer"
+        }
+      }
     },
     "operations.RoutingMemberEdit": {
       "type": "object",
