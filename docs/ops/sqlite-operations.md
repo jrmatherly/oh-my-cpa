@@ -415,7 +415,7 @@ When upgrading Oh My CPA, the application automatically inspects and applies une
    - Price and channel versions are never pruned because historical request cost snapshots reference the exact version IDs they were locked against.
 3. **Encrypted Agent & Configuration documents (`agent_documents`, `cpa_config_backups`)**:
    - Encrypted with the active database cipher. Agent sessions and attached images remain until conversation reset; terminal pending operations expire after 7 days.
-   - Before every CPA configuration write (including trusted plugin-page writes), OMC saves an encrypted copy of CPA's `config.yaml` in `cpa_config_backups` (retaining 20 v8 copies by default, configurable 5–100, plus up to 10 legacy pre-v8 copies). Writes fail closed if the backup cannot be recorded.
+   - Before every CPA configuration write (including trusted plugin-page writes), OMC saves an encrypted copy of CPA's `config.yaml` in `cpa_config_backups` (retaining 20 v8 copies by default, configurable 5–100, plus up to 10 legacy pre-v8 copies and up to 5 from before a person created or revoked a key of their own). Writes fail closed if the backup cannot be recorded.
 4. **Space Reclamation & Compaction**:
    - The **System Information** page offers two serialized maintenance actions that acquire the repository write gate ([Architecture](../dev/architecture.md#state-and-request-lifetimes)):
      - **WAL checkpoint** (`PRAGMA wal_checkpoint(TRUNCATE)`): folds committed WAL frames back into the main database file and truncates `-wal`.

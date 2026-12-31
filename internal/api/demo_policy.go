@@ -248,9 +248,16 @@ var demoPolicy = []demoPolicyRule{
 	{http.MethodGet, "/api/v1/management/audit/events", demoAllow, ""},
 	{http.MethodGet, "/api/v1/management/audit/summary", demoAllow, ""},
 	{http.MethodGet, "/api/v1/management/audit/export", demoAllow, ""},
+	{http.MethodGet, "/api/v1/me/usage", demoRefuse, "company sign-in is unavailable in the demo"},
+	{http.MethodGet, "/api/v1/me/requests", demoRefuse, "company sign-in is unavailable in the demo"},
+	{http.MethodGet, "/api/v1/me/keys", demoRefuse, "company sign-in is unavailable in the demo"},
+	{http.MethodPost, "/api/v1/me/keys", demoRefuse, "company sign-in is unavailable in the demo"},
+	{http.MethodDelete, "/api/v1/me/keys/{id}", demoRefuse, "company sign-in is unavailable in the demo"},
 	{http.MethodGet, "/api/v1/management/people", demoRefuse, "company sign-in is unavailable in the demo"},
 	{http.MethodPut, "/api/v1/management/people/{id}/status", demoRefuse, "company sign-in is unavailable in the demo"},
 	{http.MethodDelete, "/api/v1/management/people/{id}", demoRefuse, "company sign-in is unavailable in the demo"},
+	{http.MethodPost, "/api/v1/management/people/{id}/revoke-keys", demoRefuse, "company sign-in is unavailable in the demo"},
+	{http.MethodPut, "/api/v1/management/client-key-owners", demoRefuse, "company sign-in is unavailable in the demo"},
 	{http.MethodGet, "/api/v1/management/system", demoAllow, ""},
 
 	// Release observation. The index the page reads is served from the demo's own

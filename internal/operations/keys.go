@@ -39,9 +39,6 @@ func (s *Service) ListKeys(ctx context.Context, _ Empty) (Keys, error) {
 		return Keys{}, err
 	}
 	result := Keys{Items: []Key{}, Revision: s.revision(keys)}
-	if len(keys) > 100 {
-		return Keys{}, errors.New("tool_result_too_large")
-	}
 	for index, key := range keys {
 		fingerprint, err := s.Repo.UsageClientKeyFingerprint(strings.TrimSpace(key))
 		if err != nil {
@@ -91,10 +88,17 @@ func KeepGatewayClosed(keys []string) (kept []string, placeholder string) {
 	if slices.ContainsFunc(keys, func(key string) bool { return strings.TrimSpace(key) != "" }) {
 		return keys, ""
 	}
+	placeholder = randomKey("sk-cpa-closed-")
+	return []string{placeholder}, placeholder
+}
+
+// NewClientKey returns a key for a client that nobody has yet.
+func NewClientKey() string { return randomKey("sk-cpa-") }
+
+func randomKey(prefix string) string {
 	random := make([]byte, 16)
 	_, _ = rand.Read(random) // never fails: crypto/rand ends the process instead
-	placeholder = "sk-cpa-closed-" + hex.EncodeToString(random)
-	return []string{placeholder}, placeholder
+	return prefix + hex.EncodeToString(random)
 }
 
 // NamePlaceholder names the key KeepGatewayClosed added, and does nothing without one. Call it
@@ -106,14 +110,20 @@ func (s *Service) NamePlaceholder(ctx context.Context, placeholder string) {
 	}
 	fingerprint, err := s.Repo.UsageClientKeyFingerprint(placeholder)
 	if err == nil {
-		// Database maintenance can hold a write back for minutes.
-		nameCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		defer cancel()
-		_, err = s.Repo.SetClientKeyAlias(nameCtx, "default", fingerprint, "Keeps the gateway closed", 0)
+		err = s.nameKey(ctx, fingerprint, "Keeps the gateway closed")
 	}
 	if err != nil {
 		slog.Warn("the key that keeps CPA closed has no name", "error", err)
 	}
+}
+
+// nameKey names a key that has no name yet.
+func (s *Service) nameKey(ctx context.Context, fingerprint, name string) error {
+	// Database maintenance can hold a write back for minutes.
+	nameCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	_, err := s.Repo.SetClientKeyAlias(nameCtx, "default", fingerprint, name, 0)
+	return err
 }
 
 func (s *Service) DeleteKey(ctx context.Context, index int, fingerprint, revision string) error {

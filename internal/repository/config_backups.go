@@ -37,6 +37,14 @@ const (
 // original file, so everyday writes must not push it out.
 const CONFIG_LEGACY_BACKUP_RETENTION = 10
 
+// CONFIG_OWN_KEY_BACKUP_RETENTION is how many copies are kept from before somebody created or
+// revoked a key of their own. They are counted apart, because the key changes of many people would
+// push out every copy that an administrator made.
+const CONFIG_OWN_KEY_BACKUP_RETENTION = 5
+
+// configBackupReasonOwnKeys is management.BackupReasonOwnKeys.
+const configBackupReasonOwnKeys = "own_keys"
+
 // CONFIG_BACKUP_MAX_BYTES matches the largest document CPA's management API
 // accepts.
 const CONFIG_BACKUP_MAX_BYTES = 2 * 1024 * 1024
@@ -167,9 +175,16 @@ func pruneConfigBackups(ctx context.Context, tx *sql.Tx, retention int) error {
 		ConfigLayoutLegacy, ConfigLayoutLegacy, CONFIG_LEGACY_BACKUP_RETENTION); err != nil {
 		return err
 	}
-	_, err := tx.ExecContext(ctx, `DELETE FROM cpa_config_backups WHERE layout <> ? AND id NOT IN (SELECT id FROM cpa_config_backups WHERE layout <> ? ORDER BY id DESC LIMIT ?)`,
-		ConfigLayoutLegacy, ConfigLayoutLegacy, retention)
-	return err
+	for _, class := range []struct {
+		isOwnKeys bool
+		retention int
+	}{{false, retention}, {true, CONFIG_OWN_KEY_BACKUP_RETENTION}} {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM cpa_config_backups WHERE layout <> ? AND (reason = ?) = ? AND id NOT IN (SELECT id FROM cpa_config_backups WHERE layout <> ? AND (reason = ?) = ? ORDER BY id DESC LIMIT ?)`,
+			ConfigLayoutLegacy, configBackupReasonOwnKeys, class.isOwnKeys, ConfigLayoutLegacy, configBackupReasonOwnKeys, class.isOwnKeys, class.retention); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 type queryRower interface {

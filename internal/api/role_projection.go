@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"maps"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 	"github.com/oh-my-cpa/oh-my-cpa/internal/access"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/quota"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/repository"
+	"github.com/oh-my-cpa/oh-my-cpa/internal/security"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/updater"
 )
 
@@ -102,6 +104,24 @@ var cpaAnswerPattern = regexp.MustCompile(`(CPA returned HTTP \d+|CPA rejected t
 
 func withoutCPAAnswer(encoded []byte) []byte {
 	return cpaAnswerPattern.ReplaceAll(encoded, []byte("$1"))
+}
+
+// attachKeyOwners names the owner of each key for those who may read the people. It takes the keys
+// themselves, because UsageFingerprint passes a key whose text looks like a fingerprint through.
+func (h *Handler) attachKeyOwners(ctx context.Context, items []ClientAPIKeyItemDTO, keys []string) {
+	if h.people == nil || !slices.Contains(accessAudit, access.ActorFrom(ctx).Role) {
+		return
+	}
+	for index := range items {
+		id, err := security.Fingerprint(h.cipher, repository.UsageClientKeyPurpose, keys[index])
+		if err != nil {
+			continue
+		}
+		if owner, isOwned := h.people.OwnerOf(id); isOwned {
+			items[index].OwnerID, items[index].OwnerName = owner.ID, cmp.Or(owner.Name, owner.Email, owner.ID)
+			items[index].IsOwnedByOther = h.isOwnedByOther(ctx, id)
+		}
+	}
 }
 
 // identityPluginsFor keeps what names a plugin and links it to its credentials. The rest of the

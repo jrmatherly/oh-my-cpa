@@ -46,8 +46,12 @@ func writePlaygroundError(writer http.ResponseWriter, status int, code string) {
 // clientKeyForResolution returns the plaintext of the one key a fingerprint names.
 //
 // This is the only place the fingerprint-to-key join runs, so CPA's key list is fetched once
-// per API request rather than once per layer that needs the answer.
+// per API request rather than once per layer that needs the answer. A key of another person
+// counts as missing.
 func (h *Handler) clientKeyForResolution(ctx context.Context, client *management.Client, fingerprint string) (string, error) {
+	if h.isOwnedByOther(ctx, fingerprint) {
+		return "", errClientKeyMissing
+	}
 	keys, err := h.readClientAPIKeys(ctx, client)
 	if err != nil {
 		return "", err

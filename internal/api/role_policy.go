@@ -18,6 +18,8 @@ var (
 	accessOperate = routeAccess{access.RoleAdmin, access.RoleOperator}
 	accessAudit   = routeAccess{access.RoleAdmin, access.RoleAuditor}
 	accessAdmin   = routeAccess{access.RoleAdmin}
+	// accessOwn is for routes that serve what belongs to the caller alone.
+	accessOwn = routeAccess{access.RoleAdmin, access.RoleOperator, access.RoleAuditor, access.RoleUser}
 )
 
 // accessFor returns the roles that may call the route of a request. A route without an entry
@@ -53,7 +55,7 @@ func writeRoleForbidden(writer http.ResponseWriter) {
 }
 
 // rolePolicy classifies every route the server registers, by method and chi pattern without
-// the base path. No class holds RoleUser, so the guard refuses a User wherever it runs.
+// the base path. Only accessOwn holds RoleUser, so the guard refuses a User everywhere else.
 var rolePolicy = map[string]routeAccess{
 	// Public: the guard does not run on these.
 	"GET /*":                                 accessPublic,
@@ -77,6 +79,13 @@ var rolePolicy = map[string]routeAccess{
 	"HEAD /manifest.webmanifest":             accessPublic,
 	"GET /robots.txt":                        accessPublic,
 	"HEAD /robots.txt":                       accessPublic,
+
+	// Own: everybody with a role. The handler takes the person from the session.
+	"DELETE /api/v1/me/keys/{id}": accessOwn,
+	"GET /api/v1/me/keys":         accessOwn,
+	"POST /api/v1/me/keys":        accessOwn,
+	"GET /api/v1/me/requests":     accessOwn,
+	"GET /api/v1/me/usage":        accessOwn,
 
 	// Read: Admin, Operator and Auditor. Some of these leave a part out of the reply for a role;
 	// see role_projection.go.
@@ -217,10 +226,12 @@ var rolePolicy = map[string]routeAccess{
 	"POST /api/v1/usage/ingest/refresh":                             accessOperate,
 
 	// Audit: Admin and Auditor.
-	"GET /api/v1/management/audit/export":       accessAudit,
-	"GET /api/v1/management/people":             accessAudit,
-	"PUT /api/v1/management/people/{id}/status": accessAdmin,
-	"DELETE /api/v1/management/people/{id}":     accessAdmin,
+	"GET /api/v1/management/audit/export":             accessAudit,
+	"GET /api/v1/management/people":                   accessAudit,
+	"PUT /api/v1/management/people/{id}/status":       accessAdmin,
+	"DELETE /api/v1/management/people/{id}":           accessAdmin,
+	"POST /api/v1/management/people/{id}/revoke-keys": accessAdmin,
+	"PUT /api/v1/management/client-key-owners":        accessAdmin,
 
 	// Admin only.
 	// Whoever sets where a connection or a credential sends its requests can receive everybody's
