@@ -30,5 +30,6 @@ overrides:
   # below the advisory floors; hold each major line at its patched release.
   undici@^7.0.0: 7.30.5
   undici@^8.0.0: 8.14.1
-  # miniflare pulls ws 8.21.0, below the GHSA-37g9-w4hg-h9qr fix (8.23.0).
-  ws: 8.23.1
+  # miniflare pins a ws below the GHSA-w7p6-25gg-jppr (8.23.2) and
+  # GHSA-25qv-j4h4-x525 (8.23.4) fixes.
+  ws: 8.23.4
