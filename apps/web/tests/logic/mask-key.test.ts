@@ -18,6 +18,7 @@
  */
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
+import { usableClientKeys, type ClientAPIKeyItem } from '../../src/shared/types/providers';
 import { buildKeyRecords } from '../../src/features/keys/components/keyOverview.ts';
 import type { ClientKeyUsageItem } from '../../src/shared/types/providers.ts';
 import { maskKeyText } from '../../src/shared/utils/maskKey.ts';
@@ -150,4 +151,14 @@ test('two keys with the same mask keep their own name and traffic', () => {
     [[0, 'fp-0', 'Build server', 3], [1, 'fp-1', 'Laptop', 8]],
   );
   assert.equal(new Set(records.map((record) => record.id)).size, 2);
+});
+
+const key = (extra: Partial<ClientAPIKeyItem>): ClientAPIKeyItem => ({ index: 0, key: 'sk', fingerprint: 'fp', length: 2, alias_version: 0, usage_fingerprint: 'use', ...extra });
+
+// A request that is sent with a person's key counts as that person's.
+test('the pickers offer no key of somebody else and none that cannot be named', () => {
+  const shared = key({});
+  const own = key({ owner_id: 'me', owner_name: 'Ana' });
+  const keys = [shared, own, key({ owner_id: 'other', owner_name: 'Ben', is_owned_by_other: true }), key({ usage_fingerprint: undefined })];
+  assert.deepEqual(usableClientKeys(keys), [shared, own]);
 });

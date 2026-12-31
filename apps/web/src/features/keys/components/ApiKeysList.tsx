@@ -2,7 +2,7 @@ import { useTimeZone } from '../../../shared/utils/TimeZoneProvider';
 import React from 'react';
 import { Button } from '@/shared/components/ui/button';
 import type { ColumnsType } from '@/shared/components/common/DataTable';
-import { DeleteOutlined, EditOutlined, EyeInvisibleOutlined, EyeOutlined, HistoryOutlined, KeyOutlined } from '../../../shared/components/icons';
+import { DeleteOutlined, EditOutlined, EyeInvisibleOutlined, EyeOutlined, HistoryOutlined, KeyOutlined, DisconnectOutlined, LinkOutlined } from '../../../shared/components/icons';
 import { useT } from '../../../shared/i18n';
 import { useCan } from '../../../shared/access/role';
 import { maskKeyText } from '../../../shared/utils/maskKey';
@@ -19,6 +19,7 @@ import type { TrafficGrid } from '../../dashboard/components/dashboardProvidersL
 import { Meter } from '../../../shared/components/common/Meter';
 import { Count } from '../../../shared/components/common/Count';
 import { useIsPhoneViewport } from '../../../shared/hooks/useIsPhoneViewport';
+import { ToolButton } from '../../../shared/components/common/ToolButton';
 import { Tooltip } from '../../../shared/components/common/Tooltip';
 import { successRateTone } from '../../../shared/types/usageEventMetrics';
 import { cn } from '@/shared/lib/utils';
@@ -48,6 +49,9 @@ export interface ApiKeysListProps {
   onEdit?: (index: number) => void;
   onDelete?: (record: ApiKeyRecord) => void;
   onViewRequests: (record: ApiKeyRecord) => void;
+  /** Gives a key without an owner to a person. Absent when there is nobody to choose. */
+  onAssign?: (record: ApiKeyRecord) => void;
+  onUnassign?: (record: ApiKeyRecord) => void;
 }
 
 /**
@@ -69,6 +73,8 @@ export const ApiKeysList: React.FC<ApiKeysListProps> = ({
   onEdit,
   onDelete,
   onViewRequests,
+  onAssign,
+  onUnassign,
 }) => {
   useTimeZone();
   const t = useT();
@@ -137,6 +143,7 @@ export const ApiKeysList: React.FC<ApiKeysListProps> = ({
       ) : (
         secret(record, styles['secret-headline'])
       )}
+      {record.ownerName && <span className={styles['owner']}>{t('keys.owner', { name: record.ownerName })}</span>}
     </div>
   );
 
@@ -207,6 +214,23 @@ export const ApiKeysList: React.FC<ApiKeysListProps> = ({
           aria-label={`${t('cfg.api_keys_edit')}: ${nameOf(record)}`}
         />
       </Tooltip>}
+      {onAssign && record.usageFingerprint && !record.ownerName && <ToolButton
+        size="sm"
+        variant="ghost"
+        className="row-action-btn"
+        icon={<LinkOutlined />}
+        label={`${t('keys.assign')}: ${nameOf(record)}`}
+        tooltip={t('keys.assign')}
+        onClick={() => onAssign(record)}
+      />}
+      {onUnassign && record.ownerName && <ConfirmAction
+        title={t('keys.unassign_title')}
+        description={t('keys.unassign_desc', { name: record.ownerName })}
+        confirmLabel={t('keys.unassign')}
+        onConfirm={() => onUnassign(record)}
+      >
+        <ToolButton size="sm" variant="ghost" className="row-action-btn" icon={<DisconnectOutlined />} label={`${t('keys.unassign')}: ${nameOf(record)}`} tooltip={t('keys.unassign')} />
+      </ConfirmAction>}
       {onDelete && <ConfirmAction
         title={t('cfg.api_keys_delete_confirm')}
         description={(
@@ -318,7 +342,7 @@ export const ApiKeysList: React.FC<ApiKeysListProps> = ({
     {
       title: t('keys.col_actions'),
       key: 'actions',
-      width: 120,
+      width: onUnassign ? 152 : 120,
       align: 'right' as const,
       render: (_: unknown, record: ApiKeyRecord) => renderActions(record),
     },

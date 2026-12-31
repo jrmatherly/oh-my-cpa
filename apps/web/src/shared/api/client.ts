@@ -532,6 +532,13 @@ export interface AuthSession {
   sign_in_error?: { code: string; groups?: string[] };
 }
 
+export interface PersonKey {
+  /** The key's fingerprint in the usage records. */
+  id: string;
+  name: string;
+  mask: string;
+}
+
 /** Somebody who signed in with a company account. */
 export interface Person {
   id: string;
@@ -541,6 +548,8 @@ export interface Person {
   role?: Role;
   is_disabled: boolean;
   last_sign_in_ms: number;
+  /** The working keys, or null when CPA's list could not be read. */
+  keys: PersonKey[] | null;
 }
 
 // This marker controls the demo's sign-in presentation only; the public API remains
@@ -1286,6 +1295,13 @@ export const api = {
   },
   deletePerson(id: string): Promise<void> {
     return request(`/management/people/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  },
+  revokePersonKeys(id: string): Promise<Person> {
+    return request(`/management/people/${encodeURIComponent(id)}/revoke-keys`, { method: 'POST' });
+  },
+  /** An empty person takes the owner away. */
+  setClientKeyOwner(keyFingerprint: string, personID: string): Promise<void> {
+    return request('/management/client-key-owners', { method: 'PUT', body: JSON.stringify({ key_fingerprint: keyFingerprint, person_id: personID }) });
   },
   async getAuditEvents(filters: AuditFilters, before?: string, signal?: AbortSignal): Promise<AuditPage> {
     const search = auditSearchParams(filters);

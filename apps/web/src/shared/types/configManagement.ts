@@ -65,6 +65,7 @@ export type ConfigBackupReason =
   | 'config_source'
   | 'provider_keys'
   | 'client_keys'
+  | 'own_keys'
   | 'oauth_aliases'
   | 'oauth_excluded_models'
   | 'oauth_request_scoped_errors'

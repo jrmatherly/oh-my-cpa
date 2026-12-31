@@ -24,6 +24,7 @@ export const QUERY_KEYS = {
   providerBalancePrefix: ['management-providers-balance'] as const,
   identityDirectory: ['management-identity-directory'] as const,
   clientKeys: (mode: 'with-keys' | 'masked' = 'masked') => ['management-client-keys', mode] as const,
+  people: ['people'] as const,
   clientKeysPrefix: ['management-client-keys'] as const,
   clientKeyUsage: ['management-client-key-usage'] as const,
   authFiles: ['management-auth-files'] as const,

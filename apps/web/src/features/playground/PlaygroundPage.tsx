@@ -34,7 +34,7 @@ import { isDemoMode } from '../../shared/types/demoMode';
 import { useDemoArrivalToast } from '../../shared/components/common/DemoNotice';
 import { gatewayCallPointOf } from '../../shared/types/gatewayModels';
 import { referenceContextWindow } from '../../shared/types/modelSquare';
-import type { ClientAPIKeyItem } from '../../shared/types/providers';
+import { usableClientKeys, type ClientAPIKeyItem } from '../../shared/types/providers';
 import { failureCode } from './api';
 import { playgroundErrorKey } from './errors';
 import type { PlaygroundErrorAction } from './errors';
@@ -75,7 +75,7 @@ type PanelTab = 'setup' | 'inspect';
 
 /** Module-level so the selection is not re-run on every render of the page. */
 function selectNameableKeys(response: Awaited<ReturnType<typeof api.getClientAPIKeys>>) {
-  return response.keys.filter(key => Boolean(key.usage_fingerprint));
+  return usableClientKeys(response.keys);
 }
 
 function keyLabelOf(key: ClientAPIKeyItem | undefined): string {

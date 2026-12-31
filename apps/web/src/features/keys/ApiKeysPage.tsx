@@ -7,15 +7,18 @@ import { Field } from '@/shared/components/ui/field';
 import { Button } from '@/shared/components/ui/button';
 import { Input } from '@/shared/components/ui/input';
 import { PlusOutlined, SyncOutlined } from '../../shared/components/icons';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs from '../../shared/utils/time';
 import { api, ApiError, apiErrorCode, describeError } from '../../shared/api/client';
 import { QUERY_KEYS } from '../../shared/api/queryKeys';
 import { useOptimisticClientKeyMutation } from '../../shared/hooks/useConfigMutations';
 import { invalidateQueriesSilently } from '../../shared/utils/progressSources';
 import { useT } from '../../shared/i18n';
+import { maskKeyText } from '../../shared/utils/maskKey';
 import { useCan } from '../../shared/access/role';
+import { isDemoMode } from '../../shared/types/demoMode';
 import { ApiKeysList } from './components/ApiKeysList';
+import { AssignKeyModal } from './components/AssignKeyModal';
 import { buildKeyRecords, summarizeKeys, type ApiKeyRecord, type KeyUseFilter } from './components/keyOverview';
 import type { ClientAPIKeyItem, ClientKeyUsageItem } from '../../shared/types/providers';
 import { PageHeader } from '../../shared/components/common/PageHeader';
@@ -115,6 +118,29 @@ export const ApiKeysPage: React.FC = () => {
     queryKey: QUERY_KEYS.clientKeyUsage,
     queryFn: () => api.getClientKeyUsage('preset=24h'),
     staleTime: 60_000,
+  });
+
+  // Only an Admin assigns keys. Without company sign-in there is nobody to choose.
+  const peopleQuery = useQuery({
+    queryKey: QUERY_KEYS.people,
+    queryFn: api.getPeople,
+    staleTime: 10_000,
+    enabled: canAdminister && !isDemoMode(),
+    meta: { silent: true },
+  });
+  const assignablePeople = (peopleQuery.data ?? []).filter((person) => !person.is_disabled && person.role);
+  const [assigning, setAssigning] = React.useState<ApiKeyRecord>();
+  const ownerMutation = useMutation({
+    mutationFn: ({ record, personID }: { record: ApiKeyRecord; personID: string }) => api.setClientKeyOwner(record.usageFingerprint ?? '', personID),
+    onSuccess: (_, { personID }) => {
+      toast.success(t(personID ? 'keys.assigned' : 'keys.unassigned'));
+      setAssigning(undefined);
+    },
+    onError: (error) => toast.error(describeError(error)),
+    onSettled: () => Promise.all([
+      invalidateQueriesSilently(queryClient, { queryKey: QUERY_KEYS.clientKeysPrefix }),
+      invalidateQueriesSilently(queryClient, { queryKey: QUERY_KEYS.people }),
+    ]),
   });
 
   const [searchQuery, setSearchQuery] = React.useState('');
@@ -539,7 +565,18 @@ export const ApiKeysPage: React.FC = () => {
         onEdit={canOperate ? openKeyEditor : undefined}
         onDelete={canOperate ? (record) => void handleDeleteRecord(record) : undefined}
         onViewRequests={viewRequestsFor}
+        onAssign={assignablePeople.length > 0 ? setAssigning : undefined}
+        onUnassign={peopleQuery.data?.length ? (record) => ownerMutation.mutate({ record, personID: '' }) : undefined}
       />
+      {assigning && (
+        <AssignKeyModal
+          keyName={assigning.alias ?? maskKeyText(assigning.key)}
+          people={assignablePeople}
+          isSaving={ownerMutation.isPending}
+          onCancel={() => setAssigning(undefined)}
+          onAssign={(personID) => ownerMutation.mutate({ record: assigning, personID })}
+        />
+      )}
 
       {/* One editor for both of a key's editable parts: the secret CPA authenticates it with,
           and the name this console shows it by. */}
