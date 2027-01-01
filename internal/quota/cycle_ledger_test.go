@@ -415,3 +415,18 @@ func TestBuildCycleLedgerEvidenceMetadataAndSummaryPricing(t *testing.T) {
 		}
 	})
 }
+
+func TestBuildCycleLedgerKeepsWhatWasSpentJustBeforeAReset(t *testing.T) {
+	t.Parallel()
+	const hour = int64(3600 * 1000)
+	reset := 1000 * hour
+	from := reset - 168*hour
+	point := func(at int64, used float64, requests int64) CalibrationPoint {
+		return CalibrationPoint{ObservedAtMS: from + at*hour, UsedPercent: used, Requests: requests, PricedRequests: requests, Tokens: requests * 1000, CostNanos: requests * 1_000_000_000}
+	}
+	// 30 of the 50 requests came after the 10% reading and before the provider reset the counter.
+	cycle := CycleCalibration{CycleResetAtMS: reset, PeriodHours: 168, LastObservedAtMS: reset, Points: []CalibrationPoint{point(2, 10, 10), point(4, 0, 40), point(6, 10, 50)}}
+	if usage := BuildCycleLedger(cycle, nil, reset+hour, nil).Usage; usage.Requests != 50 || usage.CostNanos != 50_000_000_000 {
+		t.Fatalf("usage = %+v, want all 50 requests", usage)
+	}
+}

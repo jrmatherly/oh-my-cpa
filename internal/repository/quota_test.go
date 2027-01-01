@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -1740,5 +1741,40 @@ func TestQuotaCapacityTerminalUsageAndLegacyOwnerProvenance(t *testing.T) {
 	}
 	if filtered := quota.FilterCyclesByOwner(provCyclesAfter[key], "owner-b-fp"); len(filtered) != 2 || filtered[0].CycleResetAtMS != reset || filtered[1].CycleResetAtMS != legacyResetUnknown {
 		t.Fatalf("backfilled legacy owner A cycle leaked after snapshot removal: %+v", filtered)
+	}
+}
+
+// Codex moves the reset of an idle window forward on every read.
+func TestIdleReadingsLeaveNoQuotaCycles(t *testing.T) {
+	t.Parallel()
+	const minute = int64(60 * 1000)
+	const hour = 60 * minute
+	for _, step := range []int64{5 * minute, 30 * minute, hour} {
+		repo := usageTestRepository(t)
+		ctx := context.Background()
+		start := 1000 * hour
+		observe := func(at, reset int64, used float64) {
+			t.Helper()
+			if err := repo.SaveQuotaSnapshot(ctx, QuotaSnapshotRecord{
+				AuthIndex: "idle", Provider: "codex", Status: "healthy", OwnerFingerprint: "owner", ObservedAtMS: at,
+				WindowsJSON: fmt.Sprintf(`[{"id":"five_hour","kind":"five_hour","scope":"standard","used_percent":%g,"reset_at_ms":%d,"period_hours":5,"reset_accuracy":"exact"}]`, used, reset),
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		observe(start+hour, start+5*hour, 40)
+		end := start + 17*hour
+		for at := start + 5*hour + minute; at < end; at += step {
+			observe(at, at+5*hour-500, 0) // the answer takes a moment
+		}
+		stored, err := repo.LoadCapacityCycles(ctx, "idle")
+		if err != nil {
+			t.Fatal(err)
+		}
+		cycles := stored["codex|five_hour|standard|"]
+		used := slices.IndexFunc(cycles, func(cycle quota.CycleCalibration) bool { return cycle.CycleResetAtMS == start+5*hour })
+		if len(cycles) != 2 || used != 1 {
+			t.Errorf("every %d minutes: %d cycles, the used one at %d; want the used one and the latest reading", step/minute, len(cycles), used)
+		}
 	}
 }

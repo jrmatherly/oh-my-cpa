@@ -293,7 +293,8 @@ func BuildCycleLedger(
 			if firstExhaustPoint != nil {
 				preResetEnd = firstExhaustPoint
 			} else if hasSegPoint {
-				cp := segLastPoint
+				// What was spent since the last reading belongs to the segment that the reset ends.
+				cp := pt
 				preResetEnd = &cp
 			}
 			if preResetEnd != nil {

@@ -300,6 +300,9 @@ func (h *Handler) buildQuotaLiveCycleState(
 		state.PlanTier = plan.Tier
 	}
 	usage, scopeReason, err := h.resolveCurrentCycleUsage(ctx, authIndex, window, plan, windowObservedAtMS, fromMS, toMS, reconciledCycles, ownerCutoffMS)
+	if err != nil && h.logger != nil {
+		h.logger.Warn("read the usage of a quota cycle", "auth_index", authIndex, "window", window.ID, "error", err)
+	}
 	if err != nil || scopeReason != "" {
 		state.UsageUnavailable = true
 	} else {

@@ -471,6 +471,7 @@ it('preserves unrelated query parameters and URL hash when consuming one-shot de
 
 it.each(['?action=add', '?provider=openai-compat-0'])('opens no editor at %s for an Operator', async (query) => {
   setRole('operator');
+  await import('../src/features/apiConnections/components/ApiConnectionEditorDrawer'); // the page loads it lazily
   const api = installOmcApi({ providers: [PROVIDER] });
   api.on('GET', '/management/providers/balances', () => ({ providers: [] }));
   api.on('GET', '/management/dashboard/providers', () => ({ providers: [] }));

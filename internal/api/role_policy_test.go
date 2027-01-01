@@ -130,6 +130,7 @@ func TestRoleGuard(t *testing.T) {
 		{access.RoleOperator, http.MethodPost, "/api/v1/management/auth-files/vertex-import", http.StatusForbidden},
 		{access.RoleOperator, http.MethodPut, "/api/v1/management/api-keys/0", http.StatusForbidden},
 		{access.RoleOperator, http.MethodPost, "/api/v1/management/api-keys", http.StatusOK},
+		{access.RoleOperator, http.MethodPost, "/api/v1/management/plugins/logger/models/refresh", http.StatusForbidden},
 		{access.RoleUser, http.MethodGet, "/api/v1/management/dashboard", http.StatusForbidden},
 		{access.RoleOperator, http.MethodGet, "/api/v1/no/such", http.StatusForbidden},
 		{access.RoleAdmin, http.MethodGet, "/api/v1/no/such", http.StatusOK},

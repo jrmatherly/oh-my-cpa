@@ -123,6 +123,15 @@ func IsSameCycle(cycle CycleCalibration, window QuotaWindow) bool {
 	return isSameCycle(cycle, window)
 }
 
+// IsUnstartedBefore reports whether cycle was never used and overlaps next. Codex moves the reset
+// of an idle window forward on every read, so such a cycle never took place.
+func IsUnstartedBefore(cycle, next CycleCalibration, window QuotaWindow) bool {
+	return cycle.TerminalPoint == nil &&
+		cycle.CycleResetAtMS < next.CycleResetAtMS &&
+		cycle.CycleResetAtMS > next.CycleStartMS()+cycleBoundaryTolerance(window) &&
+		!slices.ContainsFunc(cycle.Points, func(point CalibrationPoint) bool { return point.UsedPercent > 0 || point.Requests > 0 || point.UnmatchedRequests > 0 })
+}
+
 // isSameCycle compares a reading's boundary with a stored cycle's.
 func isSameCycle(cycle CycleCalibration, window QuotaWindow) bool {
 	if window.ResetAtMS == nil || window.PeriodHours == nil || *window.PeriodHours != cycle.PeriodHours {

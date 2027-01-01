@@ -77,7 +77,11 @@ func recordCapacityCycles(ctx context.Context, tx *sql.Tx, snapshot QuotaSnapsho
 
 	var foreignSnapshotCutoffMS int64
 	if snapshot.OwnerFingerprint != "" {
-		foreignSnapshotCutoffMS = queryForeignOwnerCutoffMS(ctx, tx, snapshot.AuthIndex, snapshot.OwnerFingerprint, nil)
+		cutoffMS, err := queryForeignOwnerCutoffMS(ctx, tx, snapshot.AuthIndex, snapshot.OwnerFingerprint, nil)
+		if err != nil {
+			return err
+		}
+		foreignSnapshotCutoffMS = cutoffMS
 	}
 
 	plan := &quota.QuotaPlan{PlanType: snapshot.PlanType, Tier: snapshot.PlanTier}
@@ -232,6 +236,16 @@ func recordCapacityCycles(ctx context.Context, tx *sql.Tx, snapshot QuotaSnapsho
 		); err != nil {
 			return fmt.Errorf("save capacity cycle: %w", err)
 		}
+		for _, earlier := range stored {
+			if !quota.IsUnstartedBefore(earlier, cycle, window) {
+				continue
+			}
+			if _, err := tx.ExecContext(ctx, `DELETE FROM quota_capacity_cycles WHERE auth_index = ? AND window_key = ? AND cycle_reset_at_ms = ?`,
+				snapshot.AuthIndex, key, earlier.CycleResetAtMS,
+			); err != nil {
+				return fmt.Errorf("drop unstarted capacity cycle: %w", err)
+			}
+		}
 		if _, err := tx.ExecContext(ctx, `
 			DELETE FROM quota_capacity_cycles
 			WHERE auth_index = ? AND window_key = ? AND cycle_reset_at_ms NOT IN (
@@ -287,7 +301,11 @@ func (r *Repository) ReconcileLiveCycleForRead(
 		cloned[live].TerminalPoint = &tp
 	}
 	trimmedAuth := strings.TrimSpace(authIndex)
-	ownerCutoffMS := max(cloned[live].OwnerCutoffMS, queryForeignOwnerCutoffMS(ctx, r.ReadSQL(), trimmedAuth, cloned[live].OwnerFingerprint, cycles))
+	foreignCutoffMS, err := queryForeignOwnerCutoffMS(ctx, r.ReadSQL(), trimmedAuth, cloned[live].OwnerFingerprint, cycles)
+	if err != nil {
+		return cycles
+	}
+	ownerCutoffMS := max(cloned[live].OwnerCutoffMS, foreignCutoffMS)
 	if _, ok, err := reconcileCycleLateUsage(ctx, r.ReadSQL(), trimmedAuth, window, &cloned[live], effectiveWatermark, ownerCutoffMS); err != nil || !ok {
 		return cycles
 	}
@@ -302,7 +320,8 @@ func (r *Repository) OwnerCutoffMS(ctx context.Context, authIndex, ownerFingerpr
 		return 0
 	}
 	trimmedAuth := strings.TrimSpace(authIndex)
-	cutoff := queryForeignOwnerCutoffMS(ctx, r.ReadSQL(), trimmedAuth, ownerFingerprint, cycles)
+	// What stops this read, such as a timeout, stops the usage queries after it, and they report it.
+	cutoff, _ := queryForeignOwnerCutoffMS(ctx, r.ReadSQL(), trimmedAuth, ownerFingerprint, cycles)
 	for _, cycle := range cycles {
 		if quota.SameCalibrationOwner(cycle, ownerFingerprint) && cycle.OwnerCutoffMS > cutoff {
 			cutoff = cycle.OwnerCutoffMS
@@ -378,17 +397,19 @@ func refreshCycleTerminalPoint(
 	return changed, nil
 }
 
-func queryForeignOwnerCutoffMS(ctx context.Context, q capacityQuerier, authIndex, ownerFingerprint string, cycles []quota.CycleCalibration) int64 {
+func queryForeignOwnerCutoffMS(ctx context.Context, q capacityQuerier, authIndex, ownerFingerprint string, cycles []quota.CycleCalibration) (int64, error) {
 	if ownerFingerprint == "" || authIndex == "" {
-		return 0
+		return 0, nil
 	}
 	var snapshotCutoff int64
-	_ = q.QueryRowContext(ctx, `
+	if err := q.QueryRowContext(ctx, `
 		SELECT COALESCE(MAX(observed_at_ms), 0) FROM quota_snapshots
 		WHERE auth_index = ? AND owner_fingerprint != '' AND owner_fingerprint != ?`,
 		authIndex, ownerFingerprint,
-	).Scan(&snapshotCutoff)
-	return maxForeignOwnerCutoffMS(snapshotCutoff, ownerFingerprint, cycles)
+	).Scan(&snapshotCutoff); err != nil {
+		return 0, fmt.Errorf("query previous credential owner: %w", err)
+	}
+	return maxForeignOwnerCutoffMS(snapshotCutoff, ownerFingerprint, cycles), nil
 }
 
 func maxForeignOwnerCutoffMS(initial int64, ownerFingerprint string, cycles []quota.CycleCalibration) int64 {
@@ -1273,7 +1294,9 @@ func (r *Repository) LoadCapacityCyclesBatch(ctx context.Context, authIndexes []
 		for authIndex := range legacyAuths {
 			byKey := result[authIndex]
 			for windowKey, list := range byKey {
-				_, _ = resolveLegacyCycleOwners(ctx, r.ReadSQL(), authIndex, list, "")
+				if _, err := resolveLegacyCycleOwners(ctx, r.ReadSQL(), authIndex, list, ""); err != nil {
+					return nil, err
+				}
 				byKey[windowKey] = list
 			}
 		}
