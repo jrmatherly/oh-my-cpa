@@ -253,17 +253,6 @@ func (h *Handler) newQuotaService(client quota.CPAClient) *quota.Service {
 	return svc
 }
 
-// refreshQuotaReading runs one credential read and records the attempt before returning.
-//
-// It is the single door to quota.Service.RefreshCredentialQuota for every surface that can read
-// a credential - the manual refresh, the background loop, the warmup probe and the Agent
-// capability - so a failure the operator is shown in a toast is also the failure the page can
-// still report after the toast is gone.
-func (h *Handler) refreshQuotaReading(ctx context.Context, svc *quota.Service, file management.AuthFile, prior *quota.NormalizedQuota) (*quota.NormalizedQuota, error) {
-	refreshed, _, err := h.refreshQuotaReadingWithPolicy(ctx, svc, file, prior, false, true, nil)
-	return refreshed, err
-}
-
 func (h *Handler) refreshQuotaReadingWithAttempt(ctx context.Context, svc *quota.Service, file management.AuthFile, prior *quota.NormalizedQuota) (*quota.NormalizedQuota, int64, error) {
 	return h.refreshQuotaReadingWithPolicy(ctx, svc, file, prior, false, true, nil)
 }
@@ -276,9 +265,8 @@ func (h *Handler) refreshQuotaReadingWithAttemptAndRoute(ctx context.Context, sv
 // without issuing a credential-wide CPA cooldown reset. Used after an operator verify, where CPA
 // has already applied its own scoped credential_quota release while preserving independent model
 // and force cooldowns.
-func (h *Handler) refreshQuotaReadingWithoutCooldownReleaseAndRoute(ctx context.Context, svc *quota.Service, file management.AuthFile, prior *quota.NormalizedQuota, route *quota.PluginQuotaRoute) (*quota.NormalizedQuota, error) {
-	refreshed, _, err := h.refreshQuotaReadingWithPolicy(ctx, svc, file, prior, false, false, route)
-	return refreshed, err
+func (h *Handler) refreshQuotaReadingWithoutCooldownReleaseAndRoute(ctx context.Context, svc *quota.Service, file management.AuthFile, prior *quota.NormalizedQuota, route *quota.PluginQuotaRoute) (*quota.NormalizedQuota, int64, error) {
+	return h.refreshQuotaReadingWithPolicy(ctx, svc, file, prior, false, false, route)
 }
 
 // refreshAutomaticQuotaReading is the same read for a caller no operator is waiting on. It also
@@ -294,9 +282,9 @@ func (h *Handler) resolvePluginQuotaRoute(ctx context.Context, listPlugins func(
 	return route
 }
 
-func (h *Handler) refreshAutomaticQuotaReading(ctx context.Context, svc *quota.Service, file management.AuthFile, prior *quota.NormalizedQuota) (*quota.NormalizedQuota, error) {
+func (h *Handler) refreshAutomaticQuotaReading(ctx context.Context, svc *quota.Service, file management.AuthFile, prior *quota.NormalizedQuota) (*quota.NormalizedQuota, int64, error) {
 	route := h.resolvePluginQuotaRoute(ctx, svc.Plugins, file)
-	return h.refreshAutomaticQuotaReadingWithRoute(ctx, svc, file, prior, route)
+	return h.refreshAutomaticQuotaReadingWithAttemptAndRoute(ctx, svc, file, prior, route)
 }
 
 const quotaSnapshotPersistFailedCode = "quota_snapshot_persist_failed"
@@ -335,11 +323,6 @@ func applyQuotaPersistFailure(reading, prior *quota.NormalizedQuota, nowMS int64
 	quota.EvaluateStatusAndRecommendation(reading, nowMS)
 }
 
-func (h *Handler) refreshAutomaticQuotaReadingWithRoute(ctx context.Context, svc *quota.Service, file management.AuthFile, prior *quota.NormalizedQuota, route quota.PluginQuotaRoute) (*quota.NormalizedQuota, error) {
-	refreshed, _, err := h.refreshAutomaticQuotaReadingWithAttemptAndRoute(ctx, svc, file, prior, route)
-	return refreshed, err
-}
-
 func (h *Handler) refreshAutomaticQuotaReadingWithAttemptAndRoute(ctx context.Context, svc *quota.Service, file management.AuthFile, prior *quota.NormalizedQuota, route quota.PluginQuotaRoute) (*quota.NormalizedQuota, int64, error) {
 	if route.Err != nil {
 		return nil, 0, route.Err
@@ -350,6 +333,12 @@ func (h *Handler) refreshAutomaticQuotaReadingWithAttemptAndRoute(ctx context.Co
 	return h.refreshQuotaReadingWithPolicy(ctx, svc, file, prior, true, true, &route)
 }
 
+// refreshQuotaReadingWithPolicy runs one credential read and records the attempt before returning.
+//
+// It is the single door to quota.Service.RefreshCredentialQuota for every surface that can read
+// a credential - the manual refresh, the background loop, the warmup probe and the Agent
+// capability - so a failure the operator is shown in a toast is also the failure the page can
+// still report after the toast is gone.
 func (h *Handler) refreshQuotaReadingWithPolicy(ctx context.Context, svc *quota.Service, file management.AuthFile, prior *quota.NormalizedQuota, isAutomatic bool, shouldReleaseCooldown bool, route *quota.PluginQuotaRoute) (*quota.NormalizedQuota, int64, error) {
 	// Stamped before the read, on the same clock the service stamps the reading with: two reads of
 	// one credential can overlap, and the stored attempt must answer "which read started last", not
@@ -506,6 +495,13 @@ func (h *Handler) recordQuotaReadAttempt(ctx context.Context, file management.Au
 	}
 	if !isUsable {
 		attempt.Outcome = repository.QuotaRefreshAttemptFailed
+	}
+	// The deadline that stopped the save must not stop its correction too. Other failed reads keep
+	// the caller's context: a cancelled one says nothing about the credential.
+	if errors.Is(readErr, errQuotaSnapshotPersistFailed) {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), time.Second)
+		defer cancel()
 	}
 	if err := h.repo.SaveQuotaRefreshAttempt(ctx, attempt); err != nil && h.logger != nil {
 		h.logger.Warn("quota read attempt could not be recorded", "auth_index", index, "error", err)

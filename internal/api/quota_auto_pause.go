@@ -819,7 +819,7 @@ func (h *Handler) processAutoPauseSignalsWithState(
 				svc = h.newQuotaService(client)
 			}
 			prior := h.loadPriorNormalizedQuota(ctx, file)
-			refreshed, rErr := h.refreshAutomaticQuotaReading(ctx, svc, file, prior)
+			refreshed, attemptedAtMS, rErr := h.refreshAutomaticQuotaReading(ctx, svc, file, prior)
 			if rErr != nil || refreshed == nil || refreshed.IsDeferred {
 				continue
 			}
@@ -827,6 +827,8 @@ func (h *Handler) processAutoPauseSignalsWithState(
 				continue
 			}
 			if persistErr := h.persistNormalizedQuotaSnapshotForFile(ctx, file, refreshed); persistErr != nil {
+				h.recordQuotaReadAttempt(ctx, file, attemptedAtMS, nil, errQuotaSnapshotPersistFailed)
+				h.publishStateSync("management-quota")
 				continue
 			}
 			h.quotaAutoPause.clearDirtyUpTo(authIndex, refreshed.ObservedAtMS)

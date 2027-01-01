@@ -1479,7 +1479,7 @@ func (h *Handler) refreshWarmupQuota(ctx context.Context, client *management.Cli
 			return warmupQuotaFailed
 		}
 	} else {
-		reading, err = h.refreshAutomaticQuotaReading(ctx, service, file, prior)
+		reading, attemptedAtMS, err = h.refreshAutomaticQuotaReading(ctx, service, file, prior)
 	}
 	if err != nil || reading == nil {
 		return warmupQuotaFailed
@@ -1491,6 +1491,8 @@ func (h *Handler) refreshWarmupQuota(ctx context.Context, client *management.Cli
 		return warmupQuotaFailed
 	}
 	if h.commitQuotaReadAfterAudit(ctx, service, file, reading, attemptedAtMS) != nil {
+		h.recordQuotaReadAttempt(ctx, file, attemptedAtMS, nil, errQuotaSnapshotPersistFailed)
+		h.publishStateSync("management-quota")
 		return warmupQuotaFailed
 	}
 	return warmupQuotaRefreshed

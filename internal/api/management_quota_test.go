@@ -818,7 +818,7 @@ func TestPluginHostedCopilotAutoRefreshAndVerifyWithoutDownload(t *testing.T) {
 
 		// (a) Unmatched hint: auto-refresh refuses with 0 downloads; manual refresh
 		// writes fail-closed credential-read attempt+outcome audits and succeeds via built-in reader.
-		if _, err := handler.refreshAutomaticQuotaReading(ctx, handler.newQuotaService(mgmtClient), hintFile, nil); err == nil {
+		if _, _, err := handler.refreshAutomaticQuotaReading(ctx, handler.newQuotaService(mgmtClient), hintFile, nil); err == nil {
 			t.Fatal("expected auto-refresh to refuse Copilot with unmatched quota_provider hint")
 		}
 		if round, err := handler.runQuotaAutoRefreshRound(ctx); err != nil || round.Refreshed != 0 {
@@ -868,7 +868,7 @@ func TestPluginHostedCopilotAutoRefreshAndVerifyWithoutDownload(t *testing.T) {
 		pluginMode = "error"
 		downloads = 0
 		mu.Unlock()
-		if _, err := handler.refreshAutomaticQuotaReading(ctx, handler.newQuotaService(mgmtClient), hintFile, nil); err == nil {
+		if _, _, err := handler.refreshAutomaticQuotaReading(ctx, handler.newQuotaService(mgmtClient), hintFile, nil); err == nil {
 			t.Fatal("expected auto-refresh to fail closed on transient plugins 500")
 		} else if err.Error() != "failed to verify plugin quota route" || strings.Contains(err.Error(), secretDiagnostic) {
 			t.Fatalf("auto-refresh error leaked raw upstream text: %q", err.Error())
