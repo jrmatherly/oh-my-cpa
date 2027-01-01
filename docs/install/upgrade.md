@@ -11,7 +11,7 @@ that OMC makes before a schema migration is not one: no command restores it. Bac
 
 When a newer release exists, **System Information** shows **Update now** beside Oh My
 CPA or CLIProxyAPI across both container and native installations. You can also opt in
-to scheduled automatic updates for OMC and CPA under **OMC Settings → Updates & plugins**.
+to scheduled automatic updates for OMC and CPA under **Console Settings → Updates & plugins**.
 
 - **Container deployments (`oh-my-cpa-updater`)**: confirms and runs the sidecar to:
   1. pull the new image (for Oh My CPA this is the exact digest named by the release's

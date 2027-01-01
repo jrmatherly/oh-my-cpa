@@ -1,6 +1,6 @@
 # Company access: people, roles and load
 
-**Status:** proposed on 2026-12-25 and reviewed against the code the same day. The owner's decisions below are settled. Phases 1 to 5 are done, by the plans `docs/superpowers/plans/completed/2026-12-25-console-load.md`, `docs/superpowers/plans/completed/2026-12-26-audit-actor-and-roles.md`, `docs/superpowers/plans/completed/2026-12-26-gateway-identity-trial.md`, `docs/superpowers/plans/completed/2026-12-27-company-sign-in.md` and `docs/superpowers/plans/completed/2026-12-30-own-usage-and-keys.md`, whose section "Where this plan differs from the spec" says what changed. Phase 3 was a trial, and its plugin was not kept as code. Phases 6 and 7 are not built. The plan of phase 6, `docs/superpowers/plans/2026-12-31-gateway-plugin.md`, waits for the owner.
+**Status:** proposed on 2026-12-25 and reviewed against the code the same day. The owner's decisions below are settled. Phases 1 to 5 are done, by the plans `docs/superpowers/plans/completed/2026-12-25-console-load.md`, `docs/superpowers/plans/completed/2026-12-26-audit-actor-and-roles.md`, `docs/superpowers/plans/completed/2026-12-26-gateway-identity-trial.md`, `docs/superpowers/plans/completed/2026-12-27-company-sign-in.md` and `docs/superpowers/plans/completed/2026-12-30-own-usage-and-keys.md`, whose section "Where this plan differs from the spec" says what changed. Phase 3 was a trial, and its plugin was not kept as code. Phases 6 and 7 are not built. The plan of phase 6, `docs/superpowers/plans/2026-12-31-gateway-plugin.md`, is approved and on hold until it is compared with the upstream merge of the same day.
 
 ## Goal
 
@@ -45,6 +45,14 @@ Settled 2026-12-30, for phase 5. The plan of that phase holds the evidence.
 | E4 | Deleting a person revokes their keys, as disabling does. |
 | E5 | A User sees the estimated cost of their own requests. |
 | E6 | Keys have no expiry date. The People page warns about working keys of somebody who has not signed in for 90 days. |
+
+Settled 2026-12-31, for phase 6. The plan of that phase holds the reasons.
+
+| # | Decision |
+| --- | --- |
+| F1 | The gateway plugin has its own public repository. |
+| F2 | Only Admins and Auditors see whose a gateway request is. An Operator sees a mask, which hides the name and is no barrier. |
+| F3 | After a person is deleted, the next person with the same email sees the past gateway requests. The dialog to delete says so and offers to disable instead. |
 
 ## Not in this design
 
@@ -277,5 +285,5 @@ Phase 7 gets its own plan when it is next.
 | A User sees a colleague's data | Separate routes with no caller parameter, and a test that asks for another person's record |
 | The stored data becomes personal data, because it holds emails | Emails stay in the person's row, and out of this console's masks, logs and metrics. CPA's request and error logs do hold the email of a person who comes through the gateway. The guide of phase 6 must say so, and how to limit it: keep request logging off, and set a low `error-logs-max-files`, where 0 means no limit. Deleting a person removes that row and the links, and the totals stay without a name. Three traces remain: names in the audit log, which is never deleted, the encrypted raw payloads until their retention ends (7 days by default), and older backups |
 | Two Admins edit a person at once | Each person is a separate row. Disabling and deleting give the same result when repeated. The first edit that needs it must name the version it read |
-| An email moves to a new employee | Disabling a person ends the link. An Admin confirms before the same email links to a new subject |
+| An email moves to a new employee | An Admin confirms before the same email links to a new subject, also when the earlier person is disabled. After a delete there is no link left to ask about (F3) |
 | One replica means a short outage on each update | It affects only the console. CPA keeps serving, and a longer queue retention keeps the usage |

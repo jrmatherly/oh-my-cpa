@@ -723,6 +723,17 @@ func TestConsoleReadsDoNotWaitForTheWriteConnection(t *testing.T) {
 			_, _, err := repo.QueryCapacityUsage(ctx, "auth", quota.QuotaWindow{ID: "five_hour"}, from, to)
 			return err
 		},
+		"usage of a live quota cycle": func(ctx context.Context) error {
+			reset, hours := to, 72.0
+			window := quota.QuotaWindow{ID: "five_hour", ResetAtMS: &reset, ResetAccuracy: "exact", PeriodHours: &hours}
+			cycle := quota.CycleCalibration{CycleResetAtMS: reset, PeriodHours: hours, OwnerFingerprint: "owner", Points: []quota.CalibrationPoint{{ObservedAtMS: from + 1, UsedPercent: 1, UsageWatermarkID: 1}}}
+			if quota.LiveCycleIndex(window, to-1, []quota.CycleCalibration{cycle}) != 0 {
+				return errors.New("the cycle is not live")
+			}
+			repo.OwnerCutoffMS(ctx, "auth", "owner", []quota.CycleCalibration{cycle})
+			repo.ReconcileLiveCycleForRead(ctx, "auth", window, nil, to-1, []quota.CycleCalibration{cycle})
+			return ctx.Err() // both leave out what they could not read
+		},
 		"active cooldowns": func(ctx context.Context) error {
 			_, err := repo.BatchCorrelatedCooldowns(ctx, []string{"auth"}, to)
 			return err

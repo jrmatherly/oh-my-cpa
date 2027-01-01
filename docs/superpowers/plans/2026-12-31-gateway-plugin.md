@@ -10,13 +10,13 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-25-company-access-design.md`, phase 6 (section "People who come through the gateway").
 
-**Status:** proposed on 2026-12-31 and reviewed against the code twice the same day, first by a fresh reviewer. The confirmed findings are in the text. The owner has not approved it yet.
+**Status:** proposed on 2026-12-31 and reviewed against the code twice the same day, first by a fresh reviewer. The confirmed findings are in the text. The owner approved it the same day, with F1 to F3 as below and a fresh subagent for each task. **Nothing is built before the owner lifts the hold.** It stands until the upstream merge is done and the section "Before the build" is worked through.
 
-## Questions for the owner
+## The owner's decisions
 
-O1 to O9, D1 to D6 and E1 to E6 stand. Three things are open. The tasks follow the recommendation.
+O1 to O9, D1 to D6 and E1 to E6 stand. The spec left these open. Settled 2026-12-31.
 
-| # | Question | Recommendation |
+| # | Question | Decision |
 | --- | --- | --- |
 | F1 | Where does the plugin live? | **A new public repository, `jrmatherly/cpa-gateway-identity`**, with its own releases and a `registry.json`. CPA's store then finds each version by itself. The other way is a folder in this repository and a registry that lists the address and checksum of each file (`"type": "direct"`). It would save a repository, and put a C build into a fork that merges upstream, more files into a release that is checked for exactly 14, and a registry edit into each plugin version |
 | F2 | Who sees the name of a gateway caller in the usage pages? | **Admins and Auditors**, as for the owner of a key (E2). An Operator sees `plugin••••••••1a2b`, which tells two callers apart. **This hides the name and is no barrier.** The usage filters turn any text into a fingerprint, so an Operator who types a colleague's email sees that person's usage, as they see everybody's |
@@ -91,13 +91,29 @@ Read in the code and the documentation:
 
 | Step | Tasks | Title and labels |
 | --- | --- | --- |
-| First | none | The merge of upstream's 11 commits through `c4fb86d2`, when the owner approves it. It changes `handler.go`, `demo_policy.go`, `client.ts`, `logs.ts`, the API description and the Insights page, which pull request A changes too. It also renames the settings pages that the guide mentions |
+| First | none | The merge of upstream's 11 commits through `c4fb86d2`, and then "Before the build" |
 | Plugin repository | 1 to 3 | Its first release is `v0.1.0`, after Task 3 |
 | Pull request A | 4 to 7 | `feat(usage): show whose requests come through the gateway`, `feat`, `full-ci` |
 | Pull request B | 8 | `docs: explain the Claude apps gateway`, `docs` |
 | After a release of the console | 9 | The owner's install |
 
-The plugin repository does not wait for the merge or for pull request A. Pull request B goes into the same release as A, because the sign-in guide is wrong once A is released. **The console must be released before anybody turns the plugin on**, because an older console stores most of the email as the mask.
+The plugin repository does not depend on the merge or on pull request A, but it waits for the hold like the rest. Pull request B goes into the same release as A, because the sign-in guide is wrong once A is released. **The console must be released before anybody turns the plugin on**, because an older console stores most of the email as the mask.
+
+## Before the build
+
+Compared on 2026-12-31 with upstream's window `ccfee6e3..c4fb86d2`, before it was merged:
+
+- **No overlap in the core.** Upstream changes nothing in `internal/usage`, `internal/access`, `internal/operations/own_keys.go`, the sign-in, the People and `/me` routes, or the server code that names callers.
+- **Small overlap** in `handler.go`, `demo_policy.go`, `logs.ts` (one or two lines each), `client.ts` and the API description, which is generated again.
+- **The new flow chart on Insights needs no work.** It names a caller through `useInsightsLabels`, which upstream does not change. The quota ledger counts by credential and names no caller.
+- **The settings pages have new names**, "Gateway Configuration" and "Console Settings". The guide uses them.
+- **A refresh of plugin models reaches every enabled plugin** on CPA v8.1.42 and later. This plugin has no models. Task 3 tests it.
+
+When the merge is on `main`:
+
+- [ ] Read the log of the merge, and compare this plan with what was really merged: the files of Tasks 4 to 7, `role_policy.go` and `role_projection.go`, and each new place that shows a client key or a caller (`git grep -n "ClientKeyAliasesFor\|ClientKeyMasksFor\|useInsightsLabels"`).
+- [ ] Correct the plan where they differ, and tell the owner what changed.
+- [ ] Ask the owner to lift the hold.
 
 ---
 
@@ -147,7 +163,8 @@ The plugin repository does not wait for the merge or for pull request A. Pull re
 - [ ] **Step 2: Add `cpa-key-billing`** with the settings that the owner's install uses. Downloading it needs the owner's yes. Write down for a gateway request and a client key request: the status, what the plugin counts and for whom, and what its page shows of the email.
 - [ ] **Step 3: Give one gateway caller a plan** after its first request, and exceed the quota. Expected: that caller is refused, another is not, and both stay after the plugin reads CPA's keys again. If a plan cannot be given, the guide says so, and nothing else changes.
 - [ ] **Step 4: Ask for 50 streamed answers at once** as 10 people. Expected: each person has 5 records, and none has another person's fingerprint.
-- [ ] **Step 5: Record the results in the spec**, and in the guide what an operator must know. If the billing plugin refuses or mixes up gateway callers, stop and show the owner before a release.
+- [ ] **Step 5: Refresh the models of all plugins**, on a CPA of v8.1.42 or later, with `POST /v8/management/plugins/gateway-identity/models/refresh` and with the refresh on Model Square. Expected: neither reports a failure for this plugin, and gateway requests work after it.
+- [ ] **Step 6: Record the results in the spec**, and in the guide what an operator must know. If the billing plugin refuses or mixes up gateway callers, stop and show the owner before a release.
 
 ### Task 4: The caller's name and mask
 

@@ -1,5 +1,6 @@
 import type { OAuthRecoveryTarget, OAuthStatusOutcome } from '../../shared/types/oauth';
 import React from 'react';
+import { useLocation } from 'react-router-dom';
 import { Select } from '@/shared/components/ui/select';
 import { Button } from '@/shared/components/ui/button';
 import { ButtonGroup } from '@/shared/components/ui/button-group';
@@ -48,6 +49,8 @@ import {
 import { classifyOAuthStatusOutcome, oauthProviderChoices } from './oauthProviderLogic';
 import { providerDisplayName } from '../../shared/types/providerMetadata';
 import { CredentialQuotaBody } from '../quota/CredentialQuotaBody';
+import { quotaPlanLabel } from '../quota/quotaFormat';
+import { isEstimableQuotaWindow } from '../quota/quotaWindowSelection';
 import { QuotaCapacityScope } from '../quota/QuotaCapacityButton';
 import { buildCredentialSections, credentialOrderKey, orderBySection, providersInSectionOrder, type QuotaColumnSort } from './credentialSections';
 import { useCredentialOrder } from './useCredentialOrder';
@@ -96,7 +99,7 @@ import { DeferredMount } from '../../shared/components/common/DeferredMount';
 import { createRouteLoader } from '../../shared/utils/routeLoader';
 import { pickRows, type SelectionAnchor } from '../../shared/types/rowSelection';
 import { invalidateQueriesSilently } from '../../shared/utils/progressSources';
-
+import { LazyQuotaLedgerDrawer } from '../quota/LazyQuotaLedgerDrawer';
 const AuthFileDetailDrawer = React.lazy(createRouteLoader(() =>
   import('./credentials/AuthFileDetailDrawer').then(module => ({ default: module.AuthFileDetailDrawer }))));
 const QuotaAutoPauseDrawer = React.lazy(createRouteLoader(() =>
@@ -133,6 +136,11 @@ export const OAuthManagementPage: React.FC = () => {
   const queryClient = useQueryClient();
   const visibleNow = useVisibleNow();
   const isRouteActive = useIsRouteCommittedActive();
+  const isRouteActiveRef = React.useRef(isRouteActive);
+  React.useLayoutEffect(() => {
+    isRouteActiveRef.current = isRouteActive;
+    return () => { isRouteActiveRef.current = false; };
+  }, [isRouteActive]);
   const isPollingActive = useIsRoutePollingActive();
   const canOperate = useCan('operate');
   const canAdminister = useCan('administer');
@@ -254,6 +262,7 @@ export const OAuthManagementPage: React.FC = () => {
     isPluginsPending: pluginsQuery.isPending,
     isQuotaPending: quotaQuery.isPending,
   }), [filesQuery.data?.files, pluginsQuery.isPending, quotaQuery.isPending, sectionProviders]);
+  const location = useLocation();
   const { searchParams, setSearchParams, queryState, setSearch, isViewLoaded } = useOAuthManagementViewState(providerAvailability);
   const scopeProvider = queryState.provider;
   // The scope is everything the provider, the search and the filters let through; the health band
@@ -618,6 +627,21 @@ export const OAuthManagementPage: React.FC = () => {
   const selectedRecord = selectedIdentity
     ? records.find((record) => record.key === selectedIdentity.key)
     : undefined;
+  const hasSelectedRecordRef = React.useRef(Boolean(selectedRecord));
+  hasSelectedRecordRef.current = Boolean(selectedRecord);
+  const [ledger, setLedger] = React.useState<{
+    key: string; windowId?: string; phase: 'waiting' | 'reading' | 'closing';
+  }>();
+  const ledgerRecord = ledger && records.find((record) => record.key === ledger.key);
+  const openLedger = React.useCallback((authIndex: string, windowId?: string) => {
+    if (!isRouteActiveRef.current) return;
+    const record = recordsRef.current.find((entry) => entry.hasUniqueAuthIndex && entry.authIndex === authIndex);
+    if (record) setLedger({ key: record.key, windowId, phase: hasSelectedRecordRef.current ? 'waiting' : 'reading' });
+  }, []);
+  const clearLedger = React.useCallback(() => setLedger(undefined), []);
+  React.useEffect(() => {
+    if (ledger && !ledgerRecord) setLedger(undefined);
+  }, [ledger, ledgerRecord]);
   const siwcRecord = siwcRecordKey ? records.find((record) => record.key === siwcRecordKey) : undefined;
   React.useEffect(() => {
     if (selectedIdentity && !selectedRecord) setSelectedIdentity(undefined);
@@ -666,7 +690,7 @@ export const OAuthManagementPage: React.FC = () => {
     records.find((record) => record.authorizationProviderId === providerId)?.displayProvider ?? providerId
   ), [records]);
 
-  const hasActiveOverlay = Boolean(selectedRecord)
+  const hasActiveOverlay = Boolean(selectedRecord || ledgerRecord)
     || isConnectOpen
     || isUploadOpen
     || isVertexImportOpen
@@ -701,9 +725,27 @@ export const OAuthManagementPage: React.FC = () => {
     const target = pageOfRecord(visibleRecords, key, pageSize);
     if (target !== page) setSearch({ page: target === 1 ? null : target }, { replace: true });
   });
+  const ledgerPager = ledgerRecord && !selectedRecord ? recordPager(
+    visibleRecords.filter((entry) => entry.hasUniqueAuthIndex && entry.quota?.windows?.some(isEstimableQuotaWindow))
+      .map((entry) => entry.key),
+    ledgerRecord.key,
+    (key) => {
+      setLedger({ key, phase: 'reading' });
+      const target = pageOfRecord(visibleRecords, key, pageSize);
+      if (target !== page) setSearch({ page: target === 1 ? null : target }, { replace: true });
+    },
+  ) : undefined;
+  const consumedCredentialKeyRef = React.useRef<string | null>(null);
   const requestedCredential = searchParams.get('credential');
   React.useEffect(() => {
-    if (!requestedCredential || !isRouteActive) return;
+    if (!requestedCredential) {
+      consumedCredentialKeyRef.current = null;
+      return;
+    }
+    // Consume at most once per navigation entry (`location.key`) so opening the drawer
+    // (`hasActiveOverlay` flipping true) cannot re-run this effect before React Router's
+    // transition commits and clobber the target `page` parameter.
+    if (!isRouteActive || consumedCredentialKeyRef.current === location.key) return;
     let record: OAuthWorkspaceRecord | undefined;
     // An address still being looked up gives way to what was opened meanwhile, and to its draft.
     if (!hasActiveOverlay) {
@@ -718,9 +760,11 @@ export const OAuthManagementPage: React.FC = () => {
     if (record && visibleRecords.length < records.length && !visibleRecords.includes(record)) {
       // Hidden by a filter, it would open over a list it is not in. The filters open for this visit;
       // the saved view keeps them.
+      consumedCredentialKeyRef.current = location.key;
       setSearchParams(withoutListFilters(searchParams), { replace: true });
       return;
     }
+    consumedCredentialKeyRef.current = location.key;
     const next = consumeOneShotIntent(searchParams);
     if (record) {
       const target = pageOfRecord(visibleRecords, record.key, pageSize);
@@ -731,7 +775,7 @@ export const OAuthManagementPage: React.FC = () => {
     if (!record) return;
     setDrawerSection('overview');
     setSelectedIdentity({ key: record.key, name: record.fileName, authIndex: record.authIndex });
-  }, [filesQuery.data, filesQuery.isFetching, hasActiveOverlay, isRouteActive, isViewLoaded, pageSize, records, requestedCredential, searchParams, setSearchParams, visibleRecords]);
+  }, [filesQuery.data, filesQuery.isFetching, hasActiveOverlay, isRouteActive, isViewLoaded, location.key, pageSize, records, requestedCredential, searchParams, setSearchParams, visibleRecords]);
 
   const openConnectForRecord = (record: OAuthWorkspaceRecord) => {
     const providerId = record.authorizationProviderId;
@@ -776,6 +820,7 @@ export const OAuthManagementPage: React.FC = () => {
     setIsUploadOpen(false);
     setIsVertexImportOpen(false);
     setSelectedIdentity(undefined);
+    setLedger(undefined);
     setSIWCRecordKey(undefined);
     setIsWarmupSettingsOpen(false);
     setIsAutoPauseOpen(false);
@@ -1202,7 +1247,7 @@ export const OAuthManagementPage: React.FC = () => {
             </div>
           ) : (
             <>
-              <QuotaCapacityScope isBlocked={hasActiveOverlay}>
+              <QuotaCapacityScope isBlocked={hasActiveOverlay} onOpenLedger={openLedger}>
                 {queryState.layout === 'cards'
                   ? <CredentialCards {...viewProps} />
                   : (
@@ -1317,6 +1362,10 @@ export const OAuthManagementPage: React.FC = () => {
               pager={credentialPager}
               record={selectedRecord?.key}
               open={Boolean(selectedRecord)}
+              isSuspended={Boolean(ledgerRecord)}
+              afterOpenChange={(isOpen) => {
+                if (!isOpen && ledger?.phase === 'waiting') setLedger({ ...ledger, phase: 'reading' });
+              }}
               onClose={() => setSelectedIdentity(undefined)}
               onSaved={() => {
                 void Promise.all([
@@ -1338,11 +1387,35 @@ export const OAuthManagementPage: React.FC = () => {
               provider={selectedRecord?.displayProvider}
               autoPauseSupported={selectedRecord?.quota?.capabilities?.auto_pause_supported}
               pluginLogos={pluginLogos}
-              quotaContent={selectedRecord ? quotaBodyForRecord(selectedRecord) : undefined}
+              quotaContent={selectedRecord && (
+                <QuotaCapacityScope isBlocked={Boolean(ledgerRecord)} onOpenLedger={openLedger}>
+                  {quotaBodyForRecord(selectedRecord)}
+                </QuotaCapacityScope>
+              )}
               facts={selectedRecord ? credentialFacts(selectedRecord, credentialActions, visibleNow, t) : undefined}
               onFix={selectedRecord ? (fix) => fixFromDrawer(selectedRecord, fix) : undefined}
             />
           </DeferredMount>
+
+          {ledgerRecord && ledger && ledger.phase !== 'waiting' && (
+            <LazyQuotaLedgerDrawer
+              open={ledger.phase === 'reading'}
+              onClose={() => setLedger({ ...ledger, phase: 'closing' })}
+              afterOpenChange={(isOpen) => { if (!isOpen) setLedger(undefined); }}
+              onLoadError={clearLedger}
+              owner={{
+                authIndex: ledgerRecord.authIndex!,
+                credentialName: maskedCredentialLabel(ledgerRecord),
+                mark: <CredentialMark credential={{ provider: ledgerRecord.displayProvider, hint: ledgerRecord.file.name }} pluginLogos={pluginLogos} size={20} />,
+              }}
+              provider={providerDisplayName(ledgerRecord.displayProvider, pluginTitles)}
+              plan={quotaPlanLabel(ledgerRecord.quota?.plan, t)}
+              windows={ledgerRecord.quota?.windows?.filter(isEstimableQuotaWindow) ?? []}
+              initialWindowId={ledger.windowId}
+              pager={ledgerPager}
+              record={selectedRecord ? undefined : ledgerRecord.key}
+            />
+          )}
 
           <DeferredMount isActive={Boolean(siwcRecord)}>
             <SIWCDialog file={siwcRecord?.file} canEdit={Boolean(siwcRecord?.canEditFile)} bindings={siwcBindings} onClose={() => setSIWCRecordKey(undefined)} />

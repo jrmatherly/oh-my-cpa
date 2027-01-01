@@ -130,6 +130,7 @@ func TestRoleGuard(t *testing.T) {
 		{access.RoleOperator, http.MethodPost, "/api/v1/management/auth-files/vertex-import", http.StatusForbidden},
 		{access.RoleOperator, http.MethodPut, "/api/v1/management/api-keys/0", http.StatusForbidden},
 		{access.RoleOperator, http.MethodPost, "/api/v1/management/api-keys", http.StatusOK},
+		{access.RoleOperator, http.MethodPost, "/api/v1/management/plugins/logger/models/refresh", http.StatusForbidden},
 		{access.RoleUser, http.MethodGet, "/api/v1/management/dashboard", http.StatusForbidden},
 		{access.RoleOperator, http.MethodGet, "/api/v1/no/such", http.StatusForbidden},
 		{access.RoleAdmin, http.MethodGet, "/api/v1/no/such", http.StatusOK},
@@ -191,6 +192,32 @@ func TestOnlyAnAdminChangesWhereACredentialSends(t *testing.T) {
 		// A handler that refuses and then carries on writes a second JSON object.
 		if recorder.Code != probe.status || !json.Valid(recorder.Body.Bytes()) || strings.Contains(recorder.Body.String(), `"code":"role_forbidden"`) != isRefused {
 			t.Errorf("%s %s = %d %s, want %d", probe.role, probe.field, recorder.Code, recorder.Body, probe.status)
+		}
+	}
+}
+
+func TestOnlyAnAdminRefreshesPluginModels(t *testing.T) {
+	t.Parallel()
+	handler := demoHandler(t, "")
+	for _, probe := range []struct {
+		role   access.Role
+		body   string
+		status int
+	}{
+		{access.RoleOperator, `{"include_plugins":true}`, http.StatusForbidden},
+		{access.RoleOperator, `{"plugin_id":"logger"}`, http.StatusForbidden},
+		// Past the role check: this handler has no CPA.
+		{access.RoleOperator, ``, http.StatusServiceUnavailable},
+		{access.RoleOperator, `{"include_plugins":false}`, http.StatusServiceUnavailable},
+		{access.RoleAdmin, `{"include_plugins":true}`, http.StatusServiceUnavailable},
+		{access.RoleAdmin, `{"plugin_id":"logger"}`, http.StatusServiceUnavailable},
+	} {
+		request := httptest.NewRequest(http.MethodPost, "/api/v1/management/model-square/refresh-catalogs", strings.NewReader(probe.body))
+		request = request.WithContext(access.WithActor(request.Context(), access.Actor{Kind: access.KindPerson, ID: "p-1", Role: probe.role}))
+		recorder := httptest.NewRecorder()
+		handler.refreshModelSquareCatalogs(recorder, request)
+		if recorder.Code != probe.status || isRoleForbidden(recorder) != (probe.status == http.StatusForbidden) {
+			t.Errorf("%s %s = %d %s, want %d", probe.role, probe.body, recorder.Code, recorder.Body, probe.status)
 		}
 	}
 }

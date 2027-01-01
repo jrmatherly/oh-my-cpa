@@ -218,9 +218,10 @@ func (c *Client) send(request *http.Request) (*http.Response, ResponseMeta, erro
 	return c.sendAccepting(request, 0)
 }
 
-// Catalog refresh can publish some providers while returning 502. Its caller
-// must decode that answer rather than discard the successful catalog outcomes.
-func (c *Client) sendAccepting(request *http.Request, acceptedStatus int) (*http.Response, ResponseMeta, error) {
+// sendRaw asks the key guard, sends an authenticated management request and returns the raw
+// HTTP response without enforcing status codes. Callers own closing the body and any
+// status-driven cache invalidation.
+func (c *Client) sendRaw(request *http.Request) (*http.Response, ResponseMeta, error) {
 	report, err := c.keys.admit(request.Context(), c.cacheScope())
 	if err != nil {
 		return nil, ResponseMeta{}, err
@@ -237,25 +238,39 @@ func (c *Client) sendAccepting(request *http.Request, acceptedStatus int) (*http
 		Header:     response.Header.Clone(),
 		Duration:   time.Since(start),
 	}
-	if (response.StatusCode >= http.StatusOK && response.StatusCode < http.StatusMultipleChoices) || response.StatusCode == acceptedStatus {
-		if response.StatusCode >= http.StatusInternalServerError {
-			// A proxy's 502 looks the same, so an accepted server error does not prove the key.
-			report(&HTTPError{StatusCode: response.StatusCode})
-		} else {
-			report(nil)
-		}
+	isSuccess := response.StatusCode >= http.StatusOK && response.StatusCode < http.StatusMultipleChoices
+	if isSuccess || response.StatusCode == http.StatusNotModified {
+		report(nil)
+	} else {
+		// The guard knows a rejected key by CPA's words, read before any redaction. The caller
+		// still gets the whole body.
+		head, _ := io.ReadAll(io.LimitReader(response.Body, 16*1024))
+		report(&HTTPError{StatusCode: response.StatusCode, Body: string(head)})
+		response.Body = struct {
+			io.Reader
+			io.Closer
+		}{io.MultiReader(bytes.NewReader(head), response.Body), response.Body}
+	}
+	if isSuccess && request.URL != nil && strings.HasPrefix(request.URL.Path, managementV8Prefix+"/") {
 		// Passively harvest non-secret gateway identity/version headers stamped
 		// by CPA's authenticated middleware on every 2xx management response.
-		if response.StatusCode >= http.StatusOK && response.StatusCode < http.StatusMultipleChoices &&
-			request.URL != nil && strings.HasPrefix(request.URL.Path, managementV8Prefix+"/") {
-			c.observeGatewayHeaders(meta.Header)
-		}
+		c.observeGatewayHeaders(meta.Header)
+	}
+	return response, meta, nil
+}
+
+// sendAccepting accepts 2xx responses plus one caller-owned non-2xx status (for
+// example 304 Not Modified on conditional config reads).
+func (c *Client) sendAccepting(request *http.Request, acceptedStatus int) (*http.Response, ResponseMeta, error) {
+	response, meta, err := c.sendRaw(request)
+	if err != nil {
+		return nil, ResponseMeta{}, err
+	}
+	if (response.StatusCode >= http.StatusOK && response.StatusCode < http.StatusMultipleChoices) || response.StatusCode == acceptedStatus {
 		return response, meta, nil
 	}
 	defer response.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(response.Body, 16*1024))
-	// The guard reads the raw text: redaction would cut a key that is part of CPA's sentence.
-	report(&HTTPError{StatusCode: response.StatusCode, Body: string(body)})
 	httpErr := &HTTPError{StatusCode: response.StatusCode, Body: redactSecret(strings.TrimSpace(string(body)), c.management)}
 	if httpErr.StatusCode == http.StatusUnauthorized || httpErr.StatusCode == http.StatusForbidden {
 		c.invalidateAllCredentialCache()

@@ -105,7 +105,7 @@ A page reads the measure of its kind, all centred on the panel's axis:
 | Page | Measure |
 | --- | --- |
 | A workspace of tiles, lists, tables or charts | The frame (`--page-max`); grids gain columns inside it through `auto-fill` tracks or container queries |
-| A settings page (Configuration, OMC Settings) | The frame, laid out as a [`Workbench`](../../apps/web/src/shared/components/common/Workbench.tsx): a section rail at its leading edge (`--config-rail`, scaling with the optical tier) and the settings column at the form measure (`--page-form-max`, about 70 body steps) centred beside it. Configuration stands its card outline in the trailing rail; OMC Settings leaves that track empty, so the column holds its place between the two pages |
+| A settings page (Gateway Configuration, Console Settings) | The frame, laid out as a [`Workbench`](../../apps/web/src/shared/components/common/Workbench.tsx): a section rail at its leading edge (`--config-rail`, scaling with the optical tier) and the settings column at the form measure (`--page-form-max`, about 70 body steps) centred beside it. Gateway Configuration stands its card outline in the trailing rail; Console Settings leaves that track empty, so the column holds its place between the two pages |
 | A conversation (Agent, Playground) | One lane at the form measure (`.lane` in `Workspace.module.css`). The session bar, messages, run ledger, approvals, drawn answers and composer share its two edges and none breaks out of it; only a line of prose stops earlier, at about 60 body steps, from the same left edge |
 | The request list, a dozen columns that each hold a whole value | The wide measure (`is-wide`, `--page-wide-max`, about 135 body steps), still centred; its spare room widens the gaps and the provider column (`requestSpareRoom`) |
 
@@ -191,7 +191,13 @@ primitive (`Button`, `Tag`, `ToggleTag`, `EffortTag`, `StatusLabel`, `GlyphBadge
 `LineSlot`, `Select`, `Combobox`, `SummaryStrip`, `StatTiles`, `ChartLegend`, `Count`,
 `ComposerPicker`) applies this automatically to bare text, fragments and direct label spans so
 callers inherit cross-platform alignment without per-site classes; feature-local flex rows pairing
-a glyph with text outside those primitives carry `.glyph-label` directly. A label that clips its
+a glyph with text outside those primitives carry `.glyph-label` directly. Where an icon stays
+pinned to the first line of text that may wrap (`align-items: flex-start`, or `PanelTitle`'s
+`wrap` prop), wrap the icon in `.glyph-lead` (`height: 1lh` fallback, `height: 1cap` under
+`@supports (text-box: trim-both cap alphabetic)`) and pair it with an unclipped `.glyph-label`
+(no `is-clipped` padding): the icon centres on the first line's cap band across every typeface,
+script, line count and optical tier without per-site pixel margins, and `PanelTitle` keeps its
+`extra` control centred beside it. A label that clips its
 own overflow adds `.is-clipped` (or Tailwind `truncate`), which returns symmetric block padding
 (`0.35em`) under `@supports (text-box: trim-both cap alphabetic)` so descenders, CJK glyphs and
 stacked accents are never sliced while browsers without `text-box` keep their untrimmed line box
@@ -418,8 +424,8 @@ caption on the page's ground and one enclosure that holds nothing but rows. The 
 subtitle: what it and the rows cannot say is its `hint`, and a section with one group shows no caption
 under the heading that already names it. A field that turns others on is the first row, and they
 unfold beneath it; while it is off they stay folded unless one of them holds an unsaved edit or an
-error. A list of rule categories stands in the same enclosure, each category a row that opens in place,
-and the rules inside are parted by hairlines rather than drawn as cards.
+error. Payload rules are multi-field forms: each category opens independently, with a count when populated.
+Each rule keeps its own model, parameters and actions together on a separate surface.
 
 A section holds what one reader comes for. A provider with a page of settings is a section of its own
 in the rail, under its own mark in the rail's ink, and the rest share one.
@@ -429,7 +435,7 @@ an undo that puts back that setting alone, and on the group and section it is in
 counts the edits, lists each with what it replaces, leads to it and holds the only Save. Short forms
 in dialogs and drawers keep stacked labels through `Field`.
 
-OMC Settings has no Save: what is chosen on the page applies at once. A setting that is more than one
+Console Settings has no Save: what is chosen on the page applies at once. A setting that is more than one
 value - a list, or a form stored as a whole - keeps its row, says there where it stands and is edited
 in a dialog ([`DialogSettingRow`](../../apps/web/src/features/settings/components/DialogSettingRow.tsx)),
 so no half-finished draft waits on a page of live controls. Two opposite options are a switch named
@@ -794,7 +800,7 @@ reader chooses presses in by `--press-scale` (0.99) under the pointer and settle
 selected state on `--select-transition` (`--motion-base`, `--ease-out`): felt, not watched, with
 no spring.
 
-Honor reduced motion and visibility changes. Reduced motion is one console setting (OMC
+Honor reduced motion and visibility changes. Reduced motion is one console setting (Console
 Settings, defaulting to the system's), published as `data-reduced-motion` on the root; a
 stylesheet keys on that attribute and never asks `prefers-reduced-motion` directly, which would
 keep animating after the operator switched motion off in the console. A logic test enforces it. Timers, observers, animation frames,

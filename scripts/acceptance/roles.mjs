@@ -187,7 +187,7 @@ export async function runRoleAcceptance({ role, appURL, page, check, checkEventu
 
   if (!isAdmin) {
     await open('/config', '[data-testid="page-refused"]');
-    check(`${role} is refused CPA Configuration`, await page.locator('.config-page').count() === 0);
+    check(`${role} is refused Gateway Configuration`, await page.locator('.config-page').count() === 0);
   }
 
   // Each link is spent by the page, which is the moment an editor would open.

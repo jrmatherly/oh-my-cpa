@@ -4,6 +4,7 @@ import { Route, Routes, useLocation } from 'react-router-dom';
 import { installOmcApi, json, type OmcApi } from './support/omcApi';
 import { createTestQueryClient, openSelect, renderWithOmc, preferReducedMotionForTest } from './support/render';
 import type { QueryClient } from '@tanstack/react-query';
+import type { QuotaCycleLedgerEntry, QuotaLedgerFleetItem } from '../src/shared/types/quota';
 import { InsightsPage } from '../src/features/insights/InsightsPage';
 import { ThemeProvider } from '../src/shared/theme/ThemeContext';
 import type { InsightsClientsResponse, InsightsCubeResponse, InsightsRhythmCell, InsightsRhythmResponse } from '../src/shared/types/insights';
@@ -106,6 +107,12 @@ beforeEach(() => {
   api.on('GET', '/management/insights/rhythm', () => ({
     window: CUBE.window,
     cells: Array.from({ length: 168 }, (_, index) => ({ weekday: Math.floor(index / 24), hour: index % 24, requests: index === 9 ? 4 : 0, total_tokens: 0, cost_nanos: 0 })),
+  }));
+  api.on('GET', '/management/quota/ledger', () => ({
+    as_of_ms: 0,
+    retained_cycle_limit: 24,
+    summary: { total_windows: 0 },
+    items: [],
   }));
 });
 
@@ -573,6 +580,82 @@ describe('insights page', () => {
     await waitFor(() => expect(lastPath).toBe('/usage/events'));
     expect(new URLSearchParams(lastSearch).getAll('auth_index')).toEqual(['c1', 'c2']);
   });
+
+  it('traces traffic flow nodes with shared Base UI tooltips, Escape dismissal, and node/ribbon click filtering', async () => {
+    mount('/insights');
+    const flowChart = await screen.findByTestId('insights-flow-chart', undefined, { timeout: 5000 });
+    const modelButton = within(flowChart).getByRole('button', { name: /^sonnet(?!.*→)/ });
+
+    // Focusing a node opens the shared portaled Base UI tooltip readout; Escape dismisses it.
+    fireEvent.focus(modelButton);
+    const tooltip = await screen.findByRole('tooltip');
+    expect(within(tooltip).getByText('Total')).toBeTruthy();
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
+
+    // Clicking a node narrows the URL filter and marks the node pressed immediately.
+    fireEvent.click(modelButton);
+    await waitFor(() => expect(new URLSearchParams(lastSearch).getAll('call_point')).toEqual(['sonnet']));
+    expect(modelButton.getAttribute('aria-pressed')).toBe('true');
+    expect(modelButton.getAttribute('data-selected')).toBe('true');
+
+    // Clicking the same node again toggles the filter back off cleanly.
+    fireEvent.click(modelButton);
+    await waitFor(() => expect(new URLSearchParams(lastSearch).getAll('call_point')).toEqual([]));
+    expect(modelButton.getAttribute('aria-pressed')).toBe('false');
+
+    // Clicking a stage-1 ribbon between two multi-node columns narrows to both endpoints; clicking again clears both.
+    const stage1Ribbon = flowChart.querySelector<SVGPathElement>('[data-ribbon="true"][data-ribbon-key="0:hmac:a->1:sonnet"]');
+    expect(stage1Ribbon).toBeTruthy();
+    expect(stage1Ribbon?.getAttribute('role')).toBe('button');
+    expect(stage1Ribbon?.getAttribute('tabindex')).toBe('0');
+    expect(stage1Ribbon?.getAttribute('aria-label')).toContain('sonnet');
+    fireEvent.click(stage1Ribbon!);
+    await waitFor(() => {
+      const params = new URLSearchParams(lastSearch);
+      expect(params.getAll('key')).toEqual(['hmac:a']);
+      expect(params.getAll('call_point')).toEqual(['sonnet']);
+    });
+    expect(stage1Ribbon?.getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(stage1Ribbon!);
+    await waitFor(() => {
+      const params = new URLSearchParams(lastSearch);
+      expect(params.getAll('key')).toEqual([]);
+      expect(params.getAll('call_point')).toEqual([]);
+    });
+
+    // Keyboard users can focus and activate a ribbon with Enter/Space to replace or clear the pair filter.
+    fireEvent.keyDown(document, { key: 'Tab' });
+    fireEvent.focus(stage1Ribbon!);
+    expect(await screen.findByRole('tooltip')).toBeTruthy();
+    fireEvent.keyDown(stage1Ribbon!, { key: 'Enter' });
+    await waitFor(() => {
+      const params = new URLSearchParams(lastSearch);
+      expect(params.getAll('key')).toEqual(['hmac:a']);
+      expect(params.getAll('call_point')).toEqual(['sonnet']);
+    });
+    fireEvent.keyDown(stage1Ribbon!, { key: ' ' });
+    await waitFor(() => {
+      const params = new URLSearchParams(lastSearch);
+      expect(params.getAll('key')).toEqual([]);
+      expect(params.getAll('call_point')).toEqual([]);
+    });
+    fireEvent.blur(stage1Ribbon!);
+
+    // Touch tap toggles the filter without leaving a focus-driven highlight or tooltip behind.
+    fireEvent.pointerDown(modelButton, { pointerType: 'touch' });
+    fireEvent.focus(modelButton);
+    fireEvent.pointerUp(modelButton, { pointerType: 'touch' });
+    fireEvent.click(modelButton);
+    await waitFor(() => expect(new URLSearchParams(lastSearch).getAll('call_point')).toEqual(['sonnet']));
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    fireEvent.pointerDown(modelButton, { pointerType: 'touch' });
+    fireEvent.pointerUp(modelButton, { pointerType: 'touch' });
+    fireEvent.click(modelButton);
+    await waitFor(() => expect(new URLSearchParams(lastSearch).getAll('call_point')).toEqual([]));
+    expect(modelButton.getAttribute('data-state')).toBe('rest');
+  });
 });
 
 describe('insights rhythm token scope', () => {
@@ -600,5 +683,85 @@ describe('insights rhythm token scope', () => {
     const read = tips({ window: week, cells: cells(false) });
     expect(read.some((tip) => tip.includes('Net tokens'))).toBe(false);
     expect(read.some((tip) => /\nTokens: 400$/.test(tip))).toBe(true);
+  });
+});
+
+describe('unused subscription quota', () => {
+  const reset = Date.parse('2026-10-10T08:00:00Z');
+  const week = 168 * 3_600_000;
+  const completed: QuotaCycleLedgerEntry = {
+    from_ms: reset - week, reset_at_ms: reset, is_current: false, period_hours: 168, used_percent: 40, unused_percent: 60,
+    sample_count: 8, last_observed_at_ms: reset, confidence: 'high',
+    usage: { from_ms: reset - week, to_ms: reset, requests: 40, priced_requests: 40, tokens: 1000, cost_nanos: 2e9 },
+    wasted: { requests: 60, tokens: 1500, cost_nanos: 3e9 },
+  };
+  const current = { ...completed, from_ms: reset, reset_at_ms: reset + week, is_current: true, wasted: undefined };
+  const item: QuotaLedgerFleetItem = {
+    auth_index: 'c1', provider: 'codex', display_name: 'First seat', window_id: 'weekly', window_kind: 'weekly', window_scope: 'standard',
+    current, latest_completed: completed,
+    history_summary: { completed_cycles: 1, estimable_cycles: 1, total_used_requests: 40, total_used_tokens: 1000 },
+  };
+  const items = [item,
+    { ...item, auth_index: 'c10', display_name: 'Second seat', latest_completed: { ...completed, wasted: { ...completed.wasted!, cost_nanos: 6e9 } } },
+    { ...item, window_kind: 'five_hour', window_id: 'short', display_name: 'Short window', provider: 'codex-alt', auth_index: 'c3' },
+    { ...item, display_name: 'New seat', auth_index: 'c4', latest_completed: undefined },
+    { ...item, display_name: 'Partial seat', auth_index: 'c5', latest_completed: { ...completed, usage: { ...completed.usage, priced_requests: 20 } } },
+  ];
+  beforeEach(() => {
+    api.on('GET', '/management/quota/ledger', () => ({ items, retained_cycle_limit: 24, as_of_ms: reset, summary: { total_windows: items.length } }));
+  });
+
+  it('starts on weekly, ranks completed values, discloses exceptions and opens the exact completed cycle', async () => {
+    api.on('GET', '/management/quota/c1/capacity', () => ({ window_id: 'weekly', current: null, previous: null, cycles: [current, completed] }));
+    api.on('GET', '/management/quota/c10/capacity', () => ({ window_id: 'weekly', current: null, previous: null, cycles: [items[1].latest_completed] }));
+    mount();
+    const panel = await screen.findByTestId('insights-unused-quota');
+    const read = within(panel);
+    const ranked = read.getAllByRole('button', { name: /seat/i });
+    expect(ranked).toHaveLength(2);
+    expect(ranked[0].textContent).toContain('Second seat');
+    expect(ranked[1].textContent).toContain('First seat');
+    expect(read.queryByText('New seat')).toBeNull();
+    fireEvent.click(read.getByRole('button', { name: 'Other windows (2)' }));
+    expect(read.getByText('No completed cycle yet')).toBeTruthy();
+    expect(read.getByText('50% of requests priced')).toBeTruthy();
+    fireEvent.click(read.getByRole('radio', { name: '5 hours' }));
+    expect(read.getByText('Short window')).toBeTruthy();
+    expect(read.queryByText('First seat')).toBeNull();
+    fireEvent.click(read.getByRole('radio', { name: 'Weekly' }));
+    fireEvent.click(read.getByRole('button', { name: /First seat/ }));
+    const drawer = await screen.findByTestId('quota-ledger-drawer');
+    expect(await within(drawer).findByText('Completed')).toBeTruthy();
+    expect(drawer.querySelector('[data-cycle-reset]')?.getAttribute('data-cycle-reset')).toBe(String(reset));
+    expect(api.requests.find((r) => r.path === '/management/quota/c1/capacity')?.query.get('window')).toBe('weekly');
+    fireEvent.click(within(drawer).getByTestId('drawer-previous'));
+    expect(await within(drawer).findByText('Second seat')).toBeTruthy();
+    await waitFor(() => expect(drawer.textContent).toContain('$6.00'));
+  });
+
+  it('matches provider and credential by exact identity, retaining cached values when the read fails', async () => {
+    const client = createTestQueryClient();
+    mount('/insights?provider=codex&credential=c1', client);
+    const panel = await screen.findByTestId('insights-unused-quota');
+    expect(within(panel).getByText('First seat')).toBeTruthy();
+    expect(within(panel).queryByText('Second seat')).toBeNull();
+    expect(within(panel).queryByRole('radio', { name: '5 hours' })).toBeNull();
+    api.on('GET', '/management/quota/ledger', () => json({ error: 'refresh failed' }, 500));
+    await client.invalidateQueries({ queryKey: ['management-quota-ledger'] });
+    expect(await within(panel).findByText('Could not load quota values')).toBeTruthy();
+    expect(within(panel).getByText('First seat')).toBeTruthy();
+  });
+
+  it('limits the ranking until expanded and returns to the bounded list', async () => {
+    const many = Array.from({ length: 10 }, (_, i) => ({ ...item, auth_index: `seat-${i}`, display_name: `Seat ${i}` }));
+    api.on('GET', '/management/quota/ledger', () => ({ items: many, summary: { total_windows: many.length } }));
+    mount();
+    const read = within(await screen.findByTestId('insights-unused-quota'));
+    const rows = () => read.getAllByRole('button', { name: /Seat [0-9]/ });
+    expect(rows()).toHaveLength(8);
+    fireEvent.click(read.getByRole('button', { name: 'All 10' }));
+    expect(rows()).toHaveLength(10);
+    fireEvent.click(read.getByRole('button', { name: 'Show less' }));
+    expect(rows()).toHaveLength(8);
   });
 });

@@ -209,7 +209,7 @@ it('cancels deferred ready revalidation when the page hides and catches up on fo
   }
 });
 
-it('toggles OMC and CPA auto-updates in OMC Settings and restores check interval when enabled from Off', async () => {
+it('toggles OMC and CPA auto-updates in Console Settings and restores check interval when enabled from Off', async () => {
   const omc = installOmcApi({
     preferences: {
       omc_update_check: {

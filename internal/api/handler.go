@@ -320,6 +320,9 @@ func (h *Handler) routes() chi.Router {
 		router.Get("/robots.txt", h.robots)
 		router.Head("/robots.txt", h.robots)
 	}
+	// At the origin's root under any base path, because that is where a plugin page's own
+	// addresses point.
+	router.Get(management.PluginResourcePrefix+"*", h.redirectPluginResource)
 	router.Route(base, func(r chi.Router) {
 		r.Route("/api", func(apiRouter chi.Router) {
 			apiRouter.Use(compressAPIResponses)
@@ -511,6 +514,7 @@ func (h *Handler) routes() chi.Router {
 				v1.Post("/management/oauth/callback", h.handleOAuthCallback)
 				v1.Delete("/management/oauth/session", h.cancelOAuthSession)
 				v1.Get("/management/quota", h.getQuotaOverview)
+				v1.Get("/management/quota/ledger", h.getQuotaLedger)
 				v1.Post("/management/quota/reset", h.resetCredentialQuota)
 				v1.Post("/management/quota/clear-cooldown", h.clearCredentialCooldown)
 				v1.Post("/management/quota/refresh", h.refreshCredentialQuota)
@@ -562,6 +566,7 @@ func (h *Handler) routes() chi.Router {
 				v1.Get("/management/plugins/settings", h.getPluginSettings)
 				v1.Put("/management/plugins/settings", h.putPluginSettings)
 				v1.Patch("/management/plugins/{id}/enabled", h.setPluginEnabled)
+				v1.Post("/management/plugins/{id}/models/refresh", h.refreshPluginModels)
 				v1.Delete("/management/plugins/{id}", h.deletePlugin)
 				v1.Get("/management/plugins/{id}/config", h.getPluginConfig)
 				v1.Put("/management/plugins/{id}/config", h.setPluginConfig)

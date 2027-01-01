@@ -79,6 +79,7 @@ var rolePolicy = map[string]routeAccess{
 	"GET /manifest.webmanifest":              accessPublic,
 	"HEAD /manifest.webmanifest":             accessPublic,
 	"GET /robots.txt":                        accessPublic,
+	"GET /v0/resource/plugins/*":             accessPublic, // a redirect to the guarded route
 	"HEAD /robots.txt":                       accessPublic,
 
 	// Own: everybody with a role. The handler takes the person from the session.
@@ -131,6 +132,7 @@ var rolePolicy = map[string]routeAccess{
 	"GET /api/v1/management/overview":                             accessRead,
 	"GET /api/v1/management/providers/balances":                   accessRead,
 	"GET /api/v1/management/quota":                                accessRead,
+	"GET /api/v1/management/quota/ledger":                         accessRead,
 	"GET /api/v1/management/quota/warmup/settings":                accessRead,
 	"GET /api/v1/management/quota/{authIndex}":                    accessRead,
 	"GET /api/v1/management/quota/{authIndex}/capacity":           accessRead,
@@ -292,6 +294,7 @@ var rolePolicy = map[string]routeAccess{
 	"DELETE /api/v1/management/plugins/{id}":              accessAdmin,
 	"GET /api/v1/management/plugins/{id}/config":          accessAdmin,
 	"PUT /api/v1/management/plugins/{id}/config":          accessAdmin,
+	"POST /api/v1/management/plugins/{id}/models/refresh": accessAdmin,
 	"PATCH /api/v1/management/plugins/{id}/enabled":       accessAdmin,
 	// Sends a stored key to any address the caller names.
 	"POST /api/v1/management/providers/pull-models":      accessAdmin,
