@@ -876,6 +876,8 @@ describe('search across the shell breakpoints', () => {
       fireEvent.click(screen.getByTestId('command-open'));
       await screen.findByTestId('command-palette');
       const field = screen.getByRole<HTMLInputElement>('combobox', { name: 'Search and commands' });
+      // The dialog focuses its field a frame after it mounts.
+      await waitFor(() => expect(document.activeElement).toBe(field));
       fireEvent.change(field, { target: { value: 'quota' } });
 
       width = narrowWidth;
