@@ -184,6 +184,14 @@ export const DOCS_SECTIONS = [
         },
       },
       {
+        slug: 'claude-apps-gateway',
+        source: { en: 'docs/operate/claude-apps-gateway.md' },
+        title: { en: 'Claude apps gateway' },
+        description: {
+          en: 'Count requests from Claude Code and Claude Desktop for the person who sent them.',
+        },
+      },
+      {
         slug: 'time-zone',
         source: { en: 'docs/operate/time-zone.md' },
         title: { en: 'Time zone' },

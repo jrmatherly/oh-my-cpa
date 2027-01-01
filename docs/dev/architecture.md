@@ -114,6 +114,16 @@ colleague's data wherever somebody forgot it. A person owns keys by their finger
 is recorded before CPA gets a key that a person creates, so no such key works without one. Whether a
 key still works comes from CPA's own list.
 
+A request through the Claude apps gateway carries no key of the person. A CPA plugin names its
+caller by email or subject, and the console stores a fingerprint and a mask that holds a part of
+that fingerprint, never of the name. The fingerprint is of another kind than that of a client key,
+because people can sometimes set their own email at the provider and must not be able to name a key there. A sign-in
+links the caller of the person's email to them, and only an Admin moves one that belongs to
+somebody else. The server adds a person's name to a caller only for the roles that may read the
+People page. The agent and external tools get the key's alias or the mask. A usage cache that can hold
+a name is therefore kept for each role apart, because a session can change its role
+([Claude apps gateway](../operate/claude-apps-gateway.md)).
+
 A session names the management key or a person. A person's role is not in the cookie. It is
 looked up on each request, so disabling or deleting somebody ends their sessions for every new
 request, and enabling them again does not revive one. Signing out ends all sessions of the person,
