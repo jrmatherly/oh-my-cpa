@@ -67,7 +67,7 @@ export function formatQuotaError(rawError: string | undefined, t: TFunc): string
   const trimmed = rawError?.trim();
   if (!trimmed) return null;
   if (trimmed === 'quota_snapshot_persist_failed') return t('quota.snapshot_persist_failed');
-  if (trimmed === 'audit_write_failed') return t('agent.error.audit');
+  if (trimmed === 'audit_write_failed') return t('quota.audit_write_failed');
   return trimmed;
 }
 

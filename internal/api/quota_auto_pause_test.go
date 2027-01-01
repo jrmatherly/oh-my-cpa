@@ -2102,6 +2102,7 @@ func TestUnsavedQuotaReadingIsRecordedAfterItsContextEnds(t *testing.T) {
 	}{
 		{context.Canceled, ""},
 		{errQuotaSnapshotPersistFailed, quotaSnapshotPersistFailedCode},
+		{errQuotaOutcomeAuditFailed, auditWriteFailedCode},
 	} {
 		handler.recordQuotaReadAttempt(ended, file, attemptedAtMS, nil, step.err)
 		attempts, err := handler.repo.GetQuotaRefreshAttempts(t.Context(), []string{index})
@@ -2168,8 +2169,7 @@ func TestRedemptionFinishesWhenTheBrowserLeaves(t *testing.T) {
 }
 
 // A browser may send a request again when the connection closes without a reply, and a second
-// redemption can spend a second credit. So the reply must arrive, however long the server's own
-// limit for writes is.
+// redemption can spend a second credit. So the reply must arrive after the server's write limit too.
 func TestSlowRedemptionStillAnswers(t *testing.T) {
 	t.Parallel()
 	fixture := &autoPauseFixture{

@@ -1543,22 +1543,26 @@ func (s *Service) RedeemCodexCredit(ctx context.Context, file management.AuthFil
 // ErrCodexRedemptionUnconfirmed when the reset may have happened although no answer says so, and
 // any other error for a refusal that spent nothing.
 func codexRedemptionError(resp management.ApiCallResponse, err error) error {
+	// A 408 can follow a request that was carried out, so it refuses nothing.
+	isRefusal := func(status int) bool {
+		return status >= 400 && status < 500 && status != http.StatusRequestTimeout
+	}
 	var gateway *management.HTTPError
-	if errors.As(err, &gateway) && gateway.StatusCode < http.StatusInternalServerError {
+	if errors.As(err, &gateway) && isRefusal(gateway.StatusCode) {
 		return fmt.Errorf("redeem codex credit: %w", err)
 	}
 	if err != nil {
 		return fmt.Errorf("%w (%w)", ErrCodexRedemptionUnconfirmed, err)
 	}
-	if resp.StatusCode >= http.StatusInternalServerError {
-		return fmt.Errorf("%w (HTTP %d)", ErrCodexRedemptionUnconfirmed, resp.StatusCode)
-	}
 	normBody, err := resp.NormalizedBody()
-	if err != nil {
-		return fmt.Errorf("%w (%w)", ErrCodexRedemptionUnconfirmed, err)
+	if isRefusal(resp.StatusCode) {
+		return errors.New(sanitizeError(resp.StatusCode, normBody))
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return errors.New(sanitizeError(resp.StatusCode, normBody))
+		return fmt.Errorf("%w (HTTP %d)", ErrCodexRedemptionUnconfirmed, resp.StatusCode)
+	}
+	if err != nil {
+		return fmt.Errorf("%w (%w)", ErrCodexRedemptionUnconfirmed, err)
 	}
 	var outcome struct {
 		Code string `json:"code"`

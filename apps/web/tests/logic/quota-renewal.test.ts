@@ -111,5 +111,5 @@ test('a newer observation supersedes an older failed refresh attempt', () => {
   )) as TFunc;
   assert.ok(refreshFailureLine(persistFailure, NOW_MS, tWithReason)?.includes('quota.snapshot_persist_failed'));
   persistFailure.last_refresh!.error = 'audit_write_failed';
-  assert.ok(refreshFailureLine(persistFailure, NOW_MS, tWithReason)?.includes('agent.error.audit'));
+  assert.ok(refreshFailureLine(persistFailure, NOW_MS, tWithReason)?.includes('quota.audit_write_failed'));
 });

@@ -1698,6 +1698,16 @@ func TestRedeemQuotaCreditDistinguishesPreflightRefusalsFromUnknownConsumeOutcom
 			wantConsumeCalls: 0,
 		},
 		{
+			name:             "nothing to reset refuses without spending the credit",
+			requestBody:      `{"auth_index":"codex-idx-1"}`,
+			bankStatus:       http.StatusOK,
+			bankBody:         fmt.Sprintf(`{"available_count":1,"credits":[{"id":"credit-1","status":"available","reset_type":"codex_rate_limits","expires_at":"%d"}]}`, validExpiry),
+			consumeBody:      `{"code":"nothing_to_reset"}`,
+			wantHTTPStatus:   http.StatusConflict,
+			wantCode:         quotaResetCreditNothingToResetCode,
+			wantConsumeCalls: 1,
+		},
+		{
 			name:             "unconfirmed consume response says that the credit may be spent",
 			requestBody:      `{"auth_index":"codex-idx-1"}`,
 			bankStatus:       http.StatusOK,
