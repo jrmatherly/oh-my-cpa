@@ -24723,7 +24723,7 @@
           "type": "string"
         },
         "api_key_alias": {
-          "description": "APIKeyAlias is the operator-assigned name for the caller key, resolved\nserver-side from the fingerprint in APIGroupKey. It is a display label\nonly: APIGroupKey stays the filter identity, so renaming a key never\nchanges what a saved filter or a drill-down link selects. Empty when the\nkey has not been named.",
+          "description": "APIKeyAlias is the operator-assigned name for the caller key, resolved\nserver-side from the fingerprint in APIGroupKey. It is a display label\nonly: APIGroupKey stays the filter identity, so renaming a key never\nchanges what a saved filter or a drill-down link selects. A gateway caller\nwithout one has the name of its person here, for Admins and Auditors. Empty\nwhen the key has not been named.",
           "type": "string"
         },
         "api_key_mask": {
@@ -26336,6 +26336,10 @@
         },
         "is_client_key": {
           "description": "IsClientKey is false for traffic that reached CPA without a client key,\nwhich CPA labels with a provider or endpoint instead of a fingerprint.",
+          "type": "boolean"
+        },
+        "is_person": {
+          "description": "IsPerson says that the alias is the name of the person behind a gateway caller.",
           "type": "boolean"
         },
         "mask": {
@@ -28603,7 +28607,7 @@
           "type": "string"
         },
         "api_key_alias": {
-          "description": "APIKeyAlias is the operator-assigned name for the caller key, resolved\nserver-side from the fingerprint in APIGroupKey. It is a display label\nonly: APIGroupKey stays the filter identity, so renaming a key never\nchanges what a saved filter or a drill-down link selects. Empty when the\nkey has not been named.",
+          "description": "APIKeyAlias is the operator-assigned name for the caller key, resolved\nserver-side from the fingerprint in APIGroupKey. It is a display label\nonly: APIGroupKey stays the filter identity, so renaming a key never\nchanges what a saved filter or a drill-down link selects. A gateway caller\nwithout one has the name of its person here, for Admins and Auditors. Empty\nwhen the key has not been named.",
           "type": "string"
         },
         "api_key_mask": {

@@ -193,6 +193,7 @@ func (h *Handler) deletePerson(writer http.ResponseWriter, request *http.Request
 		details["revoked_keys"] = count
 		return h.people.Delete(request.Context(), id)
 	}) {
+		h.repo.CallerNamesChanged()
 		writer.WriteHeader(http.StatusNoContent)
 	}
 }

@@ -81,6 +81,8 @@ export interface InsightsKey {
   alias?: string;
   mask?: string;
   is_client_key: boolean;
+  /** The alias is the name of the person behind a gateway caller. */
+  is_person?: boolean;
 }
 
 export interface InsightsCredential {

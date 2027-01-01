@@ -73,6 +73,10 @@ func (r *Repository) bumpAnalyticsMetaRevision() {
 	r.analyticsMetaRev.Add(1)
 }
 
+// CallerNamesChanged ends the cached replies that name callers, because people are not in the
+// tables that the revisions watch.
+func (r *Repository) CallerNamesChanged() { r.bumpAnalyticsMetaRevision() }
+
 // PreferenceRevision returns a monotonically increasing process-local revision
 // bumped after every committed preference write.
 func (r *Repository) PreferenceRevision() uint64 {

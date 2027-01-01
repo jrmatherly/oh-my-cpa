@@ -110,7 +110,7 @@ func (h *Handler) trendsGroupIdentity(group repository.UsageDimension, id string
 	return projected.ID, projected.Label
 }
 
-func (h *Handler) trendsGroupNames(ctx context.Context, group repository.UsageDimension, ids []string) (map[string]trendsGroupName, error) {
+func (h *Handler) trendsGroupNames(ctx context.Context, group repository.UsageDimension, ids []string, nameCallers callerNamer) (map[string]trendsGroupName, error) {
 	names := make(map[string]trendsGroupName, len(ids))
 	for _, id := range ids {
 		names[id] = h.trendsGroupProjection(group, id)
@@ -124,7 +124,7 @@ func (h *Handler) trendsGroupNames(ctx context.Context, group repository.UsageDi
 			fingerprints = append(fingerprints, id)
 		}
 	}
-	aliases, err := h.repo.ClientKeyAliasesFor(ctx, defaultInstanceID(), fingerprints)
+	aliases, err := nameCallers(ctx, fingerprints)
 	if err != nil {
 		return nil, err
 	}

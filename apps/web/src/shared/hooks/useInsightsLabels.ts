@@ -38,6 +38,8 @@ export interface InsightsLabelResolverInput {
   pluginTitles?: ReadonlyMap<string, string>;
   archivedCredentialsByIndex?: ReadonlyMap<string, ArchivedCredentialItem>;
   archivedProvidersByKey?: ReadonlyMap<string, ArchivedProviderItem>;
+  /** Gives the mask in place of a person's name. */
+  isPersonHidden?: boolean;
   t: (key: MessageKey, params?: Record<string, string | number>) => string;
 }
 
@@ -60,10 +62,11 @@ export function createInsightsLabelResolver(input: InsightsLabelResolverInput): 
     pluginTitles,
     archivedCredentialsByIndex,
     archivedProvidersByKey,
+    isPersonHidden,
     t,
   } = input;
 
-  const keys = new Map((cube?.keys ?? []).map((key) => [key.id, key]));
+  const keys = new Map((cube?.keys ?? []).map((key) => [key.id, isPersonHidden && key.is_person ? { ...key, alias: undefined } : key]));
   const providerName = createProviderNameResolver(configuredProviders, pluginTitles, archivedProvidersByKey);
 
   const cubeCredentialProviders = new Map<string, string>();
@@ -170,7 +173,7 @@ export function createInsightsLabelResolver(input: InsightsLabelResolverInput): 
  * reads the same on both pages. A credential keeps its runtime index when it has since been removed,
  * because its usage outlives it.
  */
-export function useInsightsLabels(cube: InsightsCube | undefined): InsightsLabels {
+export function useInsightsLabels(cube: InsightsCube | undefined, isPersonHidden = false): InsightsLabels {
   const t = useT();
   const {
     credentials: credentialFiles,
@@ -198,9 +201,10 @@ export function useInsightsLabels(cube: InsightsCube | undefined): InsightsLabel
       pluginTitles,
       archivedCredentialsByIndex,
       archivedProvidersByKey,
+      isPersonHidden,
       t,
     }),
-    [cube, credentialFiles, configuredProviders, pluginTitles, archivedCredentialsByIndex, archivedProvidersByKey, t],
+    [cube, credentialFiles, configuredProviders, pluginTitles, archivedCredentialsByIndex, archivedProvidersByKey, isPersonHidden, t],
   );
 
   return React.useMemo<InsightsLabels>(() => ({

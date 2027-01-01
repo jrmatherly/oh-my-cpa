@@ -206,6 +206,7 @@ func (h *Handler) admitPerson(writer http.ResponseWriter, request *http.Request,
 	// Without a groups claim there is no role either, and the open sessions of the person end.
 	// Too many groups say nothing about the role.
 	if auth.CodeOf(failure) != auth.CodeGroupsOverage {
+		isLinked := false
 		_, err := h.people.SignIn(request.Context(), access.Person{
 			Issuer: identity.Issuer, Subject: identity.Subject, Email: identity.Email, Name: identity.Name, Role: identity.Role,
 			Settings: h.company.Settings(),
@@ -213,10 +214,14 @@ func (h *Handler) admitPerson(writer http.ResponseWriter, request *http.Request,
 			actor := access.Actor{Kind: access.KindPerson, ID: person.ID, Role: person.Role, Name: person.Name}
 			details := map[string]any{}
 			if known, _ := h.people.Person(person.ID); !slices.Equal(person.Callers, known.Callers) {
+				isLinked = true
 				details["gateway_linked"] = true
 			}
 			return record(request.WithContext(access.WithActor(request.Context(), actor)), "success", details)
 		})
+		if err == nil && isLinked {
+			h.repo.CallerNamesChanged()
+		}
 		switch {
 		case errors.Is(err, access.ErrPersonDisabled):
 			failure = &auth.SignInError{Code: auth.CodePersonDisabled, Cause: err}

@@ -1,6 +1,7 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { Button } from '@/shared/components/ui/button';
+import { Switch } from '../../../../shared/components/common/Switch';
 import { Tooltip } from '../../../../shared/components/common/Tooltip';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../../../../shared/api/client';
@@ -114,6 +115,8 @@ export default function ReceiptShowcase({ range, keyFilter, onClose }: ReceiptSh
   const { style: tokenStyle } = useTokenDisplayStyle();
   const [isLeaving, setIsLeaving] = React.useState(false);
   const [pendingAction, setPendingAction] = React.useState<'copy' | 'download' | null>(null);
+  // Never stored: a picture that somebody shares has no names unless they asked for them this time.
+  const [isPeopleShown, setIsPeopleShown] = React.useState(false);
   const [issuedAt] = React.useState(() => Date.now());
   const paperRef = React.useRef<HTMLElement>(null);
   const rootRef = React.useRef<HTMLDivElement>(null);
@@ -176,7 +179,7 @@ export default function ReceiptShowcase({ range, keyFilter, onClose }: ReceiptSh
     select: decodeInsightsCube,
   });
   const cube = cubeQuery.data;
-  const labels = useInsightsLabels(cube);
+  const labels = useInsightsLabels(cube, !isPeopleShown);
   const ledger = React.useMemo(() => (cube && cubeParams ? buildReceiptLedger(cube, keyFilter?.id) : undefined), [cube, cubeParams, keyFilter?.id]);
   const models = React.useMemo(() => [...new Set((ledger?.keys ?? []).flatMap((line) => line.models.map((model) => model.model)))].sort(), [ledger]);
   const marks = useReceiptMarks(models);
@@ -259,6 +262,12 @@ export default function ReceiptShowcase({ range, keyFilter, onClose }: ReceiptSh
           </div>
           {isPrinted && (
             <div className="receipt-showcase-actions" role="toolbar" aria-label={t('dash.receipt.dialog_title')}>
+              {cube?.keys.some((key) => key.is_person) && (
+                <label className="receipt-showcase-people">
+                  <span>{t('dash.receipt.show_people')}</span>
+                  <Switch checked={isPeopleShown} onChange={setIsPeopleShown} aria-label={t('dash.receipt.show_people')} data-testid="receipt-people" />
+                </label>
+              )}
               {/* The clipboard takes images only on a secure page; elsewhere the action stays in view, disabled, and says why. */}
               <Tooltip title={canCopy ? undefined : t('dash.receipt.copy_unavailable')}>
                 <Button

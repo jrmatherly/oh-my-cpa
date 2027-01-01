@@ -241,7 +241,7 @@ func (h *Handler) trendsUsage(writer http.ResponseWriter, request *http.Request)
 		if !h.analyticsCacheEnabled() {
 			h.recordAnalyticsBypass("trends_usage")
 		}
-		result, err := h.readTrendsUsage(ctx, request, resolved, group, top)
+		result, err := h.readTrendsUsage(ctx, request, resolved, group, top, h.callerNames)
 		if err != nil {
 			writeInternalError(writer, fmt.Errorf("read usage trends: %w", err))
 			return
@@ -252,7 +252,7 @@ func (h *Handler) trendsUsage(writer http.ResponseWriter, request *http.Request)
 
 	wm, wmErr := h.repo.AnalyticsWatermark(ctx, defaultInstanceID())
 	if wmErr != nil {
-		result, err := h.readTrendsUsage(ctx, request, resolved, group, top)
+		result, err := h.readTrendsUsage(ctx, request, resolved, group, top, h.callerNames)
 		if err != nil {
 			writeInternalError(writer, fmt.Errorf("read usage trends: %w", err))
 			return
@@ -287,7 +287,7 @@ func (h *Handler) trendsUsage(writer http.ResponseWriter, request *http.Request)
 		}
 		if _, consistent := h.analyticsWatermarkUnchanged(ctx, wm); !consistent {
 			// Fall back to a single consistent QueryUsageFactsSnapshot transaction.
-			fresh, freshErr := h.readTrendsUsage(ctx, request, resolved, group, top)
+			fresh, freshErr := h.readTrendsUsage(ctx, request, resolved, group, top, h.callerNames)
 			if freshErr != nil {
 				writeInternalError(writer, fmt.Errorf("read usage trends: %w", freshErr))
 				return
@@ -401,7 +401,7 @@ func (h *Handler) trendsUsage(writer http.ResponseWriter, request *http.Request)
 						}
 					}
 					if canRebuild {
-						rebuilt, _, buildErr := h.buildTrendsUsageResponse(ctx, rebuiltWindow, zone, group, top, entry.facts, adjustedPrior, entry.baselineFacts, entry.hasPrior, entry.hasBaselineFacts, entry.names)
+						rebuilt, _, buildErr := h.buildTrendsUsageResponse(ctx, rebuiltWindow, zone, group, top, entry.facts, adjustedPrior, entry.baselineFacts, entry.hasPrior, entry.hasBaselineFacts, entry.names, h.callerNames)
 						if buildErr == nil {
 							h.writeAnalyticsResponse(writer, request, "trends_usage", scope, filterDigest, wm, rebuilt, false, "hit")
 							return
@@ -419,7 +419,7 @@ func (h *Handler) trendsUsage(writer http.ResponseWriter, request *http.Request)
 	}
 	if _, consistent := h.analyticsWatermarkUnchanged(ctx, wm); !consistent {
 		// Fall back to a single consistent QueryUsageFactsSnapshot transaction without caching.
-		fresh, freshErr := h.readTrendsUsage(ctx, request, resolved, group, top)
+		fresh, freshErr := h.readTrendsUsage(ctx, request, resolved, group, top, h.callerNames)
 		if freshErr != nil {
 			writeInternalError(writer, fmt.Errorf("read usage trends: %w", freshErr))
 			return
@@ -487,7 +487,7 @@ func alignComparisonBucketIndex(grid []int64, windowFromMS, windowToMS, priorFro
 	return 0
 }
 
-func (h *Handler) readTrendsUsage(ctx context.Context, request *http.Request, resolved insightsRange, group repository.UsageDimension, top int) (TrendsUsageResponseDTO, error) {
+func (h *Handler) readTrendsUsage(ctx context.Context, request *http.Request, resolved insightsRange, group repository.UsageDimension, top int, nameCallers callerNamer) (TrendsUsageResponseDTO, error) {
 	window, zone := resolved.window, h.insightsZone()
 	result := TrendsUsageResponseDTO{
 		GroupBy: string(group), Series: []TrendsUsageGroupSeriesDTO{},
@@ -542,7 +542,7 @@ func (h *Handler) readTrendsUsage(ctx context.Context, request *http.Request, re
 	if err != nil {
 		return result, err
 	}
-	built, _, err := h.buildTrendsUsageResponse(ctx, priorSpanWindow, zone, group, top, facts, prior, baselineFacts, hasPrior, hasBaselineFacts, nil)
+	built, _, err := h.buildTrendsUsageResponse(ctx, priorSpanWindow, zone, group, top, facts, prior, baselineFacts, hasPrior, hasBaselineFacts, nil, nameCallers)
 	return built, err
 }
 
@@ -610,7 +610,7 @@ func (h *Handler) readTrendsUsageCached(
 			}
 		}
 	}
-	result, names, err = h.buildTrendsUsageResponse(ctx, priorSpanWindow, zone, group, top, facts, prior, baselineFacts, hasPrior, hasBaselineFacts, nil)
+	result, names, err = h.buildTrendsUsageResponse(ctx, priorSpanWindow, zone, group, top, facts, prior, baselineFacts, hasPrior, hasBaselineFacts, nil, h.callerNames)
 	return result, facts, prior, baselineFacts, hasPrior, hasBaselineFacts, names, reusedSeg, err
 }
 
@@ -623,6 +623,7 @@ func (h *Handler) buildTrendsUsageResponse(
 	facts, prior, baselineFacts repository.UsageFactResult,
 	hasPrior, hasBaselineFacts bool,
 	cachedNames map[string]trendsGroupName,
+	nameCallers callerNamer,
 ) (TrendsUsageResponseDTO, map[string]trendsGroupName, error) {
 	result := TrendsUsageResponseDTO{
 		Window:   window,
@@ -732,7 +733,7 @@ func (h *Handler) buildTrendsUsageResponse(
 	}
 	if missingNames {
 		var err error
-		names, err = h.trendsGroupNames(ctx, group, nameIDs)
+		names, err = h.trendsGroupNames(ctx, group, nameIDs, nameCallers)
 		if err != nil {
 			return result, nil, err
 		}

@@ -84,6 +84,8 @@ type insightsKey struct {
 	// IsClientKey is false for traffic that reached CPA without a client key,
 	// which CPA labels with a provider or endpoint instead of a fingerprint.
 	IsClientKey bool `json:"is_client_key"`
+	// IsPerson says that the alias is the name of the person behind a gateway caller.
+	IsPerson bool `json:"is_person,omitempty"`
 }
 
 type insightsCredential struct {
@@ -360,7 +362,7 @@ func (h *Handler) insightsCube(writer http.ResponseWriter, request *http.Request
 		}
 		resp.Rows = builder.remap(resp.Rows, 1)
 		resp.PreviousRows = builder.remap(resp.PreviousRows, 1)
-		dims, errDims := builder.dimensions(ctx, h.repo)
+		dims, errDims := builder.dimensions(ctx, h.repo, h.callerNames)
 		if errDims != nil {
 			return insightsCubeResponse{}, nil, 0, false, false, false, http.StatusInternalServerError, "", fmt.Errorf("name insights keys: %w", errDims)
 		}
@@ -587,7 +589,7 @@ func lessCredential(left, right insightsCredential) bool {
 }
 
 // dimensions renders the sorted dictionaries, naming each client key.
-func (dictionary *insightsDictionary) dimensions(ctx context.Context, repo *repository.Repository) (insightsDims, error) {
+func (dictionary *insightsDictionary) dimensions(ctx context.Context, repo *repository.Repository, nameCallers callerNamer) (insightsDims, error) {
 	sortedStrings := func(values map[string]int) []string {
 		sorted, _ := sortedIndex(values, func(left, right string) bool { return left < right })
 		return sorted
@@ -598,6 +600,10 @@ func (dictionary *insightsDictionary) dimensions(ctx context.Context, repo *repo
 		if strings.HasPrefix(id, "hmac:") {
 			fingerprints = append(fingerprints, id)
 		}
+	}
+	names, err := nameCallers(ctx, fingerprints)
+	if err != nil {
+		return insightsDims{}, err
 	}
 	aliases, err := repo.ClientKeyAliasesFor(ctx, defaultInstanceID(), fingerprints)
 	if err != nil {
@@ -613,7 +619,7 @@ func (dictionary *insightsDictionary) dimensions(ctx context.Context, repo *repo
 		Providers: sortedStrings(dictionary.values[3]),
 	}
 	for _, id := range keyIDs {
-		dims.Keys = append(dims.Keys, insightsKey{ID: id, Alias: aliases[id], Mask: security.NormalizeMask(masks[id]), IsClientKey: strings.HasPrefix(id, "hmac:")})
+		dims.Keys = append(dims.Keys, insightsKey{ID: id, Alias: names[id], Mask: security.NormalizeMask(masks[id]), IsClientKey: strings.HasPrefix(id, "hmac:"), IsPerson: names[id] != aliases[id]})
 	}
 	dims.Credentials, _ = sortedIndex(dictionary.credentials, lessCredential)
 	return dims, nil

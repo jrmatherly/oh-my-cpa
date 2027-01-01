@@ -186,6 +186,7 @@ export default {
   'dash.receipt.cache_rate': 'Cache hit rate',
   'dash.receipt.unpriced': '{n} requests have no price',
   'dash.receipt.items_unavailable': 'Itemized lines could not be read',
+  'dash.receipt.show_people': 'Show people’s names',
   'dash.receipt.copy': 'Copy image',
   'dash.receipt.download': 'Export image',
   'dash.receipt.copied': 'Receipt image copied',
