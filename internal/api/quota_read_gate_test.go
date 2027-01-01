@@ -1862,7 +1862,7 @@ func TestClaudeQueuedRefreshPreservesNewestPlan(t *testing.T) {
 		clockMu.Lock()
 		*now = now.Add(QUOTA_RATE_LIMIT_PROVIDER_PAUSE + time.Second)
 		clockMu.Unlock()
-		deferredAuto, err := handler.refreshAutomaticQuotaReading(ctx, handler.newQuotaService(client), file, staleMaxPrior)
+		deferredAuto, _, err := handler.refreshAutomaticQuotaReading(ctx, handler.newQuotaService(client), file, staleMaxPrior)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -2248,4 +2248,10 @@ func TestClaudeQueuedRefreshPreservesNewestPlan(t *testing.T) {
 			t.Fatalf("Claude requests profile=%d usage=%d, want profile=1 usage=2", profileCalls, usageCalls)
 		}
 	})
+}
+
+// refreshQuotaReading is a manual read for the tests that do not look at the time of the attempt.
+func (h *Handler) refreshQuotaReading(ctx context.Context, svc *quota.Service, file management.AuthFile, prior *quota.NormalizedQuota) (*quota.NormalizedQuota, error) {
+	refreshed, _, err := h.refreshQuotaReadingWithPolicy(ctx, svc, file, prior, false, true, nil)
+	return refreshed, err
 }

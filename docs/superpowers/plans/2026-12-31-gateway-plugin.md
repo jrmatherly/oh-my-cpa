@@ -10,7 +10,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-25-company-access-design.md`, phase 6 (section "People who come through the gateway").
 
-**Status:** proposed on 2026-12-31 and reviewed against the code three times the same day, twice with a fresh reviewer. The confirmed findings are in the text. The owner approved it the same day, with F1 to F3 as below and a fresh subagent for each task. The owner lifted the hold for Tasks 1 to 3 first, and all three are done. The plugin is in the public repository of F1, [cpa-gateway-identity](https://github.com/jrmatherly/cpa-gateway-identity), and has no release yet. Task 3 found a privacy gap beside the billing plugin, so its answer, F5, comes before a release. F4 and F5 are settled. The fix for F5 is merged. On 2027-01-01 the owner also lifted the hold for Tasks 4 to 7. They are built, reviewed twice, and in [pull request 111](https://github.com/jrmatherly/oh-my-cpa/pull/111). Task 8, the guide, is written. Task 9 waits for the owner. The upstream merge is on `main` as `7fa4eda7`, and the plan was compared with it on 2026-12-31 ("Before the build").
+**Status:** proposed on 2026-12-31 and reviewed against the code three times the same day, twice with a fresh reviewer. The confirmed findings are in the text. The owner approved it the same day, with F1 to F3 as below and a fresh subagent for each task. The owner lifted the hold for Tasks 1 to 3 first, and all three are done. The plugin is in the public repository of F1, [cpa-gateway-identity](https://github.com/jrmatherly/cpa-gateway-identity). Task 3 found a privacy gap beside the billing plugin, and its answer, F5, came before the first release. F4 and F5 are settled. The fix for F5 is merged. On 2027-01-01 the owner also lifted the hold for Tasks 4 to 7. They are built, reviewed twice, and merged in [pull request 111](https://github.com/jrmatherly/oh-my-cpa/pull/111). Task 8, the guide, is written. The console is released with both as v1.15.0, and the plugin after it as v0.1.0, which is Step 1 of Task 9. The other steps of Task 9 wait for the owner. The upstream merge is on `main` as `7fa4eda7`, and the plan was compared with it on 2026-12-31 ("Before the build").
 
 ## The owner's decisions
 
@@ -121,7 +121,7 @@ Compared on 2026-12-31 with `main` at `7fa4eda7`, which holds upstream's window 
 
 - [x] Ask the owner to lift the hold for Tasks 4 to 7. Lifted on 2027-01-01. The plan of F5 is done.
 - [x] Ask the owner to lift the hold for Task 8. Lifted on 2027-01-01.
-- [ ] Ask the owner to lift the hold for Task 9.
+- [ ] Ask the owner to lift the hold for Steps 2 to 5 of Task 9. Step 1 is done.
 
 ---
 
@@ -303,7 +303,7 @@ An Admin needs this for a provider that sends no email, for somebody who never s
 
 The spec's test for this phase is one real request through the gateway that shows the right person. The trial used made-up requests.
 
-- [ ] **Step 1: Release the console first and the plugin after it**, each when the owner says so.
+- [x] **Step 1: Release the console first and the plugin after it**, each when the owner says so.
 - [ ] **Step 2: Ask the home-cluster session** to turn on company sign-in first, which that install does not have on 2026-12-31. Without it nobody is linked. Then it installs the plugin and sets the gateway's upstream, by the guide. Before people use the gateway, it also sets a default spend limit in Lockkeep (**Spend limits**) and sends one request to each model. The owner approves it there. CPA's pod must have a place for the plugin that it can write to, which it has for the store.
 - [ ] **Step 3: The owner sends one request from Claude Code and one from Claude Desktop** through the gateway, and signs in to the console.
 - [ ] **Step 4: Check** that both requests are on My Usage, that an Admin sees the owner's name in the request list, and that the access path is the plugin's. Check that `cpa-key-billing` still counts client keys.

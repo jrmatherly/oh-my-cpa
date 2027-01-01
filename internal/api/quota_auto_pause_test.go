@@ -160,6 +160,8 @@ func newAutoPauseTestEnv(t *testing.T, fixture *autoPauseFixture, isDemo bool) (
 			}
 			fixture.mu.Unlock()
 			_, _ = writer.Write([]byte(`{"status":"ok"}`))
+		case "/v8/management/credentials/verify":
+			_, _ = writer.Write([]byte(`{"status":"ok","verified":true}`))
 		case "/v8/management/routing/cooldown/reset":
 			_, _ = writer.Write([]byte(`{}`))
 		case "/v8/management/requests/api-call":
@@ -1967,6 +1969,140 @@ func TestQuotaAutoPauseAuditNamesTheSystem(t *testing.T) {
 	} {
 		if kinds[key] != want {
 			t.Errorf("%s: actor = %v, want %s (recorded: %v)", key, kinds[key], want, kinds)
+		}
+	}
+}
+
+// A read whose snapshot cannot be saved leaves the page on the older one, so the page must also
+// say that the last refresh failed. TestQuotaRefreshSurfacesSnapshotPersistFailure covers a batch.
+func TestUnsavedQuotaReadingIsAFailedAttempt(t *testing.T) {
+	t.Parallel()
+	const index = "codex-1"
+	for name, read := range map[string]func(*testing.T, *Handler, *httptest.Server, *http.Client){
+		"manual refresh": func(t *testing.T, _ *Handler, server *httptest.Server, client *http.Client) {
+			if response, body := doJSON(t, client, http.MethodPost, server.URL+"/api/v1/management/quota/refresh", `{"auth_index":"codex-1"}`); response.StatusCode != http.StatusInternalServerError {
+				t.Fatalf("refresh = %d %s, want 500", response.StatusCode, body)
+			}
+		},
+		"scheduled refresh": func(t *testing.T, handler *Handler, _ *httptest.Server, _ *http.Client) {
+			if err := handler.repo.PutPreference(t.Context(), repository.PreferenceQuotaAutoRefresh, `{"interval_minutes":15,"refresh_on_reset":false}`); err != nil {
+				t.Fatal(err)
+			}
+			if round, err := handler.runQuotaAutoRefreshRound(t.Context()); err != nil || round.Failed != 1 {
+				t.Fatalf("round = %+v err=%v, want one failed refresh", round, err)
+			}
+		},
+		"agent refresh": func(t *testing.T, handler *Handler, _ *httptest.Server, _ *http.Client) {
+			if _, err := handler.operationsService().RefreshQuota(t.Context(), index); err == nil {
+				t.Fatal("agent refresh succeeded, want the failed save")
+			}
+		},
+		"warmup": func(t *testing.T, handler *Handler, _ *httptest.Server, _ *http.Client) {
+			client, err := handler.capabilityClient(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if outcome := handler.refreshWarmupQuota(t.Context(), client, managementAuthFileForTest("f-1", "codex-1.json", index, "codex")); outcome != warmupQuotaFailed {
+				t.Fatalf("warmup refresh outcome = %v, want failed", outcome)
+			}
+		},
+		"429 fallback": func(t *testing.T, handler *Handler, _ *httptest.Server, _ *http.Client) {
+			handler.processAutoPauseSignals(t.Context(), map[string]quotaAutoPauseSignal{
+				index: {timestampMS: handler.now().UnixMilli(), is429: true},
+			})
+		},
+		"verify": func(t *testing.T, _ *Handler, server *httptest.Server, client *http.Client) {
+			response, body := doJSON(t, client, http.MethodPost, server.URL+"/api/v1/management/auth-files/verify", `{"name":"codex-1.json","auth_index":"codex-1"}`)
+			if response.StatusCode != http.StatusOK || !strings.Contains(string(body), `"verified":true`) {
+				t.Fatalf("verify = %d %s, want a verified credential", response.StatusCode, body)
+			}
+		},
+		"credit redemption": func(t *testing.T, handler *Handler, server *httptest.Server, client *http.Client) {
+			provider, account := credentialAutoPauseIdentity(managementAuthFileForTest("f-1", "codex-1.json", index, "codex"))
+			pausedAt := handler.now().Add(-time.Minute).UnixMilli()
+			if err := handler.repo.SaveQuotaAutoPause(t.Context(), repository.QuotaAutoPauseRecord{
+				AuthIndex: index, FileName: "codex-1.json", Provider: provider, AccountID: account,
+				ReasonWindow: "five_hour", UsedPercent: 95, ThresholdPercent: 90, PausedAtMS: &pausedAt,
+				RecoverAtMS: handler.now().Add(time.Hour).UnixMilli(), UpdatedAtMS: pausedAt,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			response, body := doJSON(t, client, http.MethodPost, server.URL+"/api/v1/management/quota/redeem-credit", `{"auth_index":"codex-1"}`)
+			var redeemed QuotaRedeemCreditResponseDTO
+			if err := json.Unmarshal(body, &redeemed); err != nil || response.StatusCode != http.StatusOK || redeemed.Status != "ok" || redeemed.CreditID != "cred-1" {
+				t.Fatalf("redeem = %d %s err=%v, want the spent credit reported as redeemed", response.StatusCode, body, err)
+			}
+			if redeemed.Quota == nil || len(redeemed.Quota.Windows) == 0 || *redeemed.Quota.Windows[0].UsedPercent != 10 {
+				t.Fatalf("redeemed quota = %+v, want the live reading and not the one from before the redemption", redeemed.Quota)
+			}
+			if pause, err := handler.repo.GetQuotaAutoPause(t.Context(), index); err != nil || pause != nil {
+				t.Fatalf("pause after redemption = %+v err=%v, want it released by the live reading", pause, err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			fixture := &autoPauseFixture{
+				files:     []map[string]any{{"id": "f-1", "name": "codex-1.json", "auth_index": index, "type": "codex", "provider": "codex", "disabled": name == "credit redemption"}},
+				usageUsed: map[string]int{index: 10},
+			}
+			handler, server, client := newAutoPauseTestEnv(t, fixture, false)
+			now := handler.now()
+			if err := handler.repo.PutPreference(t.Context(), repository.PreferenceQuotaAutoPause, `{"five_hour_max_used_percent":90}`); err != nil {
+				t.Fatal(err)
+			}
+			if err := handler.repo.SaveQuotaSnapshot(t.Context(), repository.QuotaSnapshotRecord{
+				AuthIndex: index, Provider: "codex", Status: "healthy", ObservedAtMS: now.Add(-time.Hour).UnixMilli(),
+				WindowsJSON: fmt.Sprintf(`[{"id":"five_hour","kind":"five_hour","scope":"standard","used_percent":80,"remaining_percent":20,"reset_at_ms":%d}]`, now.Add(time.Hour).UnixMilli()),
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := handler.repo.SQL().Exec(`CREATE TRIGGER reject_quota_snapshot BEFORE INSERT ON quota_snapshots
+				BEGIN SELECT RAISE(ABORT, 'snapshot write failed'); END`); err != nil {
+				t.Fatal(err)
+			}
+
+			read(t, handler, server, client)
+
+			fixture.mu.Lock()
+			reads := fixture.usageReads[index]
+			fixture.mu.Unlock()
+			if reads != 1 {
+				t.Fatalf("quota reads = %d, want 1", reads)
+			}
+			attempts, err := handler.repo.GetQuotaRefreshAttempts(t.Context(), []string{index})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := attempts[index]; got.Outcome != repository.QuotaRefreshAttemptFailed || got.Error != quotaSnapshotPersistFailedCode {
+				t.Fatalf("recorded attempt = %+v, want a failed one that names the save", got)
+			}
+		})
+	}
+}
+
+// A save can fail because its deadline passed, and the correction must still be stored then. A
+// read that was only cancelled says nothing about the credential and must not become a failure.
+func TestUnsavedQuotaReadingIsRecordedAfterItsContextEnds(t *testing.T) {
+	t.Parallel()
+	const index = "codex-1"
+	handler, _, _ := newAutoPauseTestEnv(t, &autoPauseFixture{}, false)
+	file := managementAuthFileForTest("f-1", "codex-1.json", index, "codex")
+	attemptedAtMS := handler.now().UnixMilli()
+	ended, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	for _, step := range []struct {
+		err  error
+		want string
+	}{
+		{context.Canceled, ""},
+		{errQuotaSnapshotPersistFailed, quotaSnapshotPersistFailedCode},
+	} {
+		handler.recordQuotaReadAttempt(ended, file, attemptedAtMS, nil, step.err)
+		attempts, err := handler.repo.GetQuotaRefreshAttempts(t.Context(), []string{index})
+		if err != nil || attempts[index].Error != step.want {
+			t.Fatalf("attempt after %v = %+v err=%v, want error %q", step.err, attempts[index], err, step.want)
 		}
 	}
 }

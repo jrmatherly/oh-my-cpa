@@ -158,7 +158,7 @@ func (h *Handler) refreshQuotaAfterVerify(request *http.Request, file management
 		}
 	}
 	prior := h.loadPriorNormalizedQuota(refreshCtx, file)
-	refreshed, err := h.refreshQuotaReadingWithoutCooldownReleaseAndRoute(refreshCtx, h.newQuotaService(client), file, prior, &route)
+	refreshed, attemptedAtMS, err := h.refreshQuotaReadingWithoutCooldownReleaseAndRoute(refreshCtx, h.newQuotaService(client), file, prior, &route)
 	if isMeta {
 		outcome := "success"
 		details := map[string]any{}
@@ -177,6 +177,8 @@ func (h *Handler) refreshQuotaAfterVerify(request *http.Request, file management
 		}
 	}
 	if err == nil && refreshed != nil && !refreshed.IsDeferred {
-		_ = h.persistNormalizedQuotaSnapshotForFile(refreshCtx, file, refreshed)
+		if persistErr := h.persistNormalizedQuotaSnapshotForFile(refreshCtx, file, refreshed); persistErr != nil {
+			h.recordQuotaReadAttempt(refreshCtx, file, attemptedAtMS, nil, errQuotaSnapshotPersistFailed)
+		}
 	}
 }

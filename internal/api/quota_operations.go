@@ -135,9 +135,13 @@ func (h *Handler) redeemQuotaCredit(ctx context.Context, client *management.Clie
 	if probeFile.Disabled && h.isActiveAutoPauseForRedemption(ctx, probeFile) {
 		probeFile.Disabled = false
 	}
-	refreshed, readErr := h.refreshQuotaReading(ctx, svc, probeFile, prior)
+	refreshed, attemptedAtMS, readErr := h.refreshQuotaReadingWithAttempt(ctx, svc, probeFile, prior)
 	if readErr == nil && refreshed != nil {
-		_ = h.persistNormalizedQuotaSnapshotForFile(ctx, probeFile, refreshed)
+		// An unsaved reading still decides the pause and goes into the reply: the credit is spent, and
+		// the stored reading from before would keep the credential off and offer the credit again.
+		if persistErr := h.persistNormalizedQuotaSnapshotForFile(ctx, probeFile, refreshed); persistErr != nil {
+			h.recordQuotaReadAttempt(ctx, probeFile, attemptedAtMS, nil, errQuotaSnapshotPersistFailed)
+		}
 	}
 	isResumed := readErr == nil && h.releaseQuotaAutoPauseOnCreditRedemption(ctx, client, foundFile, refreshed, cutoffMS)
 	if refreshed != nil && foundFile.Disabled && !isResumed {
