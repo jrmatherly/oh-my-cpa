@@ -56,6 +56,7 @@ import {
   sortOAuthWorkspaceRecords,
   updateWorkspaceSearch,
   workspaceProviderOptions,
+  isRedemptionUnconfirmed,
 } from '../../src/features/oauth/oauthWorkspaceLogic.ts';
 import { canonicalDisplayProviderKey } from '../../src/shared/types/credentialIdentity.ts';
 import { PRIMARY_CREDENTIAL_PROVIDERS } from '../../src/shared/types/credentialProviders.ts';
@@ -2762,4 +2763,20 @@ test('oauth completion identifies the exact credential from CPA outcome and dist
   );
   assert.equal(savedUnknownAdoption.kind, 'new');
   assert.equal(savedUnknownAdoption.recordKey, newOneRecord.key);
+});
+
+test('a redemption without an answer from our own server may have spent the credit', () => {
+  const unconfirmed = [
+    new SyntaxError('Unexpected end of JSON input'),
+    new ApiError('Network request failed', 0),
+    new ApiError('Request failed [HTTP 504]', 504, null),
+    new ApiError('Request failed [HTTP 502]', 502, { title: 'Bad gateway' }),
+    new ApiError('not confirmed', 502, { error: 'not confirmed', code: 'reset_credit_unconfirmed' }),
+  ];
+  const refused = [
+    new ApiError('gone', 409, { error: 'gone', code: 'reset_credit_not_available' }),
+    new ApiError('redeem reset credit failed: HTTP 403', 502, { error: 'redeem reset credit failed: HTTP 403' }),
+  ];
+  assert.deepEqual(unconfirmed.map(isRedemptionUnconfirmed), unconfirmed.map(() => true));
+  assert.deepEqual(refused.map(isRedemptionUnconfirmed), refused.map(() => false));
 });

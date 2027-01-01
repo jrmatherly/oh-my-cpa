@@ -297,6 +297,7 @@ func (h *Handler) operationsService() *operations.Service {
 				svc := h.newQuotaService(client)
 				value, attemptedAtMS, err := h.refreshQuotaReadingWithAttemptAndRoute(ctx, svc, file, h.loadPriorNormalizedQuota(ctx, file), &route)
 				if auditErr := h.recordQuotaReadOutcomeWithoutRequestForRoute(ctx, file, &route, "capability", value, err); auditErr != nil {
+					h.recordUnauditedQuotaRead(ctx, file, attemptedAtMS, value, err)
 					return operations.Quota{}, errors.New(auditWriteFailedCode)
 				}
 				if err != nil {

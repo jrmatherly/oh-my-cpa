@@ -991,3 +991,14 @@ export function describeOAuthCompletion(
       return describeOAuthStatusOutcome(result.outcome, t);
   }
 }
+
+/**
+ * Whether a failed redemption may still have spent the credit. The server finishes a redemption
+ * whose reply is lost, and every refusal of its own carries an `error` text, so an answer without
+ * one came from a proxy or from nobody.
+ */
+export function isRedemptionUnconfirmed(error: unknown): boolean {
+  if (!(error instanceof ApiError) || !error.data || typeof error.data !== 'object') return true;
+  const { code, error: message } = error.data as { code?: unknown; error?: unknown };
+  return code === 'reset_credit_unconfirmed' || typeof message !== 'string';
+}

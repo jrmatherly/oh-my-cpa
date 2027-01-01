@@ -1698,14 +1698,24 @@ func TestRedeemQuotaCreditDistinguishesPreflightRefusalsFromUnknownConsumeOutcom
 			wantConsumeCalls: 0,
 		},
 		{
-			name:             "unconfirmed consume response remains an unknown outcome without preflight code",
+			name:             "nothing to reset refuses without spending the credit",
+			requestBody:      `{"auth_index":"codex-idx-1"}`,
+			bankStatus:       http.StatusOK,
+			bankBody:         fmt.Sprintf(`{"available_count":1,"credits":[{"id":"credit-1","status":"available","reset_type":"codex_rate_limits","expires_at":"%d"}]}`, validExpiry),
+			consumeBody:      `{"code":"nothing_to_reset"}`,
+			wantHTTPStatus:   http.StatusConflict,
+			wantCode:         quotaResetCreditNothingToResetCode,
+			wantConsumeCalls: 1,
+		},
+		{
+			name:             "unconfirmed consume response says that the credit may be spent",
 			requestBody:      `{"auth_index":"codex-idx-1"}`,
 			bankStatus:       http.StatusOK,
 			bankBody:         fmt.Sprintf(`{"available_count":1,"credits":[{"id":"credit-1","status":"available","reset_type":"codex_rate_limits","expires_at":"%d"}]}`, validExpiry),
 			consumeBody:      `{}`,
 			wantHTTPStatus:   http.StatusBadGateway,
-			wantCode:         "",
-			wantConsumeCalls: 1,
+			wantCode:         quotaResetCreditUnconfirmedCode,
+			wantConsumeCalls: 2, // the repeat has the same request id
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1784,6 +1794,17 @@ func TestRedeemQuotaCreditDistinguishesPreflightRefusalsFromUnknownConsumeOutcom
 			}
 			if payload.Error == "" {
 				t.Errorf("error message is empty, want human-readable diagnostic")
+			}
+			events, err := handler.repo.ListAuditEvents(context.Background(), 1)
+			if err != nil || len(events) != 1 {
+				t.Fatalf("audit events = %+v err=%v", events, err)
+			}
+			wantResult := "failure"
+			if tc.wantCode == quotaResetCreditUnconfirmedCode {
+				wantResult = "uncertain"
+			}
+			if events[0].Result != wantResult {
+				t.Errorf("audit result = %q, want %q", events[0].Result, wantResult)
 			}
 			if consumeCalls != tc.wantConsumeCalls {
 				t.Errorf("consume calls = %d, want %d", consumeCalls, tc.wantConsumeCalls)

@@ -327,8 +327,8 @@ func TestRedeemCodexCreditOmitsAccountHeaderWhenUnresolved(t *testing.T) {
 }
 
 // Only an explicit upstream confirmation spends a credit: a 2xx without a
-// reset/already_redeemed code is an unknown outcome, and the operator refreshes
-// and decides instead of blindly spending another credit on retry.
+// reset/already_redeemed code is an unknown outcome. After one repeat with the same
+// request id the operator decides, instead of blindly spending another credit.
 func TestRedeemCodexCreditRequiresUpstreamConfirmation(t *testing.T) {
 	t.Parallel()
 	for _, testCase := range []struct {
@@ -362,6 +362,65 @@ func TestRedeemCodexCreditRequiresUpstreamConfirmation(t *testing.T) {
 			}
 			if !testCase.wantErr && err != nil {
 				t.Fatalf("RedeemCodexCredit with body %q failed: %v", testCase.body, err)
+			}
+		})
+	}
+}
+
+// The request id makes a repeat safe, so an unclear answer is asked about once more. Only a
+// confirmation settles it then: a refusal of the repeat does not say how the first one ended.
+func TestRedeemCodexCreditSettlesAnUnclearAnswer(t *testing.T) {
+	t.Parallel()
+	type answer struct {
+		status int
+		body   string
+		err    error
+	}
+	lost := answer{err: errors.New("context deadline exceeded")}
+	for _, testCase := range []struct {
+		name      string
+		answers   []answer
+		wantErr   error
+		isRefused bool
+		wantCalls int
+	}{
+		{name: "refused by OpenAI", answers: []answer{{status: 403, body: `{}`}}, isRefused: true, wantCalls: 1},
+		{name: "refused by CPA", answers: []answer{{err: &management.HTTPError{StatusCode: 401}}}, isRefused: true, wantCalls: 1},
+		{name: "lost answer was a success", answers: []answer{lost, {status: 200, body: `{"code":"already_redeemed"}`}}, wantCalls: 2},
+		{name: "server error, then reset", answers: []answer{{status: 502, body: `{}`}, {status: 200, body: `{"code":"reset"}`}}, wantCalls: 2},
+		{name: "gateway error, then reset", answers: []answer{{err: &management.HTTPError{StatusCode: 502}}, {status: 200, body: `{"code":"reset"}`}}, wantCalls: 2},
+		{name: "upstream timeout, then reset", answers: []answer{{status: 408, body: `{}`}, {status: 200, body: `{"code":"reset"}`}}, wantCalls: 2},
+		{name: "gateway timeout, then reset", answers: []answer{{err: &management.HTTPError{StatusCode: 408}}, {status: 200, body: `{"code":"reset"}`}}, wantCalls: 2},
+		{name: "answer without a status", answers: []answer{{body: `{}`}, {body: `{}`}}, wantErr: ErrCodexRedemptionUnconfirmed, wantCalls: 2},
+		{name: "still unclear", answers: []answer{lost, lost}, wantErr: ErrCodexRedemptionUnconfirmed, wantCalls: 2},
+		{name: "unknown code", answers: []answer{{status: 200, body: `{"code":"pending"}`}, {status: 200, body: `{}`}}, wantErr: ErrCodexRedemptionUnconfirmed, wantCalls: 2},
+		{name: "repeat rate limited", answers: []answer{lost, {status: 429, body: `{}`}}, wantErr: ErrCodexRedemptionUnconfirmed, wantCalls: 2},
+		{name: "repeat refused by CPA", answers: []answer{lost, {err: &management.HTTPError{StatusCode: 401}}}, wantErr: ErrCodexRedemptionUnconfirmed, wantCalls: 2},
+		{name: "repeat finds no credit", answers: []answer{lost, {status: 200, body: `{"code":"no_credit"}`}}, wantErr: ErrCodexRedemptionUnconfirmed, wantCalls: 2},
+		{name: "repeat finds nothing to reset", answers: []answer{lost, {status: 200, body: `{"code":"nothing_to_reset"}`}}, wantErr: ErrCodexRedemptionUnconfirmed, wantCalls: 2},
+		{name: "nothing to reset", answers: []answer{{status: 200, body: `{"code":"nothing_to_reset"}`}}, wantErr: ErrCodexNothingToReset, wantCalls: 1},
+		{name: "credit already gone", answers: []answer{{status: 200, body: `{"code":"no_credit"}`}}, wantErr: ErrRequestedCodexResetCreditUnavailable, wantCalls: 1},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			var requests []string
+			client := &mockCPAClient{apiCallFunc: func(ctx context.Context, req management.ApiCallRequest) (management.ApiCallResponse, error) {
+				if req.URL == CodexResetCreditsURL {
+					return management.ApiCallResponse{StatusCode: 200, Body: json.RawMessage(availableCodexResetCreditsJSON)}, nil
+				}
+				given := testCase.answers[len(requests)]
+				requests = append(requests, req.Data)
+				return management.ApiCallResponse{StatusCode: given.status, Body: json.RawMessage(given.body)}, given.err
+			}}
+			_, err := NewService(client).RedeemCodexCredit(context.Background(), management.AuthFile{AuthIndex: "auth-codex"}, "")
+			if testCase.isRefused {
+				if err == nil || errors.Is(err, ErrCodexRedemptionUnconfirmed) {
+					t.Fatalf("error = %v, want a clear refusal", err)
+				}
+			} else if !errors.Is(err, testCase.wantErr) {
+				t.Fatalf("error = %v, want %v", err, testCase.wantErr)
+			}
+			if len(requests) != testCase.wantCalls || requests[0] != requests[len(requests)-1] {
+				t.Fatalf("redemption requests = %v, want %d with the same id and credit", requests, testCase.wantCalls)
 			}
 		})
 	}

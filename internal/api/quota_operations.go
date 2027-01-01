@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/oh-my-cpa/oh-my-cpa/internal/cpa/management"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/quota"
@@ -53,6 +54,11 @@ const (
 	quotaResetCreditBankUnreadableCode = "reset_credit_bank_unreadable"
 	quotaResetCreditUnavailableCode    = "reset_credit_unavailable"
 	quotaResetCreditNotAvailableCode   = "reset_credit_not_available"
+	quotaResetCreditUnconfirmedCode    = "reset_credit_unconfirmed"
+	quotaResetCreditNothingToResetCode = "reset_credit_nothing_to_reset"
+
+	// redeemCreditTimeout matches the time the Agent gives a write.
+	redeemCreditTimeout = 2 * time.Minute
 )
 
 func (h *Handler) redeemQuotaCredit(ctx context.Context, client *management.Client, authIndex string, creditID string, audit providerAudit) (map[string]any, error) {
@@ -82,6 +88,9 @@ func (h *Handler) redeemQuotaCredit(ctx context.Context, client *management.Clie
 		return nil, newProviderWriteError(http.StatusInternalServerError, "audit failure; redeem credit aborted")
 	}
 
+	// A spent credit cannot be taken back, so the browser leaving must not stop what follows it.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), redeemCreditTimeout)
+	defer cancel()
 	svc := h.newQuotaService(client)
 	redeemedCreditID, err := svc.RedeemCodexCredit(ctx, foundFile, requestedCreditID)
 	if err != nil {
@@ -89,7 +98,11 @@ func (h *Handler) redeemQuotaCredit(ctx context.Context, client *management.Clie
 		if requestedCreditID != "" {
 			failureDetails["credit_id"] = requestedCreditID
 		}
-		_ = audit("quota.redeem_credit", "quota", authIndex, "failure", failureDetails)
+		auditResult := "failure"
+		if errors.Is(err, quota.ErrCodexRedemptionUnconfirmed) {
+			auditResult = "uncertain"
+		}
+		_ = audit("quota.redeem_credit", "quota", authIndex, auditResult, failureDetails)
 		if errors.Is(err, quota.ErrCodexResetCreditBankUnreadable) {
 			return nil, newProviderWriteErrorWithCode(http.StatusBadGateway, fmt.Sprintf("redeem reset credit failed: %v", err), quotaResetCreditBankUnreadableCode)
 		}
@@ -98,6 +111,12 @@ func (h *Handler) redeemQuotaCredit(ctx context.Context, client *management.Clie
 		}
 		if errors.Is(err, quota.ErrNoEligibleCodexResetCredit) {
 			return nil, newProviderWriteErrorWithCode(http.StatusConflict, fmt.Sprintf("redeem reset credit failed: %v", err), quotaResetCreditUnavailableCode)
+		}
+		if errors.Is(err, quota.ErrCodexNothingToReset) {
+			return nil, newProviderWriteErrorWithCode(http.StatusConflict, fmt.Sprintf("redeem reset credit failed: %v", err), quotaResetCreditNothingToResetCode)
+		}
+		if errors.Is(err, quota.ErrCodexRedemptionUnconfirmed) {
+			return nil, newProviderWriteErrorWithCode(http.StatusBadGateway, fmt.Sprintf("redeem reset credit failed: %v", err), quotaResetCreditUnconfirmedCode)
 		}
 		return nil, newProviderWriteError(http.StatusBadGateway, fmt.Sprintf("redeem reset credit failed: %v", err))
 	}

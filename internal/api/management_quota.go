@@ -293,6 +293,10 @@ const quotaSnapshotPersistFailedCode = "quota_snapshot_persist_failed"
 // and returned when a live upstream quota reading cannot be persisted to SQLite.
 var errQuotaSnapshotPersistFailed = errors.New(quotaSnapshotPersistFailedCode)
 
+// errQuotaOutcomeAuditFailed is the reason recorded when a reading is withheld because the
+// outcome of its credential download could not be audited.
+var errQuotaOutcomeAuditFailed = errors.New(auditWriteFailedCode)
+
 func applyQuotaPersistFailure(reading, prior *quota.NormalizedQuota, nowMS int64) {
 	if reading == nil {
 		return
@@ -496,9 +500,9 @@ func (h *Handler) recordQuotaReadAttempt(ctx context.Context, file management.Au
 	if !isUsable {
 		attempt.Outcome = repository.QuotaRefreshAttemptFailed
 	}
-	// The deadline that stopped the save must not stop its correction too. Other failed reads keep
-	// the ended context: a cancelled one says nothing about the credential.
-	if ctx.Err() != nil && errors.Is(readErr, errQuotaSnapshotPersistFailed) {
+	// The deadline that stopped the save or the audit must not stop the correction too. Other failed
+	// reads keep the ended context: a cancelled one says nothing about the credential.
+	if ctx.Err() != nil && (errors.Is(readErr, errQuotaSnapshotPersistFailed) || errors.Is(readErr, errQuotaOutcomeAuditFailed)) {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), providerMetadataWriteTimeout)
 		defer cancel()
@@ -506,6 +510,16 @@ func (h *Handler) recordQuotaReadAttempt(ctx context.Context, file management.Au
 	if err := h.repo.SaveQuotaRefreshAttempt(ctx, attempt); err != nil && h.logger != nil {
 		h.logger.Warn("quota read attempt could not be recorded", "auth_index", index, "error", err)
 	}
+}
+
+// recordUnauditedQuotaRead corrects the attempt of a usable reading that is withheld because its
+// outcome could not be audited. A read that failed by itself keeps its own reason.
+func (h *Handler) recordUnauditedQuotaRead(ctx context.Context, file management.AuthFile, attemptedAtMS int64, reading *quota.NormalizedQuota, readErr error) {
+	if isUsable, _ := quota.ReadOutcome(reading, readErr); !isUsable || reading.IsDeferred {
+		return
+	}
+	h.recordQuotaReadAttempt(ctx, file, attemptedAtMS, nil, errQuotaOutcomeAuditFailed)
+	h.publishStateSync("management-quota")
 }
 
 // lastQuotaAttempts reads the recorded attempts for the credentials a response describes.
@@ -637,6 +651,7 @@ func (h *Handler) refreshCredentialQuota(writer http.ResponseWriter, request *ht
 		if auditErr := h.recordAudit(request, "quota.refresh", "quota", targetIndex, outcome, map[string]any{
 			"status": refreshed.Status,
 		}); auditErr != nil && isCredentialRead {
+			h.recordUnauditedQuotaRead(ctx, file, attemptedAtMS, refreshed, nil)
 			writeAuditFailure(writer, "quota refresh outcome could not be audited")
 			return
 		}
@@ -955,6 +970,7 @@ func (h *Handler) finishBatchReading(request *http.Request, svc *quota.Service, 
 			outcome = "failure"
 		}
 		if err := h.recordAudit(request, "quota.refresh", "quota", r.AuthIndex, outcome, map[string]any{"status": r.Status}); err != nil {
+			h.recordUnauditedQuotaRead(request.Context(), file, attemptedAtMS, r, nil)
 			return false, err
 		}
 	}
@@ -1299,6 +1315,9 @@ func (h *Handler) redeemCodexResetCredit(writer http.ResponseWriter, request *ht
 		return
 	}
 
+	// Past the server's own limit the connection closes without a reply, and a browser may then send
+	// the request again. The extra time is for the steps before the redemption.
+	_ = http.NewResponseController(writer).SetWriteDeadline(time.Now().Add(redeemCreditTimeout + time.Minute))
 	if err := h.providerWrites.acquire(request.Context()); err != nil {
 		writeProviderWriteError(writer, err)
 		return
