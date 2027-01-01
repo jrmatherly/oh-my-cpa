@@ -1,0 +1,266 @@
+# Gateway Plugin and Its Guide Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** A request that somebody sends through the Claude apps gateway counts as theirs in this console, on their own page and in everybody's usage.
+
+**Architecture:** A small CPA plugin reads the identity that the gateway sends, checks the gateway's own secret, and gives CPA the person's email as the caller. The console already stores a fingerprint of every caller. At a sign-in it computes the same fingerprint from the person's email and adds it to the callers of that person, where their keys are too. So My Usage needs no new query.
+
+**Tech Stack:** Go. The plugin is a C shared library with CPA's ABI 1 and schema 7, and `go.yaml.in/yaml/v3`. The console gets no migration, no environment variable and no dependency.
+
+**Spec:** `docs/superpowers/specs/2026-12-25-company-access-design.md`, phase 6 (section "People who come through the gateway").
+
+**Status:** proposed on 2026-12-31 and reviewed against the code twice the same day, first by a fresh reviewer. The confirmed findings are in the text. The owner has not approved it yet.
+
+## Questions for the owner
+
+O1 to O9, D1 to D6 and E1 to E6 stand. Three things are open. The tasks follow the recommendation.
+
+| # | Question | Recommendation |
+| --- | --- | --- |
+| F1 | Where does the plugin live? | **A new public repository, `jrmatherly/cpa-gateway-identity`**, with its own releases and a `registry.json`. CPA's store then finds each version by itself. The other way is a folder in this repository and a registry that lists the address and checksum of each file (`"type": "direct"`). It would save a repository, and put a C build into a fork that merges upstream, more files into a release that is checked for exactly 14, and a registry edit into each plugin version |
+| F2 | Who sees the name of a gateway caller in the usage pages? | **Admins and Auditors**, as for the owner of a key (E2). An Operator sees `plugin••••••••1a2b`, which tells two callers apart. **This hides the name and is no barrier.** The usage filters turn any text into a fingerprint, so an Operator who types a colleague's email sees that person's usage, as they see everybody's |
+| F3 | Somebody is deleted, and a new employee gets their email. Whose are the past requests? | **The new employee's, and the delete dialog says so** and offers to disable instead. The spec has two rules that cannot both hold: an Admin confirms before an email links to somebody new, and deleting removes the links. Keeping a mark of each deleted email would hold the first rule and break the second |
+
+## What was checked
+
+Run on 2026-12-31 with the plugin of the trial, sent to CPA directly:
+
+- **The trial's plugin works on CPA v8.1.38 and v8.1.43.** With the secret and an email, `GET /v1/models` answers 200. With a wrong secret, or the secret and no identity, it answers 401. A client key works beside it.
+- **It ignores its secret when the settings are on one line.** With `gateway-identity: {enabled: true, secret: ...}` CPA registered the plugin, and every gateway request got 401. CPA passes the YAML as it was written, and the trial read it line by line. The plugin needs a YAML parser.
+- **v8.1.29 was not run.** The image here is for another processor type. Its source supports schema 7. Task 2 runs it.
+
+Read in the code and the documentation:
+
+- **CPA keeps ABI 1** in v8.1.44, where its schema is 16. A plugin with schema 7 is accepted.
+- **The store checks a file.** It wants `<id>_<version>_<os>_<arch>.zip` with the library at its root, and `checksums.txt`.
+- **The gateway** sends the identity from Claude Code v2.1.233 on, and static headers from v2.1.277 on ([documentation](https://code.claude.com/docs/en/claude-apps-gateway-config)). It sends the subject always, and the email when the provider gives one. Its `oidc.email_claim` names the claim. Header values can be `${NAME}`.
+- **The gateway does not fail over after a 429** that answers a request with an email. An install with a second upstream must know this.
+- **Lockkeep's check** accepts `forward_user_identity` and `headers`, and wants a secret as a reference.
+- **A person's callers are more than keys after this.** `KeysOfPeople`, `RevokeKeysOf` and `peopleDTOs` ask whether `Callers` is empty to avoid asking CPA. With a gateway caller in the list, a person without a key could not be deleted while CPA is down, and the People page would warn about keys that do not exist.
+- **The usage caches belong to one session** (`analyticsPrincipalScope`), so a name that depends on the role cannot reach another role through them. They last up to 30 minutes, and only `bumpAnalyticsMetaRevision` ends them early. Writing a person does not call it today, and a call at every sign-in would empty the caches for everybody.
+- **The agent reads names through the same function as Trends** (`trendsGroupNames`). A person's name there would go to a model provider.
+- **v1.14.0 drops a field it does not know** when it writes a person. After a downgrade, a gateway caller looks like a key.
+- **The billing plugin** `cpa-key-billing` admits by CPA's caller scope and shows a caller as its first 6 and last 4 characters. That is part of an email. By its source, a caller that is no key passes, gets an entry at its first request, and can have a plan from then on. Reading CPA's key list again leaves that entry alone. None of this was run. Task 3 does.
+
+## Where this plan differs from the spec
+
+- **The mask is not the plain filler.** It is `plugin`, the filler and the first 4 characters of the fingerprint, and it holds for the caller of every plugin. With the plain filler, all callers look the same to an Operator, and to everybody before the first sign-in.
+- **No list of unlinked callers.** The console cannot name them, so an Admin could not tell whose they are. An Admin enters the email or the subject instead, and the console computes the fingerprint.
+- **The past requests go with the identity.** My Usage filters by caller and not by time. Whoever gets an identity sees all of its requests, and the earlier holder sees none of them.
+- **A moved identity has no screen of its own.** An Admin enters it again at the new person, and the console asks before it takes it from the earlier one.
+- **Disabling a person does not stop their gateway requests.** Only the sign-in provider or Lockkeep can. The dialog and the guide say so.
+
+## Global Constraints
+
+- Commit, push, publish, create a repository or open a pull request only when the owner says so.
+- An install without the plugin behaves as before.
+- The plugin and the console agree on one caller name: the email, trimmed and in lower case, or `subject:` and the trimmed subject.
+- The plugin trusts the identity headers only on a request with its secret, compared in constant time. Without a secret it declines everything.
+- The plugin never answers with an error, because CPA reads one as "declined". It logs neither the secret nor an identity.
+- The console stores the fingerprint of a gateway caller and never its email in a mask, a log, a metric or an audit event.
+- A person's name does not reach the agent or an external tool through this work.
+- The audit log takes the attempt before a link changes. Without it, nothing changes.
+- New behavior goes in new files where possible. Each changed upstream file gets a row in `.claude/skills/upstream-review/deviations.md`.
+- Each new `/api` route has Swagger comments, a run of `pnpm openapi:generate`, and a line in `role_policy.go` and `demo_policy.go`.
+- Copy lives in `apps/web/src/shared/i18n/locales/en/` and follows `STYLE.md`.
+- Trials use made-up people and secrets, never the live CPA, its logins or Lockkeep's own stack.
+
+## Review Focus
+
+1. The plugin's settings are on one line, or the secret is quoted. The plugin uses the secret. Task 1 tests this.
+2. A new employee gets the email of somebody who was disabled. They do not see that person's usage until an Admin moves the identity. Task 5 tests this. After a delete they do (F3), and the dialog in Task 7 says so.
+3. CPA is down, and an Admin deletes somebody who has only a gateway caller. It works, and no warning about keys appears. Task 5 tests this.
+4. Somebody's email changes at the provider. Their usage under the old email stays theirs, and the new one is added at the next sign-in. Task 5 tests this.
+5. The gateway's credential for CPA is a real client key. Every request then counts for that key. The plugin cannot see it, so the guide has a check that shows it. Task 8 covers this.
+
+## Files
+
+| File | Responsibility |
+| --- | --- |
+| `cpa-gateway-identity`: `decide.go`, `main.go` | The decision, and CPA's C interface around it |
+| `cpa-gateway-identity`: `registry.json`, `.github/workflows/release.yml` | What CPA's store reads |
+| `internal/usage/gateway_caller.go` (new) | The caller name, and the mask of a plugin's caller |
+| `internal/access/people.go` | Which callers are keys and which come from the gateway |
+| `internal/api/caller_names.go` (new) | One place that names a caller on usage pages |
+| `internal/api/management_people_gateway.go` (new) | Linking by hand |
+| `apps/web/src/features/people/` | The link on the People page |
+| `docs/operate/claude-apps-gateway.md` (new) | The guide |
+
+## Order
+
+| Step | Tasks | Title and labels |
+| --- | --- | --- |
+| First | none | The merge of upstream's 11 commits through `c4fb86d2`, when the owner approves it. It changes `handler.go`, `demo_policy.go`, `client.ts`, `logs.ts`, the API description and the Insights page, which pull request A changes too. It also renames the settings pages that the guide mentions |
+| Plugin repository | 1 to 3 | Its first release is `v0.1.0`, after Task 3 |
+| Pull request A | 4 to 7 | `feat(usage): show whose requests come through the gateway`, `feat`, `full-ci` |
+| Pull request B | 8 | `docs: explain the Claude apps gateway`, `docs` |
+| After a release of the console | 9 | The owner's install |
+
+The plugin repository does not wait for the merge or for pull request A. Pull request B goes into the same release as A, because the sign-in guide is wrong once A is released. **The console must be released before anybody turns the plugin on**, because an older console stores most of the email as the mask.
+
+---
+
+### Task 1: The plugin's decision
+
+**Files, in the new repository:** create `go.mod`, `decide.go`, `decide_test.go`, `main.go`, `LICENSE` (MIT, with CPA's notice for the code from its example) and `README.md`. Start from `private/gateway-trial/plugin/`, which ran.
+
+**Interfaces:**
+- Produces: `func secretFrom(configYAML []byte) string`, `func decide(secret string, headers http.Header) decision`, the plugin ID `gateway-identity` and the identifier `gateway`. CPA then writes `plugin:gateway-identity:gateway` as `access_provider`.
+
+- [ ] **Step 1: Write the failing tests.** `TestSecretFrom` returns `s3cret` for each of `secret: s3cret`, `secret: "s3cret"`, `{enabled: true, secret: s3cret}` and `secret: s3cret # note`. It returns an empty text for no secret, for invalid YAML and for `other: {secret: s3cret}`. `TestDecide` has these rows:
+
+| Secret set | Headers | Answer |
+| --- | --- | --- |
+| `s` | token `s`, email ` Jane@X.com `, ID `1` | accepted as `jane@x.com` |
+| `s` | token `s`, ID `1` | accepted as `subject:1` |
+| `s` | token `s` | refused with 401, `the gateway sent no identity` |
+| `s` | token `t`, email | declined |
+| `s` | email alone | declined |
+| empty | email, and an empty token | declined |
+
+- [ ] **Step 2: Run** `go test ./...`. Expected: the one-line row and the row with a note fail with the trial's reader.
+- [ ] **Step 3: Implement.** Read the settings with `yaml.Unmarshal` into `struct{ Secret string }`. In the registration, take `Version` from `var version = "dev"`, which the build sets with `-X main.version=...`, because CPA refuses a plugin without a name, version, author or repository. Fill all four, declare `frontend_auth_provider` and `frontend_auth_provider_omit_body` with `schema_version` 7, and one `ConfigFields` entry: `secret`, type `string`, "The value of the x-gateway-token header that your gateway sends".
+- [ ] **Step 4: Run** `go test ./...` and `go vet ./...`. Expected: pass.
+- [ ] **Step 5: Commit**: `feat: name the person behind a gateway request`
+
+### Task 2: Build, load test and release files
+
+**Files:** create `build.sh`, `loadtest.sh`, `registry.json`, `.github/workflows/check.yml`, `.github/workflows/release.yml`.
+
+**Interfaces:**
+- Produces: `gateway-identity_<version>_linux_<amd64|arm64>.zip` with `gateway-identity.so` at its root, and `checksums.txt`. Linux alone for now: CPA's container is Linux. Another platform comes when somebody asks.
+
+- [ ] **Step 1: Write `loadtest.sh <zip> <CPA version>`.** It starts `eceasy/cli-proxy-api:<version>` on a loopback port with one client key and the plugin's settings **on one line**, and expects these answers of `GET /v1/models`: client key 200, nothing 401, secret and email 200, wrong secret and email 401, secret alone 401. It removes its container when it fails too.
+- [ ] **Step 2: Run it with the trial's library.** Expected: "secret and email" fails with 401.
+- [ ] **Step 3: Write `build.sh <version>`.** It uses `CGO_ENABLED=1 GOOS=linux`, `-buildmode=c-shared -trimpath` and `zig cc -target <x86_64|aarch64>-linux-gnu.2.36`, the C library of CPA's image.
+- [ ] **Step 4: Run** `loadtest.sh` with v8.1.29, v8.1.38, v8.1.43 and the newest CPA. Expected: pass. Use `--platform` for the image.
+- [ ] **Step 5: Write `registry.json`** with `schema_version` 2 and one entry under `plugins`: `id` `gateway-identity`, `name`, `description`, `author`, `repository` as a full `https://github.com/` address, `license`, and `"install": {"type": "github-release"}`. CPA refuses an entry without one of these five. Leave `version` out: CPA reads it from the newest release, and a second place for it can only be wrong.
+- [ ] **Step 6: Write the workflows.** `check.yml` runs the tests and the load test on each push. `release.yml` runs on a tag `v*`, takes the version from the tag, builds, runs the load test on the built files, and publishes them. Actions are pinned by commit.
+- [ ] **Step 7: Commit**: `ci: build, load and release the plugin`
+
+### Task 3: The plugin beside the gateway and the billing plugin
+
+**Question:** does everything the trial found still hold with the real plugin, and does `cpa-key-billing` get along with it?
+
+- [ ] **Step 1: Run the trial's nine cases again** with `private/gateway-trial/`, the new library and CPA v8.1.43. Expected: the values in its `RESULT.md`.
+- [ ] **Step 2: Add `cpa-key-billing`** with the settings that the owner's install uses. Downloading it needs the owner's yes. Write down for a gateway request and a client key request: the status, what the plugin counts and for whom, and what its page shows of the email.
+- [ ] **Step 3: Give one gateway caller a plan** after its first request, and exceed the quota. Expected: that caller is refused, another is not, and both stay after the plugin reads CPA's keys again. If a plan cannot be given, the guide says so, and nothing else changes.
+- [ ] **Step 4: Ask for 50 streamed answers at once** as 10 people. Expected: each person has 5 records, and none has another person's fingerprint.
+- [ ] **Step 5: Record the results in the spec**, and in the guide what an operator must know. If the billing plugin refuses or mixes up gateway callers, stop and show the owner before a release.
+
+### Task 4: The caller's name and mask
+
+**Files:**
+- Create: `internal/usage/gateway_caller.go`, `internal/usage/gateway_caller_test.go`
+- Modify: `internal/usage/decode.go` (`DecodeEventWithFingerprinter`)
+
+**Interfaces:**
+- Produces: `func GatewayCallerName(identity string) string` and `func callerMask(payload Payload, groupKey string) string`. The mask goes by the prefix `plugin:` of the access provider and not by this plugin's ID, because a library that somebody renames gets another ID.
+
+- [ ] **Step 1: Write the failing tests.** `TestGatewayCallerName`: ` Jane@X.com ` gives `jane@x.com`, `subject:AbC` stays `subject:AbC`, and spaces alone give an empty text. Only an email is changed to lower case, because a subject can differ in case. `TestPluginCallerMask`: a payload with the API key `jane.doe@example.com` and the access provider `plugin:gateway-identity:gateway` gives an event whose `APIKeyMask` is `plugin••••••••` and the first 4 characters after `hmac:` of its `APIGroupKey`. The encoded event contains neither `jane` nor `example`. `plugin:renamed:gateway` gives the same. The same API key with `config-inline` keeps `security.MaskSecret`.
+- [ ] **Step 2: Run** `go test -short ./internal/usage -run 'GatewayCaller|PluginCaller'`. Expected: FAIL.
+- [ ] **Step 3: Implement.** Without a fingerprint, the mask is `plugin••••••••`. `security.IsMask` and `boundedMask` accept both forms.
+- [ ] **Step 4: Add a repository test** that stores such an event and reads the same mask back, then run `go test -short ./internal/usage ./internal/repository`. Expected: pass.
+- [ ] **Step 5: Commit** when approved: `feat(usage): keep emails out of the mask of a gateway caller`
+
+### Task 5: Link a person at their sign-in
+
+**Files:**
+- Modify: `internal/access/people.go`, `internal/operations/own_keys.go`, `internal/api/company_sign_in.go`, `internal/api/management_people.go`
+- Modify for My Usage: `internal/api/me.go`, `docs/openapi/swagger.json` (generated), `apps/web/src/features/me/MyUsagePage.tsx`, `apps/web/src/shared/i18n/locales/en/me.ts`
+- Test: `internal/access/people_test.go`, `internal/operations/own_keys_test.go`, `internal/api/company_sign_in_test.go`, `apps/web/tests/my-usage.component.test.tsx`. The new parameter of `SignIn` also changes `internal/api/role_policy_test.go` and `internal/api/role_projection_test.go`
+
+**Interfaces:**
+- Consumes: `usage.GatewayCallerName`
+- Produces:
+  - `Caller.IsGateway bool` with the JSON name `gateway,omitempty`
+  - `func (p Person) KeyCallers() []Caller`, the callers that are keys
+  - `func (p *People) SignIn(ctx context.Context, person Person, gatewayCaller string, admit func(Person) error) (Person, error)`
+  - `func (s *Service) GatewayCallerID(identity string) (string, error)` in `internal/operations`
+
+- [ ] **Step 1: Write the failing tests in `internal/access`:**
+  - `TestSignInLinksTheGatewayCaller`: after a sign-in with `hmac:jane`, `OwnerOf("hmac:jane")` is the person, `KeyCallers()` is empty and `CallerKeys()` is `["hmac:jane"]`. A second sign-in adds nothing.
+  - `TestSignInKeepsTheOldGatewayCaller`: a sign-in with `hmac:new` leaves both `hmac:jane` and `hmac:new`.
+  - `TestSignInDoesNotTakeAGatewayCaller`: another subject signs in with `hmac:jane`, also while the first person is disabled. The sign-in works, and the owner stays the first person.
+  - `TestSignInWithoutARoleLinksNothing`, and the same for an empty caller.
+  - `TestSignInMarksAGatewayCallerAgain`: a stored caller `hmac:jane` without the mark, as a downgrade leaves it, has the mark after the next sign-in, and `KeyCallers()` is empty again.
+  - `TestRemoveCallerRefusesAGatewayCaller`: it gives `ErrCallerInvalid`, and the link stays.
+  - `TestCallerKeysKeepsTheGatewayCaller`: with one gateway caller and 250 newer keys, the list has 200 entries and the gateway caller is one of them.
+- [ ] **Step 2: Write the failing tests in `internal/operations`**, with a CPA that fails each request: for somebody with only a gateway caller, `KeysOfPeople` gives an empty list and `RevokeKeysOf` gives 0, both without an error.
+- [ ] **Step 3: Run them and see them fail.**
+- [ ] **Step 4: Implement.** `SignIn` adds the caller before `admit`, inside the lock. `workingCallers`, `KeysOfPeople`, `RevokeKeysOf` and the null check in `peopleDTOs` use `KeyCallers()`. `RemoveCaller`, which the key page uses, refuses a gateway caller, and `changeAudited` answers that with 400.
+- [ ] **Step 5: Connect it in `admitPerson`.** The caller is the ID of `identity.Email`, which is empty when the provider marks the email as unverified. A failure to compute it is logged without the email, and the sign-in goes on. The audit event `auth.login` gets `gateway_linked: true` when the sign-in added a link. Test through the HTTP route with the fake provider: after Jane's sign-in, `GET /api/v1/me/usage?preset=24h` counts a stored event of the caller `jane.doe@example.com` from before it, and a colleague's does not.
+- [ ] **Step 6: Name the gateway on My Usage.** The Key column would show a dash, because a gateway request has neither a name nor a mask there. `OwnRequestDTO` gets `is_gateway`, and the column shows "Claude apps gateway". Test both halves, then run `pnpm openapi:generate`.
+- [ ] **Step 7: Run** `go test -short ./...`, `go test -race ./internal/access ./internal/operations` and `pnpm test:frontend`. Expected: pass.
+- [ ] **Step 8: Commit** when approved: `feat(api): count gateway requests for the person who sent them`
+
+### Task 6: Name the caller on the usage pages
+
+**Files:**
+- Create: `internal/api/caller_names.go`, `internal/api/caller_names_test.go`
+- Modify: `internal/repository/repository.go`, `internal/api/company_sign_in.go`, `internal/api/management_people.go`, `internal/api/agent_analytics_wiring.go`, `internal/api/management_trends_usage.go` and `internal/api/management_trends_telemetry.go` (the callers of `trendsGroupNames`), `internal/api/usage_events.go` (`attachClientKeyAliases`, `attachFacetAliases`), `internal/api/management_trends.go` (`trendsGroupNames`), `internal/api/management_insights.go` (`dimensions`)
+
+**Interfaces:**
+- Produces: `func (h *Handler) callerNames(ctx context.Context, fingerprints []string) (map[string]string, error)`. It gives the alias of a key. For a gateway caller without one, it gives the owner's name when the actor's role is in `accessAudit`.
+- Produces: `func (r *Repository) CallerNamesChanged()`, which calls `bumpAnalyticsMetaRevision`
+
+- [ ] **Step 1: Write the failing test** `TestCallerNames` through the request list, its filter lists, Trends and Insights, as Admin, Auditor and Operator. The Admin and the Auditor get `Jane Doe` for her gateway caller, and the Operator gets no name and the mask. An alias wins over the name. Every name of a person goes through `security.MaskEmailAddresses`, because some providers send the email as the name. A person without a name gives their masked email. A client key of Jane's without an alias gets no name, as today.
+- [ ] **Step 2: Write two more failing tests.** `TestCallerNamesFollowTheLink` reads Insights for a closed window, signs Jane in for the first time, and gets her name at the next read. `TestAgentUsageNamesNobody` asks for the agent's usage by client key as an Admin and gets the mask.
+- [ ] **Step 3: Implement**, and replace the calls of `ClientKeyAliasesFor` in the four functions above. The one in `me.go` stays. `dimensions` takes the function in place of the repository's aliases. `trendsGroupNames` gets the function that names callers as a parameter: Trends passes `callerNames`, and the agent passes the aliases alone. The handlers call `CallerNamesChanged` after a sign-in that added a link and after a delete. Nothing else does: a changed display name may take up to 30 minutes to show on a closed window.
+- [ ] **Step 4: Run** `go test -short ./internal/api`. Expected: pass.
+- [ ] **Step 5: Commit** when approved: `feat(usage): name gateway callers for Admins and Auditors`
+
+### Task 7: Link an identity by hand
+
+An Admin needs this for a provider that sends no email, for somebody who never signs in with the old email again, and for an email that moved to a new employee. There is no route to unlink: a move corrects a link to the wrong person, and an identity that nobody uses does no harm.
+
+**Files:**
+- Create: `internal/api/management_people_gateway.go` and its test
+- Modify: `internal/access/people.go`, `internal/api/handler.go`, `internal/api/role_policy.go`, `internal/api/demo_policy.go`, `internal/api/management_people.go`, `docs/openapi/swagger.json` (generated), `apps/web/src/features/people/PeoplePage.tsx`, `apps/web/src/shared/api/client.ts`, `apps/web/src/shared/i18n/locales/en/people.ts`, `apps/web/src/shared/i18n/locales/en/logs.ts`
+- Test: `apps/web/tests/people.component.test.tsx`
+
+**Interfaces:**
+- Produces:
+  - `func (p *People) LinkGateway(ctx context.Context, id, caller string, isMove bool) error`, which gives `ErrCallerOwned` for a caller of somebody else unless `isMove`, and otherwise the errors of `AddCaller`. It sets the gateway mark on a caller that the person already holds
+  - `PUT /api/v1/management/people/{id}/gateway-identity` with `{"identity": "...", "is_move": false}`, `accessAdmin`
+  - `PersonDTO.gateway_identities`, a number, and `PersonDTO.gateway_email_owner_id`, set when the person's own email belongs to somebody else
+
+- [ ] **Step 1: Write the failing server tests.** A link works for `Jane@X.com` and for `subject:person-1`. An identity of somebody else gives 409 `gateway_identity_owned`, whose message names the owner. With `is_move` it moves, the earlier owner's row first, so that two people never hold it. Then `CallerNamesChanged` runs. Linking to somebody disabled or without a role gives 409 `person_inactive`. An empty identity gives 400. Any other text is taken, because the claim that an install uses may hold a user name and no email. An Operator, an Auditor and a User get 403. The audit event `person.link_gateway` holds the caller's fingerprint, and the whole audit log does not contain the email that was entered.
+- [ ] **Step 2: Implement the route**, with `changeAudited`. It looks up the owner first and answers the 409 itself, as `putClientKeyOwner` looks up the earlier owner. `changeAudited` stays as it is for the case that two Admins act at once. Run `pnpm openapi:generate`, then `go test -short ./internal/api`. Expected: pass.
+- [ ] **Step 3: Write the failing component tests.** The People page shows the gateway identities of a person as a number. A warning appears when `gateway_email_owner_id` is set, with a button that moves it after a confirmation. The same confirmation follows when the dialog to link gets `gateway_identity_owned`. It names both people and says that all past requests move too, and that the earlier owner no longer sees them. The dialog to link takes one text, says that it is the email or `subject:` and the ID that the provider gives the gateway, and says that the person will see all past requests of that identity. The dialogs to disable and to delete say, for somebody with a gateway identity: "They can still use the Claude apps gateway. End their access at your sign-in provider." The dialog to delete adds: "The next person who signs in with this email sees these requests. If the email may be used again, disable this person instead."
+- [ ] **Step 4: Implement the page** with `AppModal`, `ConfirmAction`, `StatusLabel` and `ToolButton`. An Auditor sees the number and no button.
+- [ ] **Step 5: Run** `pnpm test:fast`, `pnpm test:frontend`, `pnpm verify`, `pnpm check:demo`, and `pnpm build && pnpm verify:browser:smoke`. Look at the page at 1366 and 390 pixels.
+- [ ] **Step 6: Commit** when approved: `feat(web): link a gateway identity to a person`
+
+### Task 8: The guide
+
+**Files:**
+- Create: `docs/operate/claude-apps-gateway.md`, with its entry in `DOCS_SECTIONS` in `scripts/build/sync-docs-site.mjs`
+- Modify: `docs/operate/company-sign-in.md` (My Usage shows gateway requests now, what is stored, when somebody leaves, after a downgrade), `docs/dev/architecture.md`
+
+- [ ] **Step 1: Write the guide.** In this order:
+  1. What it does, and the versions: the gateway from v2.1.277, CPA from v8.1.29, and the console version that has pull request A. Update the console first.
+  2. Make a secret with `openssl rand -hex 32`. Install the plugin from its source in CPA's store and set the secret.
+  3. The gateway's upstream: `forward_user_identity: true`, `headers: {x-gateway-token: ${...}}`, and an `auth.api_key` that is **not** one of CPA's client keys.
+  4. A check: send one request and look at its "Access path" in the request record. `plugin:gateway-identity:gateway` is right, and `config-inline` means that the credential is a client key.
+  5. The email must come from the same claim on both sides (`OMCPA_OIDC_EMAIL_CLAIM` and the gateway's `oidc.email_claim`). **It must be a claim that people cannot change themselves.** Somebody who can would take over the past usage of a colleague who never signed in.
+  6. What is stored where. CPA's request and error logs hold the email in plain text. Keep request logging off and set a low `error-logs-max-files`, where 0 means no limit. Whoever reads CPA's raw configuration can read the secret and send any email.
+  7. Disabling a person ends their sessions and keys here, and not their use of the gateway.
+  8. An email that moves to a new employee. If the earlier holder left, disable them and do not delete them: after a delete the new employee sees the past requests. If the earlier holder is still here under a new email, move the identity **before** the new employee uses the gateway, because until then their requests show on the earlier holder's page. The past requests go with a move. After a restore of the database, check the moved identities again.
+  9. Before you go back to v1.14.0 or older, turn the plugin off. An older console stores most of each email as the mask, and the masks stay after the next upgrade.
+  10. Limits: a token count leaves no record, the gateway does not try another upstream after a 429, and what Task 3 found about the billing plugin.
+- [ ] **Step 2: Run** `pnpm verify:docs` and `pnpm check:english`. Expected: pass.
+- [ ] **Step 3: Commit** when approved: `docs: explain the Claude apps gateway`
+
+### Task 9: One real request
+
+The spec's test for this phase is one real request through the gateway that shows the right person. The trial used made-up requests.
+
+- [ ] **Step 1: Release the console and the plugin**, each when the owner says so.
+- [ ] **Step 2: Ask the home-cluster session** to turn on company sign-in first, which that install does not have on 2026-12-31. Without it nobody is linked. Then it installs the plugin and sets the gateway's upstream, by the guide. The owner approves it there. CPA's pod must have a place for the plugin that it can write to, which it has for the store.
+- [ ] **Step 3: The owner sends one request from Claude Code and one from Claude Desktop** through the gateway, and signs in to the console.
+- [ ] **Step 4: Check** that both requests are on My Usage, that an Admin sees the owner's name in the request list, and that the access path is the plugin's. Check that `cpa-key-billing` still counts client keys.
+- [ ] **Step 5: Close the phase.** Mark phase 6 as done in the spec, move this plan to `completed/`, and tell the owner that the two repositories now depend on each other.
+
+If the owner's install cannot run it, the phase stays open.
