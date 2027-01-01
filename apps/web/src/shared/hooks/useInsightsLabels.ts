@@ -127,7 +127,7 @@ export function createInsightsLabelResolver(input: InsightsLabelResolverInput): 
         case 'key': {
           const key = keys.get(id);
           if (key && !key.is_client_key) return t('insights.non_key', { label: id });
-          return key?.alias || key?.mask || (id.startsWith('hmac:') ? `#${id.slice(5, 13)}` : id);
+          return key?.alias || key?.mask || (id.startsWith('hmac:') ? `#${id.slice(id.lastIndexOf(':') + 1).slice(0, 8)}` : id);
         }
         case 'provider':
           return nameProvider(id);

@@ -45,7 +45,6 @@ Read in the code and the documentation:
 - **A person's callers are more than keys after this.** `KeysOfPeople`, `RevokeKeysOf` and `peopleDTOs` ask whether `Callers` is empty to avoid asking CPA. With a gateway caller in the list, a person without a key could not be deleted while CPA is down, and the People page would warn about keys that do not exist.
 - **The usage caches belong to one session** (`analyticsPrincipalScope`), and a session can change its role: a sign-in in another browser gives the new role to the open sessions too. Somebody who was an Admin could then read names from the cache as an Operator, so Task 6 adds the role to the scope. The caches last up to 30 minutes, and only `bumpAnalyticsMetaRevision` ends them early. Writing a person does not call it today, and a call at every sign-in would empty the caches for everybody.
 - **The agent reads names through the same function as Trends** (`trendsGroupNames`). A person's name there would go to a model provider.
-- **v1.14.0 drops a field it does not know** when it writes a person. After a downgrade, a gateway caller looks like a key.
 - **The billing plugin** `cpa-key-billing` admits by CPA's caller scope and shows a caller as its first 6 and last 4 characters. That is part of an email. By its source, a caller that is no key passes, gets an entry at its first request, and can have a plan from then on. Reading CPA's key list again leaves that entry alone. None of this was run. Task 3 does.
 
 ## Where this plan differs from the spec
@@ -54,6 +53,9 @@ Read in the code and the documentation:
 - **No list of unlinked callers.** The console cannot name them, so an Admin could not tell whose they are. An Admin enters the email or the subject instead, and the console computes the fingerprint.
 - **The past requests go with the identity.** My Usage filters by caller and not by time. Whoever gets an identity sees all of its requests, and the earlier holder sees none of them.
 - **A moved identity has no screen of its own.** An Admin enters it again at the new person, and the console asks before it takes it from the earlier one.
+- **A gateway caller has a fingerprint of its own kind**, `hmac:gateway:` and the digits, under another purpose than a client key. The first build gave both the same kind and marked the gateway callers of a person. The review of 2027-01-01 showed what that allows: somebody who can set their own email claim names a client key there, reads its usage, can revoke it, and it outlives them. Now no email can name a key. Nothing needs a mark either, so a downgrade loses nothing, and one look at an index tells whether the install has gateway requests. A filter for an email as text finds no gateway request any more, so F2 hides more than it says.
+- **The People page speaks of the gateway only when the kept requests hold one of it** (`has_gateway`). Every email counts as an identity, and an install without the plugin must notice nothing.
+- **An Operator does not see the caller in the audit event of a link**, because the event names the person.
 - **Disabling a person does not stop their gateway requests.** Only the sign-in provider or Lockkeep can. The dialog and the guide say so.
 
 ## Global Constraints
@@ -207,7 +209,7 @@ The table below is what was built first. The plan for F5 adds the ending to each
 **Interfaces:**
 - Consumes: `usage.GatewayCallerName`
 - Produces:
-  - `Caller.IsGateway bool` with the JSON name `gateway,omitempty`
+  - `func IsGatewayCaller(groupKey string) bool` in `internal/usage`, which goes by the prefix
   - `func (p Person) KeyCallers() []Caller`, the callers that are keys
   - `func (p *People) SignIn(ctx context.Context, person Person, gatewayCaller string, admit func(Person) error) (Person, error)`
   - `func (s *Service) GatewayCallerID(identity string) (string, error)` in `internal/operations`
@@ -217,7 +219,7 @@ The table below is what was built first. The plan for F5 adds the ending to each
   - `TestSignInKeepsTheOldGatewayCaller`: a sign-in with `hmac:new` leaves both `hmac:jane` and `hmac:new`.
   - `TestSignInDoesNotTakeAGatewayCaller`: another subject signs in with `hmac:jane`, also while the first person is disabled. The sign-in works, and the owner stays the first person.
   - `TestSignInWithoutARoleLinksNothing`, and the same for an empty caller.
-  - `TestSignInLeavesAKeyAKey`: a caller that the person already has without the mark stays a key. The first build marked it, to repair what a downgrade leaves. The security review of 2027-01-01 showed the cost: somebody who can set their own email claim could name their key there, and disabling them would not revoke it. After a downgrade, an Admin links the identity again by hand (Task 7).
+  - `TestSignInLinksNoKey`: a caller that is no gateway caller is never linked.
   - `TestCallerKeysKeepsTheGatewayCaller`: with one gateway caller and 250 newer keys, the list has 200 entries and the gateway caller is one of them.
 - [x] **Step 2: Write the failing tests in `internal/operations`**, with a CPA that fails each request: for somebody with only a gateway caller, `KeysOfPeople` gives an empty list and `RevokeKeysOf` gives 0, both without an error.
 - [x] **Step 3: Run them and see them fail.**
@@ -257,7 +259,7 @@ An Admin needs this for a provider that sends no email, for somebody who never s
 
 **Interfaces:**
 - Produces:
-  - `func (p *People) LinkGateway(ctx context.Context, id, caller string, isMove bool) error`, which gives `ErrCallerOwned` for a caller of somebody else unless `isMove`, and otherwise the errors of `AddCaller`. It checks the new person before it writes anything, so that a refused move leaves the identity where it was. It sets the gateway mark on a caller that the person already holds
+  - `func (p *People) LinkGateway(ctx context.Context, id, caller string, isMove bool) error`, which gives `ErrCallerOwned` for a caller of somebody else unless `isMove`, and otherwise the errors of `AddCaller`. It checks the new person before it writes anything, so that a refused move leaves the identity where it was.
   - `PUT /api/v1/management/people/{id}/gateway-identity` with `{"identity": "...", "is_move": false}`, `accessAdmin`
   - `PersonDTO.gateway_identities`, a number, and `PersonDTO.gateway_email_owner_id`, set when the person's own email belongs to somebody else
 

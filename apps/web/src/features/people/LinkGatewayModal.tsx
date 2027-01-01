@@ -39,6 +39,7 @@ export const LinkGatewayModal: React.FC<LinkGatewayModalProps> = ({ name, nameOf
   const [ownerID, setOwnerID] = React.useState('');
   const [error, setError] = React.useState<string>();
   const [isSaving, setIsSaving] = React.useState(false);
+  const inputRef = React.useRef<HTMLInputElement>(null);
 
   const link = async (isMove: boolean) => {
     if (!identity.trim() || isSaving) return;
@@ -63,6 +64,7 @@ export const LinkGatewayModal: React.FC<LinkGatewayModalProps> = ({ name, nameOf
       description={t('people.link_desc')}
       isDismissible={!isSaving}
       onCancel={onClose}
+      initialFocus={inputRef}
       footer={(
         <>
           <Button disabled={isSaving} onClick={onClose}>{t('common.cancel')}</Button>
@@ -83,11 +85,14 @@ export const LinkGatewayModal: React.FC<LinkGatewayModalProps> = ({ name, nameOf
         <Input
           id="gateway-identity"
           value={identity}
-          autoFocus
+          ref={inputRef}
           autoCapitalize="off"
           autoComplete="off"
           spellCheck={false}
-          onChange={(event) => setIdentity(event.target.value)}
+          onChange={(event) => {
+            setIdentity(event.target.value);
+            setOwnerID(''); // the question names the owner of the earlier text
+          }}
           onPressEnter={() => void link(false)}
         />
       </Field>

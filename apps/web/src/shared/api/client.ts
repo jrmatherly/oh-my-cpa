@@ -558,10 +558,16 @@ export interface Person {
   last_sign_in_ms: number;
   /** The working keys, or null when CPA's list could not be read. */
   keys: PersonKey[] | null;
-  /** How many identities of the Claude apps gateway count as this person's. */
+  /** How many identities of the Claude apps gateway count as this person's. Every email is one, with or without a gateway. */
   gateway_identities: number;
   /** Somebody else who owns the identity of this person's email. */
   gateway_email_owner_id?: string;
+}
+
+export interface PeopleResponse {
+  people: Person[];
+  /** The kept requests hold one through the Claude apps gateway. */
+  has_gateway: boolean;
 }
 
 export type OwnUsagePreset = '24h' | '7d' | '30d';
@@ -1353,8 +1359,8 @@ export const api = {
     return request<ServiceLogPage>(`/management/service-logs${query ? `?${query}` : ''}`, { method: 'GET' });
   },
 
-  async getPeople(): Promise<Person[]> {
-    return (await request<{ people: Person[] }>('/management/people')).people;
+  getPeople(): Promise<PeopleResponse> {
+    return request('/management/people');
   },
   setPersonDisabled(id: string, isDisabled: boolean): Promise<Person> {
     return request(`/management/people/${encodeURIComponent(id)}/status`, { method: 'PUT', body: JSON.stringify({ is_disabled: isDisabled }) });

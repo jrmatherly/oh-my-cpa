@@ -204,6 +204,9 @@ func TestGatewayCallerMaskSurvivesPersistence(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	repo := fingerprintTestRepository(t)
+	if has, err := repo.HasGatewayRequests(ctx); err != nil || has {
+		t.Fatalf("an empty database has gateway requests: %t, %v", has, err)
+	}
 	raw := `{"request_id":"gateway-1","provider":"claude","model":"fixture-model",` +
 		`"api_key":"jane.doe@example.com#0123456789abcdef0123456789abcdef",` +
 		`"access_provider":"plugin:gateway-identity:gateway"}`
@@ -226,9 +229,12 @@ func TestGatewayCallerMaskSurvivesPersistence(t *testing.T) {
 		t.Fatalf("stored %d rows, want 1: %v", len(page.Items), err)
 	}
 	row := page.Items[0]
-	digits, isKeyed := strings.CutPrefix(row.APIGroupKey, "hmac:")
+	digits, isKeyed := strings.CutPrefix(row.APIGroupKey, "hmac:gateway:")
 	if !isKeyed || row.APIKeyMask != "plugin••••••••"+digits[:4] {
 		t.Fatalf("stored mask = %q for the caller %q", row.APIKeyMask, row.APIGroupKey)
+	}
+	if has, err := repo.HasGatewayRequests(ctx); err != nil || !has {
+		t.Fatalf("the gateway request is not found: %t, %v", has, err)
 	}
 }
 

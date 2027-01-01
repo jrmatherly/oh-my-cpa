@@ -383,21 +383,21 @@ var (
 func TestSignInLinksTheGatewayCaller(t *testing.T) {
 	t.Parallel()
 	people := newPeopleFixture(t)
-	first := people.signInWith(jane, "hmac:jane")
-	want := []Caller{{Key: "hmac:jane", SinceMS: people.clock.UnixMilli(), IsGateway: true}}
-	again := people.signInWith(jane, "hmac:jane")
+	first := people.signInWith(jane, "hmac:gateway:jane")
+	want := []Caller{{Key: "hmac:gateway:jane", SinceMS: people.clock.UnixMilli()}}
+	again := people.signInWith(jane, "hmac:gateway:jane")
 	for _, person := range []Person{first, again, people.store.people[first.ID]} {
 		if !reflect.DeepEqual(person.Callers, want) {
 			t.Errorf("callers %+v, want %+v", person.Callers, want)
 		}
 	}
-	if owner, ok := people.OwnerOf("hmac:jane"); !ok || owner.ID != first.ID {
+	if owner, ok := people.OwnerOf("hmac:gateway:jane"); !ok || owner.ID != first.ID {
 		t.Errorf("owner %+v, %t", owner, ok)
 	}
 	if keys := again.KeyCallers(); len(keys) != 0 {
 		t.Errorf("keys %+v", keys)
 	}
-	if keys := again.CallerKeys(); !slices.Equal(keys, []string{"hmac:jane"}) {
+	if keys := again.CallerKeys(); !slices.Equal(keys, []string{"hmac:gateway:jane"}) {
 		t.Errorf("usage is filtered by %q", keys)
 	}
 }
@@ -406,16 +406,16 @@ func TestSignInShowsTheLinkToAdmitFirst(t *testing.T) {
 	t.Parallel()
 	people := newPeopleFixture(t)
 	refused := errors.New("no audit event")
-	_, err := people.SignIn(t.Context(), jane, "hmac:jane", func(person Person) error {
-		if !person.HasCaller("hmac:jane") {
+	_, err := people.SignIn(t.Context(), jane, "hmac:gateway:jane", func(person Person) error {
+		if !person.HasCaller("hmac:gateway:jane") {
 			t.Errorf("admit sees %+v", person.Callers)
 		}
-		if _, isOwned := people.OwnerOf("hmac:jane"); isOwned {
+		if _, isOwned := people.OwnerOf("hmac:gateway:jane"); isOwned {
 			t.Error("the link counts before admit has answered")
 		}
 		return refused
 	})
-	if _, isOwned := people.OwnerOf("hmac:jane"); isOwned || !errors.Is(err, refused) {
+	if _, isOwned := people.OwnerOf("hmac:gateway:jane"); isOwned || !errors.Is(err, refused) {
 		t.Errorf("after a refusal: owned %t, %v", isOwned, err)
 	}
 }
@@ -423,8 +423,8 @@ func TestSignInShowsTheLinkToAdmitFirst(t *testing.T) {
 func TestSignInKeepsTheOldGatewayCaller(t *testing.T) {
 	t.Parallel()
 	people := newPeopleFixture(t)
-	people.signInWith(jane, "hmac:jane")
-	if keys := people.signInWith(jane, "hmac:new").CallerKeys(); !slices.Equal(keys, []string{"hmac:jane", "hmac:new"}) {
+	people.signInWith(jane, "hmac:gateway:jane")
+	if keys := people.signInWith(jane, "hmac:gateway:new").CallerKeys(); !slices.Equal(keys, []string{"hmac:gateway:jane", "hmac:gateway:new"}) {
 		t.Errorf("usage is filtered by %q", keys)
 	}
 }
@@ -432,15 +432,15 @@ func TestSignInKeepsTheOldGatewayCaller(t *testing.T) {
 func TestSignInDoesNotTakeAGatewayCaller(t *testing.T) {
 	t.Parallel()
 	people := newPeopleFixture(t)
-	first := people.signInWith(jane, "hmac:jane")
+	first := people.signInWith(jane, "hmac:gateway:jane")
 	for _, isDisabled := range []bool{false, true} {
 		if _, err := people.SetDisabled(t.Context(), first.ID, isDisabled); err != nil {
 			t.Fatal(err)
 		}
-		if other := people.signInWith(john, "hmac:jane"); len(other.Callers) != 0 {
+		if other := people.signInWith(john, "hmac:gateway:jane"); len(other.Callers) != 0 {
 			t.Errorf("disabled %t: the other person got %+v", isDisabled, other.Callers)
 		}
-		if owner, _ := people.OwnerOf("hmac:jane"); owner.ID != first.ID {
+		if owner, _ := people.OwnerOf("hmac:gateway:jane"); owner.ID != first.ID {
 			t.Errorf("disabled %t: the owner is %+v", isDisabled, owner)
 		}
 	}
@@ -455,7 +455,7 @@ func TestSignInWithoutARoleLinksNothing(t *testing.T) {
 	}
 	withoutRole := jane
 	withoutRole.Role = ""
-	if _, err := people.SignIn(t.Context(), withoutRole, "hmac:jane", nil); !errors.Is(err, ErrNoRole) {
+	if _, err := people.SignIn(t.Context(), withoutRole, "hmac:gateway:jane", nil); !errors.Is(err, ErrNoRole) {
 		t.Fatal(err)
 	}
 	if after, _ := people.Person(stored.ID); len(after.Callers) != 0 {
@@ -463,28 +463,22 @@ func TestSignInWithoutARoleLinksNothing(t *testing.T) {
 	}
 }
 
-// Somebody who can set their own email claim could name their key there, which would then outlive
-// them, because a gateway caller is never revoked.
-func TestSignInLeavesAKeyAKey(t *testing.T) {
+func TestSignInLinksNoKey(t *testing.T) {
 	t.Parallel()
 	people := newPeopleFixture(t)
-	stored := people.signInWith(jane, "")
-	if err := people.AddCaller(t.Context(), stored.ID, "hmac:key"); err != nil {
-		t.Fatal(err)
-	}
-	if after := people.signInWith(jane, "hmac:key"); len(after.Callers) != 1 || len(after.KeyCallers()) != 1 {
-		t.Errorf("callers %+v", after.Callers)
+	if person := people.signInWith(jane, "hmac:key"); len(person.Callers) != 0 {
+		t.Errorf("callers %+v", person.Callers)
 	}
 }
 
 func TestCallerKeysKeepsTheGatewayCaller(t *testing.T) {
 	t.Parallel()
-	person := Person{Callers: []Caller{{Key: "hmac:jane", IsGateway: true}}}
+	person := Person{Callers: []Caller{{Key: "hmac:gateway:jane"}}}
 	for index := range 250 {
 		person.Callers = append(person.Callers, Caller{Key: fmt.Sprintf("hmac:%d", index)})
 	}
 	keys := person.CallerKeys()
-	if len(keys) != 200 || !slices.Contains(keys, "hmac:jane") || !slices.Contains(keys, "hmac:249") || slices.Contains(keys, "hmac:50") || !slices.Contains(keys, "hmac:51") {
+	if len(keys) != 200 || !slices.Contains(keys, "hmac:gateway:jane") || !slices.Contains(keys, "hmac:249") || slices.Contains(keys, "hmac:50") || !slices.Contains(keys, "hmac:51") {
 		t.Errorf("%d keys: %q", len(keys), keys)
 	}
 }
@@ -494,7 +488,7 @@ func TestLinkGateway(t *testing.T) {
 	setUp := func(t *testing.T) (people *peopleFixture, janeID, johnID string) {
 		t.Helper()
 		people = newPeopleFixture(t)
-		return people, people.signInWith(jane, "hmac:jane").ID, people.signInWith(john, "").ID
+		return people, people.signInWith(jane, "hmac:gateway:jane").ID, people.signInWith(john, "").ID
 	}
 	wantOwner := func(t *testing.T, people *peopleFixture, caller, id string) {
 		t.Helper()
@@ -512,16 +506,16 @@ func TestLinkGateway(t *testing.T) {
 
 	t.Run("a new caller is no key, and linking it again writes nothing", func(t *testing.T) {
 		people, janeID, _ := setUp(t)
-		if err := people.LinkGateway(t.Context(), janeID, "hmac:old", false); err != nil {
+		if err := people.LinkGateway(t.Context(), janeID, "hmac:gateway:old", false); err != nil {
 			t.Fatal(err)
 		}
-		wantOwner(t, people, "hmac:old", janeID)
+		wantOwner(t, people, "hmac:gateway:old", janeID)
 		if person, _ := people.Person(janeID); len(person.Callers) != 2 || len(person.KeyCallers()) != 0 {
 			t.Errorf("callers %+v", person.Callers)
 		}
 		people.store.err = errors.New("disk full")
 		for _, isMove := range []bool{false, true} {
-			if err := people.LinkGateway(t.Context(), janeID, "hmac:old", isMove); err != nil {
+			if err := people.LinkGateway(t.Context(), janeID, "hmac:gateway:old", isMove); err != nil {
 				t.Errorf("linked again, move %t: %v", isMove, err)
 			}
 		}
@@ -529,24 +523,24 @@ func TestLinkGateway(t *testing.T) {
 
 	t.Run("only a move takes the caller of somebody else", func(t *testing.T) {
 		people, janeID, johnID := setUp(t)
-		if err := people.LinkGateway(t.Context(), johnID, "hmac:jane", false); !errors.Is(err, ErrCallerOwned) {
+		if err := people.LinkGateway(t.Context(), johnID, "hmac:gateway:jane", false); !errors.Is(err, ErrCallerOwned) {
 			t.Errorf("without a move: %v", err)
 		}
-		wantOwner(t, people, "hmac:jane", janeID)
-		if err := people.LinkGateway(t.Context(), johnID, "hmac:jane", true); err != nil {
+		wantOwner(t, people, "hmac:gateway:jane", janeID)
+		if err := people.LinkGateway(t.Context(), johnID, "hmac:gateway:jane", true); err != nil {
 			t.Fatal(err)
 		}
-		wantOwner(t, people, "hmac:jane", johnID)
+		wantOwner(t, people, "hmac:gateway:jane", johnID)
 	})
 
 	t.Run("a refused move leaves the caller where it was", func(t *testing.T) {
 		people, janeID, johnID := setUp(t)
 		refuse := func(id string, want error) {
 			t.Helper()
-			if err := people.LinkGateway(t.Context(), id, "hmac:jane", true); !errors.Is(err, want) {
+			if err := people.LinkGateway(t.Context(), id, "hmac:gateway:jane", true); !errors.Is(err, want) {
 				t.Errorf("error %v, want %v", err, want)
 			}
-			wantOwner(t, people, "hmac:jane", janeID)
+			wantOwner(t, people, "hmac:gateway:jane", janeID)
 		}
 		refuse("unknown", ErrPersonNotFound)
 		withoutRole := john
@@ -557,58 +551,41 @@ func TestLinkGateway(t *testing.T) {
 			t.Fatal(err)
 		}
 		refuse(johnID, ErrPersonDisabled)
-		if err := people.LinkGateway(t.Context(), janeID, "", false); !errors.Is(err, ErrCallerInvalid) {
-			t.Errorf("an empty caller: %v", err)
+		for _, caller := range []string{"", "hmac:key", "hmac:gateway:"} {
+			if err := people.LinkGateway(t.Context(), janeID, caller, false); !errors.Is(err, ErrCallerInvalid) {
+				t.Errorf("%q: %v", caller, err)
+			}
 		}
 	})
 
 	t.Run("a failed move never leaves two owners, and the same request repairs it", func(t *testing.T) {
 		people, janeID, johnID := setUp(t)
 		people.store.refuses = janeID
-		if err := people.LinkGateway(t.Context(), johnID, "hmac:jane", true); !errors.Is(err, ErrStore) {
+		if err := people.LinkGateway(t.Context(), johnID, "hmac:gateway:jane", true); !errors.Is(err, ErrStore) {
 			t.Errorf("the first write failed: %v", err)
 		}
-		wantOwner(t, people, "hmac:jane", janeID)
+		wantOwner(t, people, "hmac:gateway:jane", janeID)
 		people.store.refuses = johnID
-		if err := people.LinkGateway(t.Context(), johnID, "hmac:jane", true); !errors.Is(err, ErrStore) {
+		if err := people.LinkGateway(t.Context(), johnID, "hmac:gateway:jane", true); !errors.Is(err, ErrStore) {
 			t.Errorf("the second write failed: %v", err)
 		}
-		wantOwner(t, people, "hmac:jane", "")
+		wantOwner(t, people, "hmac:gateway:jane", "")
 		people.store.refuses = ""
-		if err := people.LinkGateway(t.Context(), johnID, "hmac:jane", true); err != nil {
+		if err := people.LinkGateway(t.Context(), johnID, "hmac:gateway:jane", true); err != nil {
 			t.Fatal(err)
 		}
-		wantOwner(t, people, "hmac:jane", johnID)
-	})
-
-	// An older version drops the mark when it writes a person.
-	t.Run("a caller that lost its mark gets it back", func(t *testing.T) {
-		people, janeID, _ := setUp(t)
-		if err := people.AddCaller(t.Context(), janeID, "hmac:old"); err != nil {
-			t.Fatal(err)
-		}
-		before, _ := people.Person(janeID)
-		if err := people.LinkGateway(t.Context(), janeID, "hmac:old", false); err != nil {
-			t.Fatal(err)
-		}
-		after := people.store.people[janeID]
-		if len(after.Callers) != 2 || !after.Callers[1].IsGateway || after.Callers[1].SinceMS != before.Callers[1].SinceMS {
-			t.Errorf("callers %+v", after.Callers)
-		}
-		if before.Callers[1].IsGateway {
-			t.Error("a list that a reader holds has changed")
-		}
+		wantOwner(t, people, "hmac:gateway:jane", johnID)
 	})
 }
 
 func TestRemoveCallerLeavesAGatewayCaller(t *testing.T) {
 	t.Parallel()
 	people := newPeopleFixture(t)
-	stored := people.signInWith(jane, "hmac:jane")
-	if err := people.RemoveCaller(t.Context(), "hmac:jane"); !errors.Is(err, ErrCallerInvalid) {
+	stored := people.signInWith(jane, "hmac:gateway:jane")
+	if err := people.RemoveCaller(t.Context(), "hmac:gateway:jane"); !errors.Is(err, ErrCallerInvalid) {
 		t.Errorf("error %v", err)
 	}
-	if owner, _ := people.OwnerOf("hmac:jane"); owner.ID != stored.ID {
+	if owner, _ := people.OwnerOf("hmac:gateway:jane"); owner.ID != stored.ID {
 		t.Errorf("the owner is %+v", owner)
 	}
 }

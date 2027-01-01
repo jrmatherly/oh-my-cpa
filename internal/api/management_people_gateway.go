@@ -9,9 +9,6 @@ import (
 	"github.com/oh-my-cpa/oh-my-cpa/internal/usage"
 )
 
-// maxGatewayIdentityBytes leaves room above the 320 bytes of an email and the 255 of a subject.
-const maxGatewayIdentityBytes = 1024
-
 type GatewayIdentityRequestDTO struct {
 	// Identity is the email, or `subject:` and the ID, that the provider gives the gateway.
 	Identity string `json:"identity"`
@@ -52,10 +49,6 @@ func (h *Handler) linkGatewayIdentity(writer http.ResponseWriter, request *http.
 	}
 	if name := usage.GatewayCallerName(input.Identity); name == "" || name == "subject:" {
 		writeError(writer, http.StatusBadRequest, "identity must be an email, or subject: and an ID")
-		return
-	}
-	if len(input.Identity) > maxGatewayIdentityBytes {
-		writeError(writer, http.StatusBadRequest, "identity is too long")
 		return
 	}
 	caller, err := h.operationsService().GatewayCallerID(input.Identity)

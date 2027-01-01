@@ -36,6 +36,9 @@ type PersonKeyDTO struct {
 
 type PeopleResponseDTO struct {
 	People []PersonDTO `json:"people"`
+	// HasGateway says that the kept request records hold one through the Claude apps gateway. Every
+	// email counts as an identity, so without this a console that has no gateway would speak of one.
+	HasGateway bool `json:"has_gateway"`
 }
 
 type ClientKeyOwnerRequestDTO struct {
@@ -92,13 +95,19 @@ func (h *Handler) peopleReady(writer http.ResponseWriter) bool {
 // @Security CookieAuth
 // @Success 200 {object} PeopleResponseDTO
 // @Failure 401 {object} ErrorResponseDTO
+// @Failure 500 {object} ErrorResponseDTO
 // @Failure 503 {object} ErrorResponseDTO
 // @Router /v1/management/people [get]
 func (h *Handler) listPeople(writer http.ResponseWriter, request *http.Request) {
 	if !h.peopleReady(writer) {
 		return
 	}
-	writeJSON(writer, http.StatusOK, PeopleResponseDTO{People: h.peopleDTOs(request.Context(), h.people.List()...)})
+	hasGateway, err := h.repo.HasGatewayRequests(request.Context())
+	if err != nil {
+		writeInternalError(writer, err)
+		return
+	}
+	writeJSON(writer, http.StatusOK, PeopleResponseDTO{People: h.peopleDTOs(request.Context(), h.people.List()...), HasGateway: hasGateway})
 }
 
 // @Summary Disable or enable a person

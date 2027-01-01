@@ -24,11 +24,37 @@ func GatewayCallerName(identity string) string {
 	}, identity)
 }
 
+// gatewayCallerPrefix keeps the fingerprints of gateway callers apart from those of client keys.
+// People can sometimes set their own email at the provider, and a key whose text they set there must
+// not count as theirs. It sorts all of them together, so that an index finds the first one.
+const gatewayCallerPrefix = "hmac:gateway:"
+
+func IsGatewayCaller(groupKey string) bool {
+	return strings.HasPrefix(groupKey, gatewayCallerPrefix) && groupKey != gatewayCallerPrefix
+}
+
+// GatewayCallerRange holds every gateway caller, from the first value up to the second.
+func GatewayCallerRange() (string, string) { return gatewayCallerPrefix, "hmac:gateway;" }
+
+// GatewayCallerFingerprint names a caller of the gateway in the usage records. It is empty for an
+// empty name.
+func GatewayCallerFingerprint(fingerprinter security.Fingerprinter, name string) (string, error) {
+	fingerprint, err := security.Fingerprint(fingerprinter, "usage-gateway-caller", name)
+	if err != nil || fingerprint == "" {
+		return "", err
+	}
+	return gatewayCallerPrefix + strings.TrimPrefix(fingerprint, "hmac:"), nil
+}
+
+func isOfGateway(payload Payload) bool {
+	return strings.HasPrefix(payload.AccessProvider, "plugin:") && strings.HasSuffix(payload.AccessProvider, ":gateway")
+}
+
 // withoutEnding cuts the `#` and 32 hex digits that the gateway plugin adds to a caller.
 // It cuts once, because an email can itself end like somebody else's whole name.
 func withoutEnding(payload Payload) string {
 	key := payload.APIKey
-	if !strings.HasPrefix(payload.AccessProvider, "plugin:") || !strings.HasSuffix(payload.AccessProvider, ":gateway") {
+	if !isOfGateway(payload) {
 		return key
 	}
 	at := len(key) - len("#") - 32
@@ -44,5 +70,6 @@ func callerMask(payload Payload, groupKey string) string {
 		return security.MaskSecret(payload.APIKey)
 	}
 	_, digits, _ := strings.Cut(groupKey, "hmac:")
+	digits = strings.TrimPrefix(digits, "gateway:")
 	return fmt.Sprintf("plugin%s%.4s", security.MaskRun, digits)
 }

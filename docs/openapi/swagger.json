@@ -7224,6 +7224,12 @@
               "$ref": "#/definitions/api.ErrorResponseDTO"
             }
           },
+          "500": {
+            "description": "Internal Server Error",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
           "503": {
             "description": "Service Unavailable",
             "schema": {
@@ -20354,6 +20360,10 @@
     "api.PeopleResponseDTO": {
       "type": "object",
       "properties": {
+        "has_gateway": {
+          "description": "HasGateway says that the kept request records hold one through the Claude apps gateway. Every\nemail counts as an identity, so without this a console that has no gateway would speak of one.",
+          "type": "boolean"
+        },
         "people": {
           "type": "array",
           "items": {

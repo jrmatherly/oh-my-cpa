@@ -13,6 +13,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/oh-my-cpa/oh-my-cpa/internal/usage"
 )
 
 var (
@@ -38,8 +40,6 @@ const (
 type Caller struct {
 	Key     string `json:"key"`
 	SinceMS int64  `json:"since_ms"`
-	// IsGateway marks the name that the Claude apps gateway sends for the person, which is no key.
-	IsGateway bool `json:"gateway,omitempty"`
 }
 
 func isCallerKey(key string) bool {
@@ -72,7 +72,7 @@ func (p Person) CallerKeys() []string {
 	for _, caller := range p.Callers {
 		switch {
 		case !isCallerKey(caller.Key):
-		case caller.IsGateway:
+		case usage.IsGatewayCaller(caller.Key):
 			gateway = append(gateway, caller.Key)
 		default:
 			keys = append(keys, caller.Key)
@@ -87,7 +87,7 @@ func (p Person) CallerKeys() []string {
 
 // KeyCallers are the callers that are keys.
 func (p Person) KeyCallers() []Caller {
-	return slices.DeleteFunc(slices.Clone(p.Callers), func(caller Caller) bool { return caller.IsGateway })
+	return slices.DeleteFunc(slices.Clone(p.Callers), func(caller Caller) bool { return usage.IsGatewayCaller(caller.Key) })
 }
 
 // HasCaller says whether a key is one of the person's, working or not.
@@ -178,15 +178,13 @@ func (p *People) SignIn(ctx context.Context, person Person, gatewayCaller string
 	return person, nil
 }
 
-// withGatewayCaller adds a caller that nobody has. It leaves one that the person has as it is: a
-// key marked as a gateway caller would not be revoked with the others, and people can sometimes
-// set their own email at the provider.
-func (p *People) withGatewayCaller(person Person, key string) []Caller {
-	if _, isOwned := p.OwnerOf(key); isOwned || !isCallerKey(key) {
+// withGatewayCaller never takes a caller from somebody else, also not from somebody disabled.
+func (p *People) withGatewayCaller(person Person, caller string) []Caller {
+	if _, isOwned := p.OwnerOf(caller); isOwned || !usage.IsGatewayCaller(caller) {
 		return person.Callers
 	}
 	// A reader can hold the stored list, so it is copied and never appended to.
-	return append(slices.Clone(person.Callers), Caller{Key: key, SinceMS: person.LastSignInMS, IsGateway: true})
+	return append(slices.Clone(person.Callers), Caller{Key: caller, SinceMS: person.LastSignInMS})
 }
 
 // Actor returns the person behind a session, unless something ended that session or the role came
@@ -261,7 +259,7 @@ func (p *People) AddCaller(ctx context.Context, id, key string) error {
 // LinkGateway gives a gateway caller to a person, and takes it from somebody else only in a move.
 // When a move fails halfway, nobody holds the caller, and the same call again completes it.
 func (p *People) LinkGateway(ctx context.Context, id, caller string, isMove bool) error {
-	if !isCallerKey(caller) {
+	if !usage.IsGatewayCaller(caller) {
 		return ErrCallerInvalid
 	}
 	p.writers.Lock()
@@ -270,15 +268,8 @@ func (p *People) LinkGateway(ctx context.Context, id, caller string, isMove bool
 	if err != nil {
 		return err
 	}
-	// Readers can hold the stored lists, so they are copied and never changed.
-	person.Callers = slices.Clone(person.Callers)
-	if at := slices.IndexFunc(person.Callers, func(held Caller) bool { return held.Key == caller }); at >= 0 {
-		if person.Callers[at].IsGateway {
-			return nil
-		}
-		// A version that does not know the mark drops it when it writes a person.
-		person.Callers[at].IsGateway = true
-		return p.put(ctx, person)
+	if person.HasCaller(caller) {
+		return nil
 	}
 	if owner, isOwned := p.OwnerOf(caller); isOwned {
 		if !isMove {
@@ -289,7 +280,8 @@ func (p *People) LinkGateway(ctx context.Context, id, caller string, isMove bool
 			return err
 		}
 	}
-	person.Callers = append(person.Callers, Caller{Key: caller, SinceMS: p.now().UnixMilli(), IsGateway: true})
+	// A reader can hold the stored list, so it is copied and never appended to.
+	person.Callers = append(slices.Clone(person.Callers), Caller{Key: caller, SinceMS: p.now().UnixMilli()})
 	return p.put(ctx, person)
 }
 
@@ -307,7 +299,7 @@ func (p *People) RemoveCaller(ctx context.Context, key string) error {
 	if !ok {
 		return nil
 	}
-	if !slices.ContainsFunc(person.KeyCallers(), func(caller Caller) bool { return caller.Key == key }) {
+	if usage.IsGatewayCaller(key) {
 		return ErrCallerInvalid
 	}
 	return p.put(ctx, person.without(key))

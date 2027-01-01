@@ -72,7 +72,7 @@ func TestLinkGatewayIdentity(t *testing.T) {
 		t.Errorf("the list holds a fingerprint: %s", list)
 	}
 
-	for _, identity := range []string{"", "  ", "subject:", " subject: ", "SUBJECT:", strings.Repeat("a", maxGatewayIdentityBytes+1)} {
+	for _, identity := range []string{"", "  ", "subject:", " subject: ", "SUBJECT:"} {
 		link(anaID, identity, false, http.StatusBadRequest)
 	}
 	link("unknown", "x@example.com", false, http.StatusNotFound)
@@ -87,6 +87,18 @@ func TestLinkGatewayIdentity(t *testing.T) {
 	}
 	if owner, _ := handler.people.OwnerOf(jane.APIGroupKey); owner.ID != anaID {
 		t.Errorf("after a refused move the owner is %+v", owner)
+	}
+
+	// The event names the person, so its caller would undo the mask of an Operator.
+	_, operator := signInAs(t, handler, access.RoleOperator)
+	for cookie, want := range map[*http.Cookie]bool{operator: false, auditor: true} {
+		events := server.call(cookie, http.MethodGet, "/management/audit/events", "", http.StatusOK)
+		if !strings.Contains(events, "person.link_gateway") || strings.Contains(events, jane.APIGroupKey) != want {
+			t.Errorf("the audit log with the caller %t = %s", want, events)
+		}
+	}
+	if list := server.call(admin, http.MethodGet, "/management/people", "", http.StatusOK); !strings.Contains(list, `"has_gateway":true`) {
+		t.Errorf("people = %s", list)
 	}
 
 	rows, err := handler.repo.SQL().QueryContext(t.Context(), `SELECT action || ' ' || target_id || ' ' || result || ' ' || details_json || ' ' || source_summary || ' ' || request_id FROM audit_events`)

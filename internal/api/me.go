@@ -14,6 +14,7 @@ import (
 	"github.com/oh-my-cpa/oh-my-cpa/internal/access"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/operations"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/repository"
+	"github.com/oh-my-cpa/oh-my-cpa/internal/usage"
 )
 
 // The routes under /api/v1/me serve what belongs to the person who is signed in. None takes a
@@ -247,9 +248,7 @@ func (h *Handler) listOwnRequests(writer http.ResponseWriter, request *http.Requ
 			RequestID: row.RequestID, TimestampMS: row.TimestampMS, Model: row.Model,
 			Failed: row.Failed, FailStatusCode: row.FailStatusCode, CostUSD: row.CostUSD, LatencyMS: row.LatencyMS,
 			KeyID: row.APIGroupKey, KeyName: names[row.APIGroupKey],
-			IsGateway: slices.ContainsFunc(person.Callers, func(caller access.Caller) bool {
-				return caller.IsGateway && caller.Key == row.APIGroupKey
-			}),
+			IsGateway: usage.IsGatewayCaller(row.APIGroupKey),
 		}
 		item.InputTokens, item.OutputTokens, item.CachedTokens, item.TotalTokens = repository.NormalizeEventPartition(repository.EventPartitionInput{
 			IsCanonical: row.Accounting != nil && row.Accounting.Status == "complete",

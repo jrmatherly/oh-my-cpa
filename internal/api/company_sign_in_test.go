@@ -596,6 +596,22 @@ func TestGatewayRequestsCountForThePerson(t *testing.T) {
 	}
 }
 
+// Somebody can know a shared key and set their own email claim. The key must not become theirs.
+func TestAnEmailThatIsAClientKeyDoesNotClaimIt(t *testing.T) {
+	t.Parallel()
+	handler, router, provider, _ := companyConsole(t)
+	raw := `{"request_id":"of-team","model":"claude-x","api_key":"sk-shared-key-1","access_provider":"config-inline"}`
+	event, err := usage.DecodeEventWithFingerprinter(raw, defaultInstanceID(), time.Now(), handler.cipher)
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider.Says(map[string]any{"groups": "ops", "email": "sk-shared-key-1"})
+	newTestBrowser(router).signIn(t, provider, "/omc/")
+	if owner, isOwned := handler.people.OwnerOf(event.APIGroupKey); isOwned {
+		t.Errorf("the key belongs to %+v", owner)
+	}
+}
+
 // Such an email would name the caller of somebody who has none.
 func TestAnEmailThatNamesASubjectLinksNothing(t *testing.T) {
 	t.Parallel()

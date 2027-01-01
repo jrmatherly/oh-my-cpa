@@ -66,6 +66,9 @@ func TestWithoutEnding(t *testing.T) {
 
 	cipher := callerCipher(t)
 	want := decodeCaller(t, "jane@x.com", gatewayAccess, cipher).APIGroupKey
+	if key := decodeCaller(t, "jane@x.com", "config-inline", cipher).APIGroupKey; !IsGatewayCaller(want) || IsGatewayCaller(key) || strings.TrimPrefix(key, "hmac:") == strings.TrimPrefix(want, "hmac:gateway:") {
+		t.Errorf("the gateway caller %q and the client key %q of one text", want, key)
+	}
 	for _, ending := range []string{callerEnding, otherEnding} {
 		if got := decodeCaller(t, "jane@x.com"+ending, gatewayAccess, cipher).APIGroupKey; got != want {
 			t.Errorf("caller with %s has the fingerprint %q, want %q", ending, got, want)
@@ -97,6 +100,7 @@ func TestPluginCallerMask(t *testing.T) {
 		for _, apiKey := range []string{email, email + callerEnding} {
 			event := decodeCaller(t, apiKey, access, cipher)
 			digits, isKeyed := strings.CutPrefix(event.APIGroupKey, "hmac:")
+			digits = strings.TrimPrefix(digits, "gateway:")
 			if want := "plugin••••••••" + digits[:4]; !isKeyed || event.APIKeyMask != want {
 				t.Errorf("%s: mask = %q, want %q", access, event.APIKeyMask, want)
 			}

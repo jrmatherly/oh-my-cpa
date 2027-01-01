@@ -402,7 +402,7 @@ func TestPeopleWithoutCPA(t *testing.T) {
 	_, admin := signInAs(t, handler, access.RoleAdmin)
 	anaID, ana := signInAs(t, handler, access.RoleUser)
 	server.create(ana, "Laptop")
-	jane, err := handler.people.SignIn(t.Context(), access.Person{Issuer: "https://id.example", Subject: "jane", Role: access.RoleUser}, "hmac:jane", nil)
+	jane, err := handler.people.SignIn(t.Context(), access.Person{Issuer: "https://id.example", Subject: "jane", Role: access.RoleUser}, "hmac:gateway:jane", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

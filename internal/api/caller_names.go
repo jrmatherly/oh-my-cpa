@@ -7,6 +7,7 @@ import (
 
 	"github.com/oh-my-cpa/oh-my-cpa/internal/access"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/security"
+	"github.com/oh-my-cpa/oh-my-cpa/internal/usage"
 )
 
 // callerNamer gives the names of callers by their fingerprints, and leaves out a caller without one.
@@ -33,7 +34,7 @@ func (h *Handler) callerNames(ctx context.Context, fingerprints []string) (map[s
 	for _, person := range h.people.List() {
 		name := maskedPersonName(person)
 		for _, caller := range person.Callers {
-			if name != "" && caller.IsGateway && names[caller.Key] == "" && slices.Contains(fingerprints, caller.Key) {
+			if name != "" && usage.IsGatewayCaller(caller.Key) && names[caller.Key] == "" && slices.Contains(fingerprints, caller.Key) {
 				names[caller.Key] = name
 			}
 		}

@@ -41,7 +41,7 @@ func (s *Service) callerKeyID(key string) (string, error) {
 // GatewayCallerID names an email, or `subject:` and a subject, as the usage records name its
 // requests through the Claude apps gateway. It is empty for an empty identity.
 func (s *Service) GatewayCallerID(identity string) (string, error) {
-	return s.callerKeyID(usage.GatewayCallerName(identity))
+	return usage.GatewayCallerFingerprint(s.Cipher, usage.GatewayCallerName(identity))
 }
 
 // keysByID maps the usage fingerprints of CPA's keys to the keys.

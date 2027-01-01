@@ -8,7 +8,7 @@ import { PeoplePage } from '../src/features/people/PeoplePage';
 const ana: Person = { id: 'p-1', name: 'Ana', email: 'ana@example.test', role: 'operator', is_disabled: false, last_sign_in_ms: Date.now(), keys: [], gateway_identities: 0 };
 const ben: Person = { id: 'p-2', email: 'ben@example.test', is_disabled: true, last_sign_in_ms: Date.now(), keys: [], gateway_identities: 0 };
 
-beforeEach(() => { vi.spyOn(api, 'getPeople').mockResolvedValue([ana, ben]); });
+beforeEach(() => { vi.spyOn(api, 'getPeople').mockResolvedValue({ people: [ana, ben], has_gateway: false }); });
 afterEach(() => { vi.restoreAllMocks(); });
 
 it('disables, enables and deletes people, and asks first where access ends', async () => {
@@ -51,7 +51,7 @@ const laptop = { id: 'hmac:a', name: 'Laptop', mask: 'sk-cpa••••0001' };
 const unnamed = { id: 'hmac:b', name: '', mask: 'sk-cpa••••0002' };
 
 it('says which keys stop working before access ends', async () => {
-  vi.mocked(api.getPeople).mockResolvedValue([{ ...ana, keys: [laptop, unnamed] }]);
+  vi.mocked(api.getPeople).mockResolvedValue({ people: [{ ...ana, keys: [laptop, unnamed] }], has_gateway: false });
   renderWithOmc(<PeoplePage />);
   for (const action of ['Disable', 'Delete']) {
     fireEvent.click(await screen.findByRole('button', { name: `${action}: Ana` }));
@@ -64,7 +64,7 @@ it('says which keys stop working before access ends', async () => {
 });
 
 it('says what a delete does when CPA could not be read', async () => {
-  vi.mocked(api.getPeople).mockResolvedValue([{ ...ana, keys: null }]);
+  vi.mocked(api.getPeople).mockResolvedValue({ people: [{ ...ana, keys: null }], has_gateway: false });
   renderWithOmc(<PeoplePage />);
   fireEvent.click(await screen.findByRole('button', { name: 'Delete: Ana' }));
   expect((await screen.findByRole('dialog', { name: 'Delete Ana?' })).textContent).toContain('this disables the person and does not delete them');
@@ -72,7 +72,7 @@ it('says what a delete does when CPA could not be read', async () => {
 
 describe('warnings about keys', () => {
   const show = async (person: Partial<Person>) => {
-    vi.mocked(api.getPeople).mockResolvedValue([{ ...ana, ...person }]);
+    vi.mocked(api.getPeople).mockResolvedValue({ people: [{ ...ana, ...person }], has_gateway: false });
     renderWithOmc(<PeoplePage />);
     return (await screen.findByText('Ana')).closest('tr')!;
   };
@@ -126,8 +126,10 @@ describe('the Claude apps gateway', () => {
   const jane: Person = { ...ana, id: 'p-3', name: 'Jane', email: 'jane@example.test', gateway_email_owner_id: 'p-1' };
   const CONTINUES = 'They can still use the Claude apps gateway. End their access at your sign-in provider.';
   const REUSED = 'The next person who signs in with this email sees these requests. If the email may be used again, disable this person instead.';
+  let hasGateway = true;
+  beforeEach(() => { hasGateway = true; });
   const show = async (...people: Person[]) => {
-    vi.mocked(api.getPeople).mockResolvedValue(people);
+    vi.mocked(api.getPeople).mockResolvedValue({ people, has_gateway: hasGateway });
     renderWithOmc(<PeoplePage />);
     return (await screen.findByText(people[people.length - 1].name!)).closest('tr')!;
   };
@@ -164,7 +166,7 @@ describe('the Claude apps gateway', () => {
     const row = await show(ana, { ...jane, gateway_email_owner_id: undefined });
     fireEvent.click(within(row).getByRole('button', { name: 'Link gateway identity: Jane' }));
     const dialog = await screen.findByRole('dialog', { name: 'Link a gateway identity to Jane' });
-    expect(dialog.textContent).toContain('the email, or subject: and the ID, that the provider gives the gateway');
+    expect(dialog.textContent).toContain('the email, or subject: and the ID, that the provider gives the Claude apps gateway');
     expect(dialog.textContent).toContain('will see all past requests of that identity');
     const submit = within(dialog).getByRole('button', { name: 'Link' }) as HTMLButtonElement;
     expect(submit.disabled).toBe(true);
@@ -195,6 +197,40 @@ describe('the Claude apps gateway', () => {
       fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     }
+  });
+
+  it('says nothing about a gateway that the install does not have', async () => {
+    hasGateway = false;
+    const row = await show({ ...ana, gateway_identities: 1 }, { ...jane, gateway_identities: 1 });
+    expect(screen.queryByText('Gateway identities')).toBeNull();
+    expect(row.textContent).not.toContain('Email linked');
+    expect(within(row).queryByRole('button', { name: /identity/ })).toBeNull();
+    fireEvent.click(within(row).getByRole('button', { name: 'Delete: Jane' }));
+    expect((await screen.findByRole('dialog')).textContent).not.toContain('gateway');
+  });
+
+  it('asks again after the text has changed', async () => {
+    const link = vi.spyOn(api, 'linkGatewayIdentity').mockRejectedValue(new ApiError('the identity belongs to Ana', 409, { code: 'gateway_identity_owned', owner_id: 'p-1' }));
+    const row = await show(ana, { ...jane, gateway_email_owner_id: undefined });
+    fireEvent.click(within(row).getByRole('button', { name: 'Link gateway identity: Jane' }));
+    const field = within(await screen.findByRole('dialog')).getByRole('textbox');
+    fireEvent.change(field, { target: { value: 'a@example.test' } });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    await screen.findByRole('dialog', { name: 'Move the gateway identity to Jane?' });
+    fireEvent.change(field, { target: { value: 'b@example.test' } });
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Move the gateway identity to Jane?' })).toBeNull());
+    expect(link).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts in the field and gives the focus back', async () => {
+    const row = await show(ana, { ...jane, gateway_email_owner_id: undefined });
+    const opener = within(row).getByRole('button', { name: 'Link gateway identity: Jane' });
+    opener.focus();
+    fireEvent.click(opener);
+    const dialog = await screen.findByRole('dialog');
+    await waitFor(() => expect(document.activeElement).toBe(within(dialog).getByRole('textbox')));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(document.activeElement).toBe(opener));
   });
 
   it('says nothing about the gateway for somebody without an identity', async () => {

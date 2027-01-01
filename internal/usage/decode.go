@@ -550,6 +550,12 @@ func Hash(raw string) string {
 
 func apiGroupIdentity(payload Payload, fingerprinter security.Fingerprinter) (string, string) {
 	if apiKey := trim(payload.APIKey); apiKey != "" {
+		if isOfGateway(payload) {
+			if caller, err := GatewayCallerFingerprint(fingerprinter, apiKey); err == nil {
+				return caller, "api_key"
+			}
+			return security.RedactedValue, "api_key"
+		}
 		return security.FingerprintOrRedacted(fingerprinter, "usage-api-key", apiKey), "api_key"
 	}
 	if provider := boundedSafe(payload.Provider, 256); provider != "" {

@@ -29,6 +29,8 @@ export const PeoplePage: React.FC = () => {
   const queryClient = useQueryClient();
   const canAdminister = useCan('administer');
   const query = useQuery({ queryKey: QUERY_KEYS.people, queryFn: api.getPeople, staleTime: 10_000, meta: { silent: true } });
+  const people = query.data?.people;
+  const hasGateway = Boolean(query.data?.has_gateway);
   const [linking, setLinking] = React.useState<Person>();
   const refresh = () => Promise.all([
     queryClient.invalidateQueries({ queryKey: QUERY_KEYS.people }),
@@ -42,7 +44,7 @@ export const PeoplePage: React.FC = () => {
 
   const nameOf = (person: Person) => person.name || person.email || person.id;
   const nameOfID = (id: string) => {
-    const person = query.data?.find((candidate) => candidate.id === id);
+    const person = people?.find((candidate) => candidate.id === id);
     return person ? nameOf(person) : id;
   };
   const isBlocked = query.isError && !query.data;
@@ -55,13 +57,14 @@ export const PeoplePage: React.FC = () => {
     return person.keys.length > 0 ? t('people.keys_stop', { names: keyNames(person.keys) }) : undefined;
   };
   const paragraphs = (...texts: (string | undefined)[]) => texts.map((text) => text && <p key={text}>{text}</p>);
-  const gatewayContinues = (person: Person) => (person.gateway_identities > 0 ? t('people.gateway_continues') : undefined);
+  const isOnGateway = (person: Person) => hasGateway && person.gateway_identities > 0;
+  const gatewayContinues = (person: Person) => (isOnGateway(person) ? t('people.gateway_continues') : undefined);
 
   const emailCell = (person: Person) => {
     const email = <span className="inline-block min-w-[170px] [overflow-wrap:anywhere]">{person.email || '—'}</span>;
     const ownerID = person.gateway_email_owner_id;
     // Nobody can move an identity to somebody without access.
-    if (!ownerID || !hasAccess(person)) return email;
+    if (!hasGateway || !ownerID || !hasAccess(person)) return email;
     return (
       <div className="flex flex-wrap items-center gap-2">
         {email}
@@ -124,7 +127,7 @@ export const PeoplePage: React.FC = () => {
       ),
     },
     { key: 'keys', title: t('people.col_keys'), width: 260, render: (_, person) => keysCell(person) },
-    { key: 'gateway', title: <span className="whitespace-normal">{t('people.col_gateway')}</span>, width: 110, render: (_, person) => <span className="tabular-nums">{person.gateway_identities}</span> },
+    ...(hasGateway ? [{ key: 'gateway', title: <span className="whitespace-normal">{t('people.col_gateway')}</span>, width: 110, render: (_: unknown, person: Person) => <span className="tabular-nums">{person.gateway_identities}</span> }] satisfies ColumnsType<Person> : []),
   ];
   const actionColumns: ColumnsType<Person> = [
     {
@@ -134,7 +137,7 @@ export const PeoplePage: React.FC = () => {
       align: 'right',
       render: (_, person) => (
         <div className="row-actions">
-          {hasAccess(person) && (
+          {hasGateway && hasAccess(person) && (
             <ToolButton
               variant="ghost"
               size="sm"
@@ -171,7 +174,7 @@ export const PeoplePage: React.FC = () => {
             title={t('people.delete_title', { name: nameOf(person) })}
             description={paragraphs(
               t('people.delete_desc'), keysEnding(person, t('people.keys_unread_delete')),
-              gatewayContinues(person), person.gateway_identities > 0 ? t('people.gateway_reused') : undefined,
+              gatewayContinues(person), isOnGateway(person) ? t('people.gateway_reused') : undefined,
             )}
             confirmLabel={t('common.delete')}
             isDanger
@@ -191,7 +194,7 @@ export const PeoplePage: React.FC = () => {
       {query.isError && <LoadFailure title={t('people.load_failed')} error={query.error} onRetry={() => void query.refetch()} />}
       <ResponsiveList<Person>
         columns={canAdminister ? [...columns, ...actionColumns] : columns}
-        dataSource={query.data ?? []}
+        dataSource={people ?? []}
         rowKey="id"
         isLoading={query.isPending}
         isBlocked={isBlocked}

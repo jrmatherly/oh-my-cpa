@@ -493,7 +493,7 @@ func TestOwnKeyBackupsNameTheirReason(t *testing.T) {
 func TestAGatewayCallerIsNoKey(t *testing.T) {
 	t.Parallel()
 	f := newOwnKeysFixture(t)
-	person, err := f.people.SignIn(t.Context(), access.Person{Issuer: "https://id.example", Subject: "jane", Role: access.RoleUser}, "hmac:jane", nil)
+	person, err := f.people.SignIn(t.Context(), access.Person{Issuer: "https://id.example", Subject: "jane", Role: access.RoleUser}, "hmac:gateway:jane", nil)
 	if err != nil || len(person.Callers) != 1 {
 		t.Fatalf("%+v, %v", person, err)
 	}
