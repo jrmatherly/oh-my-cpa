@@ -10,7 +10,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-25-company-access-design.md`, phase 6 (section "People who come through the gateway").
 
-**Status:** proposed on 2026-12-31 and reviewed against the code three times the same day, twice with a fresh reviewer. The confirmed findings are in the text. The owner approved it the same day, with F1 to F3 as below and a fresh subagent for each task. **Nothing is built before the owner lifts the hold.** The upstream merge is on `main` as `7fa4eda7`, and the plan was compared with it on 2026-12-31 ("Before the build"). F4 is open.
+**Status:** proposed on 2026-12-31 and reviewed against the code three times the same day, twice with a fresh reviewer. The confirmed findings are in the text. The owner approved it the same day, with F1 to F3 as below and a fresh subagent for each task. **The owner lifted the hold for Tasks 1 and 2 alone.** Both are done, reviewed and in the public repository of F1, [cpa-gateway-identity](https://github.com/jrmatherly/cpa-gateway-identity), except for the newest CPA in Task 2, step 4. It has no release yet. The rest waits for the owner. The upstream merge is on `main` as `7fa4eda7`, and the plan was compared with it on 2026-12-31 ("Before the build"). F4 is open.
 
 ## The owner's decisions
 
@@ -30,6 +30,8 @@ Run on 2026-12-31 with the plugin of the trial, sent to CPA directly:
 - **The trial's plugin works on CPA v8.1.38 and v8.1.43.** With the secret and an email, `GET /v1/models` answers 200. With a wrong secret, or the secret and no identity, it answers 401. A client key works beside it.
 - **It ignores its secret when the settings are on one line.** With `gateway-identity: {enabled: true, secret: ...}` CPA registered the plugin, and every gateway request got 401. CPA passes the YAML as it was written, and the trial read it line by line. The plugin needs a YAML parser.
 - **A forged identity does not pass the gateway** (Claude Code 2.1.358). Somebody whose provider sends no email added both identity headers to a request, with a colleague's email. The gateway dropped them and sent the real subject alone. The documentation does not say so, so Task 3 tests it again.
+- **The gateway percent-encodes the email and the subject** (Claude Code 2.1.358). `josé@example.com` arrives as `jos%C3%A9@example.com`, and a `%` as `%25`. The plugin decodes both, or the console could not match the person.
+- **CPA without a client key lets everybody in** when no plugin guards it (v8.1.43). With this plugin on, a request without the secret got 401. With it off, the same request got 200.
 - **The trial's plugin works on CPA v8.1.29 too**, built for amd64 and run under emulation, with the secret on its own line. It gives the same answers to a client key, no credential, the secret and an email, a wrong secret, and the secret alone.
 
 Read in the code and the documentation:
@@ -111,7 +113,7 @@ Compared on 2026-12-31 with `main` at `7fa4eda7`, which holds upstream's window 
 - **A refresh of plugin models does no harm.** On CPA v8.1.43, the trial's plugin answered `registered_models: 0` and status 200, and gateway requests worked after it.
 - **Give this plugin no page.** Upstream's new handling of plugin pages has two known gaps, which `deviations.md` lists.
 
-- [ ] Ask the owner to lift the hold.
+- [ ] Ask the owner to lift the hold for Tasks 3 to 9.
 
 ---
 
@@ -122,7 +124,7 @@ Compared on 2026-12-31 with `main` at `7fa4eda7`, which holds upstream's window 
 **Interfaces:**
 - Produces: `func secretFrom(configYAML []byte) string`, `func decide(secret string, headers http.Header) decision`, the plugin ID `gateway-identity` and the identifier `gateway`. CPA then writes `plugin:gateway-identity:gateway` as `access_provider`.
 
-- [ ] **Step 1: Write the failing tests.** `TestSecretFrom` returns `s3cret` for each of `secret: s3cret`, `secret: "s3cret"`, `{enabled: true, secret: s3cret}` and `secret: s3cret # note`. It returns an empty text for no secret, for invalid YAML and for `other: {secret: s3cret}`. `TestDecide` has these rows:
+- [x] **Step 1: Write the failing tests.** `TestSecretFrom` returns `s3cret` for each of `secret: s3cret`, `secret: "s3cret"`, `{enabled: true, secret: s3cret}` and `secret: s3cret # note`. It returns an empty text for no secret, for invalid YAML and for `other: {secret: s3cret}`. `TestDecide` has these rows:
 
 | Secret set | Headers | Answer |
 | --- | --- | --- |
@@ -132,11 +134,13 @@ Compared on 2026-12-31 with `main` at `7fa4eda7`, which holds upstream's window 
 | `s` | token `t`, email | declined |
 | `s` | email alone | declined |
 | empty | email, and an empty token | declined |
+| `s` | token `s`, email `JOS%C3%89%2541+x@Example.com` | accepted as `josé%41+x@example.com` |
+| `s` | token `s`, ID `1`, and an email that is damaged or reads `subject:2` | accepted as `subject:1` |
 
-- [ ] **Step 2: Run** `go test ./...`. Expected: the one-line row and the row with a note fail with the trial's reader.
-- [ ] **Step 3: Implement.** Read the settings with `yaml.Unmarshal` into `struct{ Secret string }`. In the registration, take `Version` from `var version = "dev"`, which the build sets with `-X main.version=...`, because CPA refuses a plugin without a name, version, author or repository. Fill all four, declare `frontend_auth_provider` and `frontend_auth_provider_omit_body` with `schema_version` 7, and one `ConfigFields` entry: `secret`, type `string`, "The value of the x-gateway-token header that your gateway sends".
-- [ ] **Step 4: Run** `go test ./...` and `go vet ./...`. Expected: pass.
-- [ ] **Step 5: Commit**: `feat: name the person behind a gateway request`
+- [x] **Step 2: Run** `go test ./...`. Expected: the one-line row, the row with a note and the row with invalid YAML fail with the trial's reader.
+- [x] **Step 3: Implement.** Read the settings with `yaml.Unmarshal` into `struct{ Secret string }`. In the registration, take `Version` from `var version = "dev"`, which the build sets with `-X main.version=...`, because CPA refuses a plugin without a name, version, author or repository. Fill all four, declare `frontend_auth_provider` and `frontend_auth_provider_omit_body` with `schema_version` 7, and one `ConfigFields` entry: `secret`, type `string`, "The value of the x-gateway-token header that your gateway sends".
+- [x] **Step 4: Run** `go test ./...` and `go vet ./...`. Expected: pass.
+- [x] **Step 5: Commit**: `feat: name the person behind a gateway request`
 
 ### Task 2: Build, load test and release files
 
@@ -145,19 +149,19 @@ Compared on 2026-12-31 with `main` at `7fa4eda7`, which holds upstream's window 
 **Interfaces:**
 - Produces: `gateway-identity_<version>_linux_<amd64|arm64>.zip` with `gateway-identity.so` at its root, and `checksums.txt`. Linux alone for now: CPA's container is Linux. Another platform comes when somebody asks.
 
-- [ ] **Step 1: Write `loadtest.sh <zip> <CPA version>`.** It starts `eceasy/cli-proxy-api:<version>` on a loopback port with one client key and the plugin's settings **on one line**, and expects these answers of `GET /v1/models`: client key 200, nothing 401, secret and email 200, wrong secret and email 401, secret alone 401. On v8.1.42 and later it also posts to `/v8/management/plugins/gateway-identity/models/refresh` and expects 200, and the secret and email still give 200. It removes its container when it fails too.
-- [ ] **Step 2: Run it with the trial's library.** Expected: "secret and email" fails with 401.
-- [ ] **Step 3: Write `build.sh <version>`.** It uses `CGO_ENABLED=1 GOOS=linux`, `-buildmode=c-shared -trimpath` and `zig cc -target <x86_64|aarch64>-linux-gnu.2.36`, the C library of CPA's image.
-- [ ] **Step 4: Run** `loadtest.sh` with v8.1.29, v8.1.38, v8.1.43 and the newest CPA. Expected: pass. Use `--platform` for the image. Each image that is not on the machine is a download, which needs the owner's yes.
-- [ ] **Step 5: Write `registry.json`** with `schema_version` 2 and one entry under `plugins`: `id` `gateway-identity`, `name`, `description`, `author`, `repository` as a full `https://github.com/` address, `license`, and `"install": {"type": "github-release"}`. CPA refuses an entry without one of these five. Leave `version` out: CPA reads it from the newest release, and a second place for it can only be wrong.
-- [ ] **Step 6: Write the workflows.** `check.yml` runs the tests and the load test on each push. `release.yml` runs on a tag `v*`, takes the version from the tag, builds, runs the load test on the built files, and publishes them. Actions are pinned by commit.
-- [ ] **Step 7: Commit**: `ci: build, load and release the plugin`
+- [x] **Step 1: Write `loadtest.sh <zip> <CPA version>`.** It starts `eceasy/cli-proxy-api:<version>` on a loopback port with one client key and the plugin's settings **on one line**, and expects these answers of `GET /v1/models`: client key 200, nothing 401, secret and email 200, wrong secret and email 401, secret alone 401. On v8.1.42 and later it also posts to `/v8/management/plugins/gateway-identity/models/refresh` and expects 200, and the secret and email still give 200. It removes its container when it fails too.
+- [x] **Step 2: Run it with the trial's library.** Expected: "secret and email" fails with 401.
+- [x] **Step 3: Write `build.sh <version>`.** It uses `CGO_ENABLED=1 GOOS=linux`, `-buildmode=c-shared -trimpath` and `zig cc -target <x86_64|aarch64>-linux-gnu.2.36`, the C library of CPA's image.
+- [ ] **Step 4: Run** `loadtest.sh` with v8.1.29, v8.1.38, v8.1.43 and the newest CPA. Expected: pass. Use `--platform` for the image. Each image that is not on the machine is a download, which needs the owner's yes. Passed on v8.1.29 (amd64, emulated), v8.1.38, v8.1.41 and v8.1.43 (arm64). Left: the newest CPA.
+- [x] **Step 5: Write `registry.json`** with `schema_version` 2 and one entry under `plugins`: `id` `gateway-identity`, `name`, `description`, `author`, `repository` as a full `https://github.com/` address, `license`, and `"install": {"type": "github-release"}`. CPA refuses an entry without an `id`, `name`, `description`, `author` or `repository`. Leave `version` out: CPA reads it from the newest release, and a second place for it can only be wrong.
+- [x] **Step 6: Write the workflows.** `check.yml` runs the tests and the load test on each push. `release.yml` runs on a tag such as `v0.1.0` and not on `v0.1.0-rc.1`, because CPA's store offers the newest release to everybody. It takes the version from the tag, builds, runs the load test on the built files, and publishes them. Actions are pinned by commit.
+- [x] **Step 7: Commit**: `ci: build, load and release the plugin`
 
 ### Task 3: The plugin beside the gateway and the billing plugin
 
 **Question:** does everything the trial found still hold with the real plugin, and does `cpa-key-billing` get along with it?
 
-- [ ] **Step 1: Run the trial's nine cases again** in a copy of `private/gateway-trial/`, because `run.sh` deletes its `data/`. Use the new library, and CPA v8.1.43 in place of the v8.1.38 that `run.sh` names. Expected: the values in its `RESULT.md`. Add a tenth case: somebody without an email sends both identity headers with a colleague's values. Expected: the record has the fingerprint of `subject:person-1`.
+- [ ] **Step 1: Run the trial's nine cases again** in a copy of `private/gateway-trial/`, because `run.sh` deletes its `data/`. Use the new library, and CPA v8.1.43 in place of the v8.1.38 that `run.sh` names. Expected: the values in its `RESULT.md`. Add a tenth case: somebody without an email sends both identity headers with a colleague's values. Expected: the record has the fingerprint of `subject:person-1`. Add an eleventh: `José@Example.com` is stored under the fingerprint of `josé@example.com`.
 - [ ] **Step 2: Add `cpa-key-billing`** with the settings that the owner's install uses. Downloading it needs the owner's yes. Write down for a gateway request and a client key request: the status, what the plugin counts and for whom, and what its page shows of the email.
 - [ ] **Step 3: Give one gateway caller a plan** after its first request, and exceed the quota. Expected: that caller is refused, another is not, and both stay after the plugin reads CPA's keys again. If a plan cannot be given, the guide says so, and nothing else changes.
 - [ ] **Step 4: Ask for 50 streamed answers at once** as 10 people. Expected: each person has 5 records, and none has another person's fingerprint.
@@ -203,7 +207,7 @@ Compared on 2026-12-31 with `main` at `7fa4eda7`, which holds upstream's window 
 - [ ] **Step 2: Write the failing tests in `internal/operations`**, with a CPA that fails each request: for somebody with only a gateway caller, `KeysOfPeople` gives an empty list and `RevokeKeysOf` gives 0, both without an error.
 - [ ] **Step 3: Run them and see them fail.**
 - [ ] **Step 4: Implement.** `SignIn` adds the caller before `admit`, inside the lock. `KeysOfPeople`, `RevokeKeysOf` and the null check in `peopleDTOs` ask `KeyCallers()` whether there is a key. `workingCallers` and `RemoveCaller` stay as they are: the first already drops what is not in CPA's list, and the key page never shows a gateway caller.
-- [ ] **Step 5: Connect it in `admitPerson`.** The caller is the ID of `identity.Email`, which is empty when the provider marks the email as unverified. A failure to compute it is logged without the email, and the sign-in goes on. The audit event `auth.login` gets `gateway_linked: true` when the sign-in added a link or marked one again. `admit` learns this when it compares the person it gets with the stored one, which `People.Person` still returns at that point. Test through the HTTP route with the fake provider: after Jane's sign-in, `GET /api/v1/me/usage?preset=24h` counts a stored event of the caller `jane.doe@example.com` from before it, and a colleague's does not.
+- [ ] **Step 5: Connect it in `admitPerson`.** The caller is the ID of `identity.Email`, which is empty when the provider marks the email as unverified. An email that starts with `subject:`, in any case, links nothing, because it would name the caller of somebody else. The plugin does the same. Test it. A failure to compute it is logged without the email, and the sign-in goes on. The audit event `auth.login` gets `gateway_linked: true` when the sign-in added a link or marked one again. `admit` learns this when it compares the person it gets with the stored one, which `People.Person` still returns at that point. Test through the HTTP route with the fake provider: after Jane's sign-in, `GET /api/v1/me/usage?preset=24h` counts a stored event of the caller `jane.doe@example.com` from before it, and a colleague's does not.
 - [ ] **Step 6: Name the gateway on My Usage.** The Key column would show a dash, because a gateway request has neither a name nor a mask there. `OwnRequestDTO` gets `is_gateway`, and the column shows "Claude apps gateway". Test both halves, then run `pnpm openapi:generate`.
 - [ ] **Step 7: Run** `go test -short ./...`, `go test -race ./internal/access ./internal/operations` and `pnpm test:frontend`. Expected: pass.
 - [ ] **Step 8: Commit** when approved: `feat(api): count gateway requests for the person who sent them`
@@ -257,7 +261,7 @@ An Admin needs this for a provider that sends no email, for somebody who never s
 - [ ] **Step 1: Write the guide.** In this order:
   1. What it does, and the versions: the gateway from v2.1.277, CPA from v8.1.29, and the console version that has pull request A. Update the console first.
   2. Make a secret with `openssl rand -hex 32`. Install the plugin from its source in CPA's store and set the secret.
-  3. The gateway's upstream: `forward_user_identity: true`, `headers: {x-gateway-token: ${...}}`, and an `auth.api_key` that is **not** one of CPA's client keys.
+  3. The gateway's upstream: `forward_user_identity: true`, `headers: {x-gateway-token: ${...}}`, and an `auth.api_key` that is **not** one of CPA's client keys. Keep at least one client key in CPA all the same: without one, CPA lets everybody in while the plugin is off.
   4. A check: send one request and look at its "Access path" in the request record. `plugin:gateway-identity:gateway` is right, and `config-inline` means that the credential is a client key.
   5. The email must come from the same claim on both sides (`OMCPA_OIDC_EMAIL_CLAIM` and the gateway's `oidc.email_claim`). **It must be a claim that people cannot change themselves.** Somebody who can would take over the past usage of a colleague who never signed in.
   6. What is stored where. CPA's request and error logs hold the email in plain text. Keep request logging off and set a low `error-logs-max-files`, where 0 means no limit. Whoever reads CPA's raw configuration can read the secret and send any email.
