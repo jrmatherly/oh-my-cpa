@@ -1,9 +1,9 @@
 import { useTimeZone } from '../../shared/utils/TimeZoneProvider';
+import { formatQuotaError } from '../../shared/utils/quotaRefresh';
 import { cn } from '@/shared/lib/utils';
 import { MetaLine } from '../../shared/components/common/MetaLine';
 import React from 'react';
-import { Button } from '@/shared/components/ui/button';
-import { CodeOutlined, InsightsOutlined, SyncOutlined } from '../../shared/components/icons';
+import { BookOpenOutlined, CodeOutlined, InsightsOutlined, SyncOutlined } from '../../shared/components/icons';
 import { useT } from '../../shared/i18n';
 import type { QuotaItem } from '../../shared/types/quota';
 import {
@@ -150,9 +150,8 @@ export const CredentialQuotaBody: React.FC<CredentialQuotaBodyProps> = ({
         <div className={styles['quota-tools']}>
           <span className={styles['card-meta-time']}>{formatObservedAgo(item.observed_at_ms, nowMS, t)}</span>
           {onOpenLedger && windows.some(isEstimableQuotaWindow) && (
-            <Button size="sm" variant="ghost" onClick={() => onOpenLedger(item.auth_index)}>
-              {t('quota.ledger_title')}
-            </Button>
+            <ToolButton size="sm" variant="ghost" icon={<BookOpenOutlined />} label={t('quota.ledger_title')}
+              aria-haspopup="dialog" onClick={() => onOpenLedger(item.auth_index)} />
           )}
           {hasSubscriptionCycle && (
             <ToolButton
@@ -334,7 +333,7 @@ export const CredentialQuotaBody: React.FC<CredentialQuotaBodyProps> = ({
       {hasDiagnostics && (
         <AppModal open={isDiagnosticsOpen} onCancel={() => setIsDiagnosticsOpen(false)} footer={null} size="medium" title={t('omc.quota_diagnostics')}>
           <div className={styles['quota-diagnostics']}>
-          {item.error && <div className={styles['diagnostic-line']}>{item.error}</div>}
+          {item.error && <div className={styles['diagnostic-line']}>{formatQuotaError(item.error, t)}</div>}
           {item.last_refresh && (
             <div className={styles['diagnostic-line']}>
               <span className={styles['meta-label']}>{t('quota.last_refresh_at')}</span>

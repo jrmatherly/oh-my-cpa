@@ -8670,7 +8670,7 @@
             "CookieAuth": []
           }
         ],
-        "description": "Send a minimal inference request against a draft or stored provider entry and return redacted diagnostics.",
+        "description": "Send a minimal inference request against a draft or stored provider entry, validate the inference response, and return redacted diagnostics.",
         "consumes": [
           "application/json"
         ],
@@ -21085,6 +21085,12 @@
         "error": {
           "type": "string"
         },
+        "latency_ms": {
+          "type": "integer"
+        },
+        "model": {
+          "type": "string"
+        },
         "ok": {
           "type": "boolean"
         },
@@ -28029,6 +28035,10 @@
         },
         "proxy_url": {
           "type": "string"
+        },
+        "use_max_completion_tokens": {
+          "description": "UseMaxCompletionTokens selects max_completion_tokens instead of max_tokens\nfor an openai-compatibility draft; stored entries resolve the matching model\noption server-side when omitted.",
+          "type": "boolean"
         }
       }
     },

@@ -81,7 +81,6 @@ import {
   QuotaItem,
   QuotaCapacityHistory,
   QuotaSubscriptionCycleHistory,
-  QuotaLedgerFleetResponse,
 } from '../types/quota';
 import {
   SystemInfoResponse,
@@ -1338,8 +1337,9 @@ export const api = {
     model?: string;
     headers?: Record<string, string>;
     interactions?: boolean;
-  }): Promise<{ ok: boolean; status_code?: number; error?: string }> {
-    return request<{ ok: boolean; status_code?: number; error?: string }>('/management/providers/probe', {
+    use_max_completion_tokens?: boolean;
+  }): Promise<{ ok: boolean; status_code?: number; model?: string; latency_ms?: number; error?: string }> {
+    return request<{ ok: boolean; status_code?: number; model?: string; latency_ms?: number; error?: string }>('/management/providers/probe', {
       method: 'POST',
       body: JSON.stringify(payload),
     });
@@ -2130,13 +2130,6 @@ export const api = {
   async getQuotaCapacityHistory(authIndex: string, windowId: string): Promise<QuotaCapacityHistory> {
     return request<QuotaCapacityHistory>(`/management/quota/${encodeURIComponent(authIndex)}/capacity?window=${encodeURIComponent(windowId)}`, {
       method: 'GET',
-    });
-  },
-
-  async getQuotaLedger(signal?: AbortSignal): Promise<QuotaLedgerFleetResponse> {
-    return request<QuotaLedgerFleetResponse>('/management/quota/ledger', {
-      method: 'GET',
-      signal,
     });
   },
 
