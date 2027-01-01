@@ -600,6 +600,8 @@ export interface OwnRequest {
   latency_ms: number;
   key_id: string;
   key_name: string;
+  /** Came through the Claude apps gateway, which uses no key of the person. */
+  is_gateway: boolean;
 }
 
 export interface OwnKey extends PersonKey {

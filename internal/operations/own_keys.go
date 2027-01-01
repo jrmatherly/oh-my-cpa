@@ -11,6 +11,7 @@ import (
 	"github.com/oh-my-cpa/oh-my-cpa/internal/cpa/management"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/repository"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/security"
+	"github.com/oh-my-cpa/oh-my-cpa/internal/usage"
 )
 
 // MaxOwnKeys is how many working keys stop a person from creating another. An Admin can assign more.
@@ -35,6 +36,12 @@ type OwnKey struct {
 // a text that looks like a fingerprint, so such a client key cannot pass for somebody's own.
 func (s *Service) callerKeyID(key string) (string, error) {
 	return security.Fingerprint(s.Cipher, repository.UsageClientKeyPurpose, key)
+}
+
+// GatewayCallerID names an email, or `subject:` and a subject, as the usage records name its
+// requests through the Claude apps gateway. It is empty for an empty identity.
+func (s *Service) GatewayCallerID(identity string) (string, error) {
+	return s.callerKeyID(usage.GatewayCallerName(identity))
 }
 
 // keysByID maps the usage fingerprints of CPA's keys to the keys.
@@ -73,7 +80,7 @@ func (s *Service) KeysOfPeople(ctx context.Context, people []access.Person) (map
 	result := make(map[string][]OwnKey, len(people))
 	var byID map[string]string
 	for _, person := range people {
-		if len(person.Callers) == 0 {
+		if len(person.KeyCallers()) == 0 {
 			result[person.ID] = []OwnKey{}
 			continue
 		}
@@ -262,7 +269,7 @@ func (s *Service) RevokeOwnKey(ctx context.Context, people *access.People, perso
 // ask CPA, for somebody unknown or without keys. Disable the person first: a creation that is under
 // way has then either recorded its owner, or will be refused.
 func (s *Service) RevokeKeysOf(ctx context.Context, people *access.People, personID string) (int, error) {
-	if person, _ := people.Person(personID); len(person.Callers) == 0 {
+	if person, _ := people.Person(personID); len(person.KeyCallers()) == 0 {
 		return 0, nil
 	}
 	write, err := s.beginOwnKeyWrite(ctx)

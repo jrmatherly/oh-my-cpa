@@ -79,6 +79,8 @@ type OwnRequestDTO struct {
 	LatencyMS int64    `json:"latency_ms"`
 	KeyID     string   `json:"key_id"`
 	KeyName   string   `json:"key_name"`
+	// IsGateway marks a request through the Claude apps gateway, which used no key of the person.
+	IsGateway bool `json:"is_gateway"`
 }
 
 type OwnRequestsResponseDTO struct {
@@ -245,6 +247,9 @@ func (h *Handler) listOwnRequests(writer http.ResponseWriter, request *http.Requ
 			RequestID: row.RequestID, TimestampMS: row.TimestampMS, Model: row.Model,
 			Failed: row.Failed, FailStatusCode: row.FailStatusCode, CostUSD: row.CostUSD, LatencyMS: row.LatencyMS,
 			KeyID: row.APIGroupKey, KeyName: names[row.APIGroupKey],
+			IsGateway: slices.ContainsFunc(person.Callers, func(caller access.Caller) bool {
+				return caller.IsGateway && caller.Key == row.APIGroupKey
+			}),
 		}
 		item.InputTokens, item.OutputTokens, item.CachedTokens, item.TotalTokens = repository.NormalizeEventPartition(repository.EventPartitionInput{
 			IsCanonical: row.Accounting != nil && row.Accounting.Status == "complete",

@@ -65,7 +65,7 @@ func newPeopleFixture(t *testing.T) *peopleFixture {
 func (f *peopleFixture) signIn(person Person) (Person, int64) {
 	f.t.Helper()
 	f.clock = f.clock.Add(time.Second)
-	stored, err := f.SignIn(context.Background(), person, nil)
+	stored, err := f.SignIn(context.Background(), person, "", nil)
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -127,7 +127,7 @@ func TestPeople(t *testing.T) {
 		if _, err := people.SetDisabled(ctx, stored.ID, true); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := people.SignIn(ctx, ana, nil); !errors.Is(err, ErrPersonDisabled) {
+		if _, err := people.SignIn(ctx, ana, "", nil); !errors.Is(err, ErrPersonDisabled) {
 			t.Fatalf("sign-in: %v", err)
 		}
 		if !people.List()[0].IsDisabled {
@@ -138,11 +138,11 @@ func TestPeople(t *testing.T) {
 
 	t.Run("a sign-in without a role", func(t *testing.T) {
 		people := newPeopleFixture(t)
-		if _, err := people.SignIn(ctx, withoutRole, nil); !errors.Is(err, ErrNoRole) || len(people.store.people) != 0 {
+		if _, err := people.SignIn(ctx, withoutRole, "", nil); !errors.Is(err, ErrNoRole) || len(people.store.people) != 0 {
 			t.Fatalf("unknown person: %v, stored %+v", err, people.store.people)
 		}
 		stored, startedAt := people.signIn(ana)
-		if _, err := people.SignIn(ctx, withoutRole, nil); !errors.Is(err, ErrNoRole) || people.store.people[stored.ID].Role != "" {
+		if _, err := people.SignIn(ctx, withoutRole, "", nil); !errors.Is(err, ErrNoRole) || people.store.people[stored.ID].Role != "" {
 			t.Fatalf("known person: %v, stored %+v", err, people.store.people)
 		}
 		people.wantSession(stored.ID, startedAt, false)
@@ -184,7 +184,7 @@ func TestPeople(t *testing.T) {
 			}
 		},
 		"without a role": func(t *testing.T, people *peopleFixture, _ string) {
-			if _, err := people.SignIn(ctx, withoutRole, nil); !errors.Is(err, ErrNoRole) {
+			if _, err := people.SignIn(ctx, withoutRole, "", nil); !errors.Is(err, ErrNoRole) {
 				t.Fatal(err)
 			}
 		},
@@ -206,7 +206,7 @@ func TestPeople(t *testing.T) {
 		people.store.err = errors.New("disk full")
 		promoted := ana
 		promoted.Role = RoleAdmin
-		_, signInErr := people.SignIn(ctx, promoted, nil)
+		_, signInErr := people.SignIn(ctx, promoted, "", nil)
 		_, disableErr := people.SetDisabled(ctx, stored.ID, true)
 		for _, err := range []error{signInErr, disableErr, people.Delete(ctx, stored.ID)} {
 			if !errors.Is(err, people.store.err) {
@@ -234,7 +234,7 @@ func TestPeople(t *testing.T) {
 		people.store.entered, people.store.release = make(chan struct{}), make(chan struct{})
 		done := make(chan error)
 		go func() {
-			_, err := people.SignIn(ctx, Person{Issuer: ana.Issuer, Subject: "2", Role: RoleAuditor}, nil)
+			_, err := people.SignIn(ctx, Person{Issuer: ana.Issuer, Subject: "2", Role: RoleAuditor}, "", nil)
 			done <- err
 		}()
 		<-people.store.entered
@@ -273,7 +273,7 @@ func TestCallers(t *testing.T) {
 		again, _ := people.signIn(changed)
 		withoutRole := ana
 		withoutRole.Role = ""
-		if _, err := people.SignIn(ctx, withoutRole, nil); !errors.Is(err, ErrNoRole) {
+		if _, err := people.SignIn(ctx, withoutRole, "", nil); !errors.Is(err, ErrNoRole) {
 			t.Fatal(err)
 		}
 		after, _ := people.Person(stored.ID)
@@ -334,7 +334,7 @@ func TestCallers(t *testing.T) {
 		}
 		withoutRole := ben
 		withoutRole.Role = ""
-		_, _ = people.SignIn(ctx, withoutRole, nil)
+		_, _ = people.SignIn(ctx, withoutRole, "", nil)
 		if err := people.AddCaller(ctx, second.ID, "hmac:b"); !errors.Is(err, ErrNoRole) {
 			t.Errorf("person without a role: %v", err)
 		}
@@ -357,4 +357,135 @@ func TestCallers(t *testing.T) {
 			t.Error("the oldest key lost its owner")
 		}
 	})
+}
+
+// signInWith signs a person in with the caller that the gateway sends for them.
+func (f *peopleFixture) signInWith(person Person, gatewayCaller string) Person {
+	f.t.Helper()
+	f.clock = f.clock.Add(time.Second)
+	stored, err := f.SignIn(context.Background(), person, gatewayCaller, nil)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return stored
+}
+
+var (
+	jane = Person{Issuer: "https://id.example", Subject: "jane", Name: "Jane", Role: RoleUser}
+	john = Person{Issuer: "https://id.example", Subject: "john", Name: "John", Role: RoleUser}
+)
+
+func TestSignInLinksTheGatewayCaller(t *testing.T) {
+	t.Parallel()
+	people := newPeopleFixture(t)
+	first := people.signInWith(jane, "hmac:jane")
+	want := []Caller{{Key: "hmac:jane", SinceMS: people.clock.UnixMilli(), IsGateway: true}}
+	again := people.signInWith(jane, "hmac:jane")
+	for _, person := range []Person{first, again, people.store.people[first.ID]} {
+		if !reflect.DeepEqual(person.Callers, want) {
+			t.Errorf("callers %+v, want %+v", person.Callers, want)
+		}
+	}
+	if owner, ok := people.OwnerOf("hmac:jane"); !ok || owner.ID != first.ID {
+		t.Errorf("owner %+v, %t", owner, ok)
+	}
+	if keys := again.KeyCallers(); len(keys) != 0 {
+		t.Errorf("keys %+v", keys)
+	}
+	if keys := again.CallerKeys(); !slices.Equal(keys, []string{"hmac:jane"}) {
+		t.Errorf("usage is filtered by %q", keys)
+	}
+}
+
+func TestSignInShowsTheLinkToAdmitFirst(t *testing.T) {
+	t.Parallel()
+	people := newPeopleFixture(t)
+	refused := errors.New("no audit event")
+	_, err := people.SignIn(t.Context(), jane, "hmac:jane", func(person Person) error {
+		if !person.HasCaller("hmac:jane") {
+			t.Errorf("admit sees %+v", person.Callers)
+		}
+		if _, isOwned := people.OwnerOf("hmac:jane"); isOwned {
+			t.Error("the link counts before admit has answered")
+		}
+		return refused
+	})
+	if _, isOwned := people.OwnerOf("hmac:jane"); isOwned || !errors.Is(err, refused) {
+		t.Errorf("after a refusal: owned %t, %v", isOwned, err)
+	}
+}
+
+func TestSignInKeepsTheOldGatewayCaller(t *testing.T) {
+	t.Parallel()
+	people := newPeopleFixture(t)
+	people.signInWith(jane, "hmac:jane")
+	if keys := people.signInWith(jane, "hmac:new").CallerKeys(); !slices.Equal(keys, []string{"hmac:jane", "hmac:new"}) {
+		t.Errorf("usage is filtered by %q", keys)
+	}
+}
+
+func TestSignInDoesNotTakeAGatewayCaller(t *testing.T) {
+	t.Parallel()
+	people := newPeopleFixture(t)
+	first := people.signInWith(jane, "hmac:jane")
+	for _, isDisabled := range []bool{false, true} {
+		if _, err := people.SetDisabled(t.Context(), first.ID, isDisabled); err != nil {
+			t.Fatal(err)
+		}
+		if other := people.signInWith(john, "hmac:jane"); len(other.Callers) != 0 {
+			t.Errorf("disabled %t: the other person got %+v", isDisabled, other.Callers)
+		}
+		if owner, _ := people.OwnerOf("hmac:jane"); owner.ID != first.ID {
+			t.Errorf("disabled %t: the owner is %+v", isDisabled, owner)
+		}
+	}
+}
+
+func TestSignInWithoutARoleLinksNothing(t *testing.T) {
+	t.Parallel()
+	people := newPeopleFixture(t)
+	stored := people.signInWith(jane, "")
+	if len(stored.Callers) != 0 {
+		t.Errorf("an empty caller linked %+v", stored.Callers)
+	}
+	withoutRole := jane
+	withoutRole.Role = ""
+	if _, err := people.SignIn(t.Context(), withoutRole, "hmac:jane", nil); !errors.Is(err, ErrNoRole) {
+		t.Fatal(err)
+	}
+	if after, _ := people.Person(stored.ID); len(after.Callers) != 0 {
+		t.Errorf("a sign-in without a role linked %+v", after.Callers)
+	}
+}
+
+// v1.14.0 drops the mark when it writes a person, and a gateway caller then looks like a key.
+func TestSignInMarksAGatewayCallerAgain(t *testing.T) {
+	t.Parallel()
+	people := newPeopleFixture(t)
+	stored := people.signInWith(jane, "")
+	if err := people.AddCaller(t.Context(), stored.ID, "hmac:jane"); err != nil {
+		t.Fatal(err)
+	}
+	held, _ := people.Person(stored.ID)
+	before := slices.Clone(held.Callers)
+	marked := people.signInWith(jane, "hmac:jane")
+	want := []Caller{{Key: "hmac:jane", SinceMS: before[0].SinceMS, IsGateway: true}}
+	if !reflect.DeepEqual(marked.Callers, want) || len(marked.KeyCallers()) != 0 {
+		t.Errorf("callers %+v, want %+v", marked.Callers, want)
+	}
+	if !reflect.DeepEqual(held.Callers, before) {
+		t.Errorf("the list of a reader changed to %+v", held.Callers)
+	}
+}
+
+func TestCallerKeysKeepsTheGatewayCaller(t *testing.T) {
+	t.Parallel()
+	person := Person{Callers: []Caller{{Key: "hmac:jane", IsGateway: true}}}
+	for index := range 250 {
+		person.Callers = append(person.Callers, Caller{Key: fmt.Sprintf("hmac:%d", index)})
+	}
+	keys := person.CallerKeys()
+	if len(keys) != 200 || !slices.Contains(keys, "hmac:jane") || !slices.Contains(keys, "hmac:249") || slices.Contains(keys, "hmac:50") || !slices.Contains(keys, "hmac:51") {
+		t.Errorf("%d keys: %q", len(keys), keys)
+	}
 }

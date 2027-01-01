@@ -212,20 +212,20 @@ The table below is what was built first. The plan for F5 adds the ending to each
   - `func (p *People) SignIn(ctx context.Context, person Person, gatewayCaller string, admit func(Person) error) (Person, error)`
   - `func (s *Service) GatewayCallerID(identity string) (string, error)` in `internal/operations`
 
-- [ ] **Step 1: Write the failing tests in `internal/access`:**
+- [x] **Step 1: Write the failing tests in `internal/access`:**
   - `TestSignInLinksTheGatewayCaller`: after a sign-in with `hmac:jane`, `OwnerOf("hmac:jane")` is the person, `KeyCallers()` is empty and `CallerKeys()` is `["hmac:jane"]`. A second sign-in adds nothing.
   - `TestSignInKeepsTheOldGatewayCaller`: a sign-in with `hmac:new` leaves both `hmac:jane` and `hmac:new`.
   - `TestSignInDoesNotTakeAGatewayCaller`: another subject signs in with `hmac:jane`, also while the first person is disabled. The sign-in works, and the owner stays the first person.
   - `TestSignInWithoutARoleLinksNothing`, and the same for an empty caller.
   - `TestSignInMarksAGatewayCallerAgain`: a stored caller `hmac:jane` without the mark, as a downgrade leaves it, has the mark after the next sign-in, and `KeyCallers()` is empty again.
   - `TestCallerKeysKeepsTheGatewayCaller`: with one gateway caller and 250 newer keys, the list has 200 entries and the gateway caller is one of them.
-- [ ] **Step 2: Write the failing tests in `internal/operations`**, with a CPA that fails each request: for somebody with only a gateway caller, `KeysOfPeople` gives an empty list and `RevokeKeysOf` gives 0, both without an error.
-- [ ] **Step 3: Run them and see them fail.**
-- [ ] **Step 4: Implement.** `SignIn` adds the caller before `admit`, inside the lock. `KeysOfPeople`, `RevokeKeysOf` and the null check in `peopleDTOs` ask `KeyCallers()` whether there is a key. `workingCallers` and `RemoveCaller` stay as they are: the first already drops what is not in CPA's list, and the key page never shows a gateway caller.
-- [ ] **Step 5: Connect it in `admitPerson`.** The caller is the ID of `identity.Email`, which is empty when the provider marks the email as unverified. An email that starts with `subject:`, in any case, links nothing, because it would name the caller of somebody else. The plugin does the same. Test it. A failure to compute it is logged without the email, and the sign-in goes on. The audit event `auth.login` gets `gateway_linked: true` when the sign-in added a link or marked one again. `admit` learns this when it compares the person it gets with the stored one, which `People.Person` still returns at that point. Test through the HTTP route with the fake provider: after Jane's sign-in, `GET /api/v1/me/usage?preset=24h` counts a stored event of the caller `jane.doe@example.com` from before it, and a colleague's does not.
-- [ ] **Step 6: Name the gateway on My Usage.** The Key column would show a dash, because a gateway request has neither a name nor a mask there. `OwnRequestDTO` gets `is_gateway`, and the column shows "Claude apps gateway". Test both halves, then run `pnpm openapi:generate`.
-- [ ] **Step 7: Run** `go test -short ./...`, `go test -race ./internal/access ./internal/operations` and `pnpm test:frontend`. Expected: pass.
-- [ ] **Step 8: Commit** when approved: `feat(api): count gateway requests for the person who sent them`
+- [x] **Step 2: Write the failing tests in `internal/operations`**, with a CPA that fails each request: for somebody with only a gateway caller, `KeysOfPeople` gives an empty list and `RevokeKeysOf` gives 0, both without an error.
+- [x] **Step 3: Run them and see them fail.**
+- [x] **Step 4: Implement.** `SignIn` adds the caller before `admit`, inside the lock. `KeysOfPeople`, `RevokeKeysOf` and the null check in `peopleDTOs` ask `KeyCallers()` whether there is a key. `workingCallers` and `RemoveCaller` stay as they are: the first already drops what is not in CPA's list, and the key page never shows a gateway caller.
+- [x] **Step 5: Connect it in `admitPerson`.** The caller is the ID of `identity.Email`, which is empty when the provider marks the email as unverified. An email that starts with `subject:`, in any case, links nothing, because it would name the caller of somebody else. The plugin does the same. Test it. A failure to compute it is logged without the email, and the sign-in goes on. The audit event `auth.login` gets `gateway_linked: true` when the sign-in added a link or marked one again. `admit` learns this when it compares the person it gets with the stored one, which `People.Person` still returns at that point. Test through the HTTP route with the fake provider: after Jane's sign-in, `GET /api/v1/me/usage?preset=24h` counts a stored event of the caller `jane.doe@example.com` from before it, and a colleague's does not.
+- [x] **Step 6: Name the gateway on My Usage.** The Key column would show a dash, because a gateway request has neither a name nor a mask there. `OwnRequestDTO` gets `is_gateway`, and the column shows "Claude apps gateway". Test both halves, then run `pnpm openapi:generate`.
+- [x] **Step 7: Run** `go test -short ./...`, `go test -race ./internal/access ./internal/operations` and `pnpm test:frontend`. Expected: pass.
+- [x] **Step 8: Commit** when approved: `feat(api): count gateway requests for the person who sent them`
 
 ### Task 6: Name the caller on the usage pages
 

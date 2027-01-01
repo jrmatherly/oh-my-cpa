@@ -33,10 +33,13 @@ const (
 	maxCallerKeys = 200
 )
 
-// Caller is a CPA key that belongs to a person, named by its fingerprint in the usage records.
+// Caller is a CPA key or a gateway caller that belongs to a person, named by its fingerprint in
+// the usage records.
 type Caller struct {
 	Key     string `json:"key"`
 	SinceMS int64  `json:"since_ms"`
+	// IsGateway marks the name that the Claude apps gateway sends for the person, which is no key.
+	IsGateway bool `json:"gateway,omitempty"`
 }
 
 func isCallerKey(key string) bool {
@@ -56,24 +59,35 @@ type Person struct {
 	SessionsFrom int64  `json:"sessions_from"` // Unix milliseconds; an older session does not count
 	// Settings are the ones that gave the role, as auth.Company.Settings names them.
 	Settings string `json:"settings,omitempty"`
-	// Callers are the person's keys, oldest first. Whether one still works is for CPA to say.
+	// Callers are the person's keys and gateway callers, oldest first. Whether a key still works
+	// is for CPA to say.
 	Callers []Caller `json:"callers,omitempty"`
 }
 
 // CallerKeys is safe to filter usage by: without one valid key it names one that no record can
 // have, because an empty filter would match everybody. It gives the newest 200, because a usage
-// filter refuses more than 256.
+// filter refuses more than 256. The gateway callers come last, so that only keys fall out.
 func (p Person) CallerKeys() []string {
-	keys := []string{}
+	keys, gateway := []string{}, []string{}
 	for _, caller := range p.Callers {
-		if isCallerKey(caller.Key) {
+		switch {
+		case !isCallerKey(caller.Key):
+		case caller.IsGateway:
+			gateway = append(gateway, caller.Key)
+		default:
 			keys = append(keys, caller.Key)
 		}
 	}
+	keys = append(keys, gateway...)
 	if len(keys) == 0 {
 		return []string{noCaller}
 	}
 	return keys[max(0, len(keys)-maxCallerKeys):]
+}
+
+// KeyCallers are the callers that are keys.
+func (p Person) KeyCallers() []Caller {
+	return slices.DeleteFunc(slices.Clone(p.Callers), func(caller Caller) bool { return caller.IsGateway })
 }
 
 // HasCaller says whether a key is one of the person's, working or not.
@@ -119,9 +133,10 @@ func NewPeople(ctx context.Context, store PersonStore) (*People, error) {
 }
 
 // SignIn records what the provider said about a person. The issuer and the subject identify
-// them; the email, the name and the role replace what was stored. admit, unless it is nil, sees
-// somebody with a role before that role counts, and its error stops the sign-in.
-func (p *People) SignIn(ctx context.Context, person Person, admit func(Person) error) (Person, error) {
+// them; the email, the name and the role replace what was stored. Somebody with a role also gets
+// gatewayCaller, unless it is empty or has another owner. admit, unless it is nil, sees them
+// before any of it counts, and its error stops the sign-in.
+func (p *People) SignIn(ctx context.Context, person Person, gatewayCaller string, admit func(Person) error) (Person, error) {
 	p.writers.Lock()
 	defer p.writers.Unlock()
 	now := p.now().UnixMilli()
@@ -146,9 +161,12 @@ func (p *People) SignIn(ctx context.Context, person Person, admit func(Person) e
 		}
 		person.LastSignInMS = known.LastSignInMS
 		person.SessionsFrom = now + 1
-	} else if admit != nil {
-		if err := admit(person); err != nil {
-			return Person{}, err
+	} else {
+		person.Callers = p.withGatewayCaller(person, gatewayCaller)
+		if admit != nil {
+			if err := admit(person); err != nil {
+				return Person{}, err
+			}
 		}
 	}
 	if err := p.put(ctx, person); err != nil {
@@ -158,6 +176,25 @@ func (p *People) SignIn(ctx context.Context, person Person, admit func(Person) e
 		return Person{}, ErrNoRole
 	}
 	return person, nil
+}
+
+// withGatewayCaller never takes a caller from somebody else, also not from somebody disabled.
+func (p *People) withGatewayCaller(person Person, key string) []Caller {
+	if !isCallerKey(key) {
+		return person.Callers
+	}
+	if owner, isOwned := p.OwnerOf(key); isOwned && owner.ID != person.ID {
+		return person.Callers
+	}
+	// A reader can hold the stored list, so only a copy changes.
+	callers := slices.Clone(person.Callers)
+	index := slices.IndexFunc(callers, func(caller Caller) bool { return caller.Key == key })
+	if index < 0 {
+		return append(callers, Caller{Key: key, SinceMS: person.LastSignInMS, IsGateway: true})
+	}
+	// A console before this one drops the mark when it writes the person.
+	callers[index].IsGateway = true
+	return callers
 }
 
 // Actor returns the person behind a session, unless something ended that session or the role came

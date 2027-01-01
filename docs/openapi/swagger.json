@@ -19984,6 +19984,10 @@
         "input_tokens": {
           "type": "integer"
         },
+        "is_gateway": {
+          "description": "IsGateway marks a request through the Claude apps gateway, which used no key of the person.",
+          "type": "boolean"
+        },
         "key_id": {
           "type": "string"
         },

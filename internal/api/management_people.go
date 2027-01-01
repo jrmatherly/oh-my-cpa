@@ -57,7 +57,7 @@ func (h *Handler) peopleDTOs(ctx context.Context, people ...access.Person) []Per
 			ID: person.ID, Name: person.Name, Email: person.Email, Role: person.Role,
 			IsDisabled: person.IsDisabled, LastSignInMS: person.LastSignInMS,
 		}
-		if err == nil || len(person.Callers) == 0 {
+		if err == nil || len(person.KeyCallers()) == 0 {
 			dto.Keys = []PersonKeyDTO{}
 		}
 		for _, key := range keys[person.ID] {

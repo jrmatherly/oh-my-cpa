@@ -26,6 +26,7 @@ export default {
   'me.keys_failed': 'Your keys could not be loaded',
   'me.col_name': 'Name',
   'me.col_key': 'Key',
+  'me.gateway': 'Claude apps gateway',
   'me.col_since': 'Yours since',
   'me.create_key': 'Create key',
   'me.key_limit': 'You can have {n} working keys. Revoke one to create another.',

@@ -129,7 +129,7 @@ func newOwnKeysFixture(t *testing.T) *ownKeysFixture {
 
 func (f *ownKeysFixture) signIn(subject string) string {
 	f.t.Helper()
-	person, err := f.people.SignIn(f.t.Context(), access.Person{Issuer: "https://id.example", Subject: subject, Name: subject, Role: access.RoleUser}, nil)
+	person, err := f.people.SignIn(f.t.Context(), access.Person{Issuer: "https://id.example", Subject: subject, Name: subject, Role: access.RoleUser}, "", nil)
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -487,5 +487,21 @@ func TestOwnKeyBackupsNameTheirReason(t *testing.T) {
 	f.mustCreate(ana, "a")
 	if !slices.Equal(reasons, []string{management.BackupReasonClientKeys, management.BackupReasonOwnKeys}) {
 		t.Errorf("reasons %v", reasons)
+	}
+}
+
+func TestAGatewayCallerIsNoKey(t *testing.T) {
+	t.Parallel()
+	f := newOwnKeysFixture(t)
+	person, err := f.people.SignIn(t.Context(), access.Person{Issuer: "https://id.example", Subject: "jane", Role: access.RoleUser}, "hmac:jane", nil)
+	if err != nil || len(person.Callers) != 1 {
+		t.Fatalf("%+v, %v", person, err)
+	}
+	f.cpa.set(func() { f.cpa.isDown = true })
+	if keys, err := f.KeysOfPeople(t.Context(), []access.Person{person}); err != nil || keys[person.ID] == nil || len(keys[person.ID]) != 0 {
+		t.Errorf("keys %v, %v", keys, err)
+	}
+	if count, err := f.RevokeKeysOf(t.Context(), f.people, person.ID); err != nil || count != 0 {
+		t.Errorf("revoked %d, %v", count, err)
 	}
 }
