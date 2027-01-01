@@ -69,7 +69,7 @@ Off without an issuer. See [Company sign-in](../operate/company-sign-in.md). It 
 | `OMCPA_OIDC_CLIENT_ID`, `OMCPA_OIDC_CLIENT_SECRET` | unset | The console's credentials at the provider. Required with an issuer |
 | `OMCPA_OIDC_SCOPES` | `openid profile email` | Separated by spaces. Some providers need `groups` here, and others refuse it |
 | `OMCPA_OIDC_GROUPS_CLAIM` | `groups` | The claim of the ID token that lists the groups |
-| `OMCPA_OIDC_EMAIL_CLAIM` | `email` | The claim that holds the email |
+| `OMCPA_OIDC_EMAIL_CLAIM` | `email` | The claim that holds the email. With a [Claude apps gateway](../operate/claude-apps-gateway.md#before-you-start), use the claim that the gateway uses |
 | `OMCPA_OIDC_ADMIN_GROUPS`, `OMCPA_OIDC_OPERATOR_GROUPS`, `OMCPA_OIDC_AUDITOR_GROUPS`, `OMCPA_OIDC_USER_GROUPS` | unset | Groups for each role, separated by commas and compared exactly. At least one is required |
 
 ## CPA Usage Ranking

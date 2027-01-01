@@ -10,9 +10,9 @@ reads the identity that the gateway sends. The console links it to the person at
 
 ## What you need
 
-- **Oh My CPA** in a version whose release notes name the Claude apps gateway. Update the console
-  before you turn the plugin on. An older console stores the first 8 characters of each email in
-  its request records and cannot match the person.
+- **Oh My CPA** later than v1.14.0. Update the console before you install the plugin: an older
+  console [keeps a part of each email](#before-you-go-back-to-an-older-console) and cannot match the
+  person.
 - [**Company sign-in**](company-sign-in.md). Without it there are no people to link.
 - **CPA** v8.1.29 or later on Linux (amd64 or arm64), in a build that supports plugins. CPA's
   container image does.
@@ -26,9 +26,12 @@ reads the identity that the gateway sends. The console links it to the person at
 - **Choose an email claim that people cannot change themselves.** The console reads it from
   `OMCPA_OIDC_EMAIL_CLAIM`, and the gateway from `oidc.email_claim`. Both are `email` by default, and
   both must name the same claim. Somebody who can set it to a colleague's address sees that
-  colleague's past requests, if the colleague has never signed in to the console.
+  colleague's past requests, unless the colleague has signed in to the console since you updated it.
 - **Remove each CPA plugin that you do not trust with the emails and the secret.** Every plugin in
   CPA can read the headers of a request, and both are in them. Some plugins store the caller's name.
+- **Keep CPA's plugin folder on a volume.** In CPA's container it is `/CLIProxyAPI/plugins`, and the
+  full Compose file of Oh My CPA mounts it. Without a volume, the plugin is gone after the next update
+  of CPA, and CPA refuses every request from the gateway.
 - **Check that CPA has at least one client key**, on the **Key Management** page. Without one, CPA
   lets everybody in whenever the plugin is off.
 
@@ -36,7 +39,8 @@ reads the identity that the gateway sends. The console links it to the person at
 
 You need the Admin role in the console.
 
-1. Make a secret. The plugin refuses one under 32 characters.
+1. Make a secret. The console saves one under 32 characters too, but CPA then refuses every request
+   from the gateway.
 
    ```bash
    openssl rand -hex 32
@@ -51,11 +55,14 @@ You need the Admin role in the console.
 
 3. Install **Gateway identity** from the **Plugin Store**. The console asks you to type
    `gateway-identity`, because the plugin comes from a third-party source.
-4. Open the plugin's settings, enter the secret under `secret`, save, and enable the plugin.
-5. Give the gateway the same secret in its environment, here as `CPA_GATEWAY_TOKEN`, and set its
-   upstream. **The `api_key` must not be one of CPA's client keys.** The gateway needs a value there,
-   and CPA ignores one that it does not know. With a real client key, every request counts for that
-   key and not for the person who sent it.
+4. In **Plugin Management**, press **Configure** on the plugin, enter the secret under `secret`, and
+   save. The plugin is already on after the install.
+5. Give the gateway the same secret in its environment, here as `CPA_GATEWAY_TOKEN`, and add CPA as
+   its first upstream. A request goes to the first upstream that has the model.
+
+   **The `api_key` must not be one of CPA's client keys.** The gateway needs a value there, and CPA
+   ignores one that it does not know. With a real client key, every request counts for that key and
+   not for the person who sent it.
 
    ```yaml
    upstreams:
@@ -68,11 +75,11 @@ You need the Admin role in the console.
          api_key: not-a-cpa-client-key
    ```
 
-6. Restart the gateway.
+6. Restart the gateway so that it reads the new environment. With Docker, recreate the container.
 
 ### Check it
 
-Send one request through the gateway. Open it in **Request Records**, and look at **Access path**
+Send one message through the gateway. A token count leaves no usage record. Open the request in **Request Records**, and look at **Access path**
 under **Raw fields**:
 
 | Access path | Meaning |
@@ -84,7 +91,7 @@ under **Raw fields**:
 ## Who sees what
 
 The link is made when somebody signs in to the console, and it covers their past requests too.
-Somebody who was signed in before you updated the console signs in once more.
+Somebody who was already signed in when you updated the console is linked at their next sign-in.
 
 | Role | Gateway requests |
 | --- | --- |
@@ -97,7 +104,8 @@ from an Operator. A caller that nobody is linked to shows as the mask for every 
 
 The names are also in the exports that an Admin or an Auditor makes: the CSV file of **Insights**,
 the export of requests, and the copied log of one request. The receipt image of the Dashboard
-names no person unless **Show people's names** is on, and that switch is off each time. The agent and
+names no person unless **Show people's names** is on, and that switch is off each time the receipt
+opens. The agent and
 external tools get the mask. An agent that reads the audit trail can still find names there.
 
 A new display name can take 30 minutes to appear on the usage pages.
@@ -105,7 +113,9 @@ A new display name can take 30 minutes to appear on the usage pages.
 ## Link somebody by hand
 
 An Admin links an identity on the **People** page with **Link gateway identity**. The person must
-have signed in to the console before, have a role, and not be disabled. You need this in these cases:
+have signed in to the console before, have a role, and not be disabled. The page has this button and
+the number of gateway identities only while the kept request records hold at least one gateway request,
+so send one first. You need a link by hand in these cases:
 
 - Your provider sends the gateway no email. Enter `subject:` and the ID that the provider gives the
   gateway, for example `subject:00u1a2b3c4`. The ID is the `sub` field of the person's
@@ -114,8 +124,7 @@ have signed in to the console before, have a role, and not be disabled. You need
 - Somebody got a new email and never signs in with the old one again. Enter the old email. If they
   signed in with the old one after you updated the console, both are linked already.
 
-The person then sees all past requests of that identity. The page shows gateway identities only
-while the stored request records hold at least one gateway request.
+The person then sees all past requests of that identity.
 
 ### An email moves to somebody else
 
@@ -125,9 +134,10 @@ colleague. Until an Admin presses **Move identity**, the new holder's gateway re
 the earlier one. All past requests go with a move, and the earlier holder no longer sees them.
 
 - **The earlier holder left:** disable them and do not delete them. After a delete, the next person
-  who signs in with the email gets the past requests without a question. Decide then whether the
-  new holder may see the past requests. If not, leave the link, and their requests keep counting for
-  the disabled person.
+  who signs in with the email gets the past requests without a question. Once the earlier holder is
+  disabled, decide whether the new holder may see those requests. If so, press **Move identity**. If
+  not, leave the link: the new holder's gateway requests then count for the disabled person, and the new
+  holder does not see them. You cannot give the new holder only their own.
 - **The earlier holder is still here under a new email:** let the new holder sign in to the console
   first, then move the identity **before** they use the gateway. Until you move it, the new holder's
   requests show on the earlier holder's page.
@@ -160,8 +170,8 @@ somebody without an email.
 ### Beside cpa-key-billing
 
 The billing plugin `cpa-key-billing` counts each person too, but its quotas are weaker for them. It
-knows somebody only after their first request. When a quota is used up and the gateway has a second
-upstream, somebody without an email is served there.
+knows somebody only after their first request. When a quota is used up, CPA answers 429. The gateway
+passes that on to somebody with an email, and tries its next upstream for somebody without one.
 
 - **Prices:** by default it refuses a model without a price, and the person sees only "all upstreams
   failed". If the gateway has a second upstream, the person is served there, and CPA counts nothing.
@@ -176,11 +186,11 @@ upstream, somebody without an email is served there.
 - **The console** stores a fingerprint of each identity. The email itself is on the People page, as
   for everybody who signs in, and in the encrypted copy of each raw usage record, which is kept for
   7 days by default ([`OMCPA_USAGE_INBOX_RETENTION_DAYS`](../reference/environment.md)).
-- **CPA's request and error logs hold the email in plain text.** In **Gateway Configuration**, keep
-  **Request logging** off and set **Error log max files** to a low number. 0 means no limit. CPA
+- **CPA's request and error logs hold the email in plain text.** On the console's
+  **Gateway Configuration** page, which holds CPA's settings, keep **Request logging** off and set **Error log max files** to a low number. 0 means no limit. CPA
   writes an error log for a failed request even while request logging is off.
 - **CPA's configuration holds the secret in plain text.** Whoever can read it can send a request in
-  anybody's name. In the console, only an Admin can.
+  anybody's name. In the console, only an Admin can read CPA's configuration.
 
 ### Change the secret
 
@@ -197,9 +207,3 @@ an email can still read that person's earlier usage there.
 Turn the plugin off before you go back to v1.14.0 or older. While it is off, CPA refuses every request
 from the gateway. An older console stores the first 8 characters of each email as the mask, and those
 masks stay after the next update.
-
-## Known limits
-
-- A token count leaves no usage record.
-- After CPA answers 429, the gateway tries no other upstream for somebody with an email. For
-  somebody without one, it does.
