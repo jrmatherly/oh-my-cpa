@@ -10,7 +10,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-25-company-access-design.md`, phase 6 (section "People who come through the gateway").
 
-**Status:** proposed on 2026-12-31 and reviewed against the code three times the same day, twice with a fresh reviewer. The confirmed findings are in the text. The owner approved it the same day, with F1 to F3 as below and a fresh subagent for each task. **The owner lifted the hold for Tasks 1 to 3 alone.** All three are done. The plugin is in the public repository of F1, [cpa-gateway-identity](https://github.com/jrmatherly/cpa-gateway-identity), and has no release yet. Task 3 found a privacy gap beside the billing plugin, so its answer, F5, comes before a release. F4 and F5 are settled. The fix for F5 is merged. Tasks 4 to 9 wait for the owner. The upstream merge is on `main` as `7fa4eda7`, and the plan was compared with it on 2026-12-31 ("Before the build").
+**Status:** proposed on 2026-12-31 and reviewed against the code three times the same day, twice with a fresh reviewer. The confirmed findings are in the text. The owner approved it the same day, with F1 to F3 as below and a fresh subagent for each task. The owner lifted the hold for Tasks 1 to 3 first, and all three are done. The plugin is in the public repository of F1, [cpa-gateway-identity](https://github.com/jrmatherly/cpa-gateway-identity), and has no release yet. Task 3 found a privacy gap beside the billing plugin, so its answer, F5, comes before a release. F4 and F5 are settled. The fix for F5 is merged. On 2027-01-01 the owner also lifted the hold for Tasks 4 to 7, to be built without a push. Tasks 8 and 9 wait for the owner. The upstream merge is on `main` as `7fa4eda7`, and the plan was compared with it on 2026-12-31 ("Before the build").
 
 ## The owner's decisions
 
@@ -115,7 +115,8 @@ Compared on 2026-12-31 with `main` at `7fa4eda7`, which holds upstream's window 
 - **A refresh of plugin models does no harm.** On CPA v8.1.43, the trial's plugin answered `registered_models: 0` and status 200, and gateway requests worked after it.
 - **Give this plugin no page.** Upstream's new handling of plugin pages has two known gaps, which `deviations.md` lists.
 
-- [ ] Ask the owner to lift the hold for Tasks 4 to 9. The plan of F5 is done.
+- [x] Ask the owner to lift the hold for Tasks 4 to 7. Lifted on 2027-01-01. The plan of F5 is done.
+- [ ] Ask the owner to lift the hold for Tasks 8 and 9.
 
 ---
 
