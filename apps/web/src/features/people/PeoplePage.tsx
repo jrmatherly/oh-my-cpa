@@ -210,7 +210,7 @@ export const PeoplePage: React.FC = () => {
         <LinkGatewayModal
           name={nameOf(linking)}
           nameOfID={nameOfID}
-          onLink={(identity, isMove) => api.linkGatewayIdentity(linking.id, identity, isMove).finally(refresh)}
+          onLink={(identity, isMove) => api.linkGatewayIdentity(linking.id, identity, isMove).finally(() => void refresh())}
           onClose={() => setLinking(undefined)}
         />
       )}

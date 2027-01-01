@@ -22,7 +22,7 @@ export interface InsightsLabels {
   detail: (dimension: InsightsDimension, id: string) => string | undefined;
   /** The value's mark - a model's maker, a provider's or credential's brand - or null for a key. */
   mark: (dimension: InsightsDimension, id: string) => React.ReactNode;
-  /** Traffic that reached the gateway without a client key. */
+  /** Traffic that reached CPA without a caller. */
   isNonKey: (id: string) => boolean;
 }
 

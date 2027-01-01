@@ -115,7 +115,7 @@ export default function ReceiptShowcase({ range, keyFilter, onClose }: ReceiptSh
   const { style: tokenStyle } = useTokenDisplayStyle();
   const [isLeaving, setIsLeaving] = React.useState(false);
   const [pendingAction, setPendingAction] = React.useState<'copy' | 'download' | null>(null);
-  // Never stored: a picture that somebody shares has no names unless they asked for them this time.
+  // Never stored: a picture that somebody shares names no person unless they asked for it this time.
   const [isPeopleShown, setIsPeopleShown] = React.useState(false);
   const [issuedAt] = React.useState(() => Date.now());
   const paperRef = React.useRef<HTMLElement>(null);

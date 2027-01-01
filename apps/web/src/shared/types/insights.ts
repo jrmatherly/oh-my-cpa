@@ -76,7 +76,7 @@ export interface InsightsCompareWindow {
 }
 
 export interface InsightsKey {
-  /** The usage fingerprint (`hmac:…`), or CPA's own label for traffic that carried no client key. */
+  /** The usage fingerprint (`hmac:…`), or CPA's own label for traffic without a caller. */
   id: string;
   alias?: string;
   mask?: string;

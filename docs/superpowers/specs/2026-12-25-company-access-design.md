@@ -135,7 +135,7 @@ L1 without L2 made the test slower, because every console repeated the scan in p
 
 Each person is one row in the existing `ui_preferences` table, with the key `access_person_<id>` and a JSON value. It holds the sign-in issuer and subject, the email, the display name, the role, a disabled mark, the last sign-in and the time from which sessions count. Phases 5 and 6 add the callers that belong to the person.
 
-A caller is the fingerprint that every usage record and total already stores as `api_group_key`. A person can have several: one for each CPA key, and one for the gateway. Usage tables do not change. A person's usage is the usage of their fingerprints.
+A caller is the fingerprint that every usage record and total already stores as `api_group_key`. A person can have several: one for each CPA key, and one for each identity at the gateway. Usage tables do not change. A person's usage is the usage of their fingerprints.
 
 **Why not new tables.** This fork has added no migration. The rules in `.claude/rules/migrations.md` explain why the first one is costly: a number can collide with upstream's next file, and a reserved range breaks the restore of a backup. The same rules name this table as the cheapest way out. It is part of every backup, and the preferences API serves only an allowlist of keys, so these rows never reach a browser through it. The server keeps all people in memory, which is small for hundreds of them.
 
@@ -223,11 +223,11 @@ Three parts are needed:
 
 1. **The gateway sends the identity.** `forward_user_identity: true` on its CPA upstream adds `x-claude-gateway-user-id` and `x-claude-gateway-user-email` to each request ([documentation](https://code.claude.com/docs/en/claude-apps-gateway-config)). Lockkeep's configuration check accepts the setting today. Its guides do not mention it.
 2. **A small CPA plugin reads it.** CPA ignores these headers today. A plugin with the `FrontendAuthProvider` capability can return the caller's name, and CPA writes that name into the usage record as the caller. It runs beside CPA's own keys, so other clients keep working.
-3. **The console links it.** The caller's name is the email with A to Z in lower case, and an ending that nobody can guess, which the console cuts off (F5). The console computes the same fingerprint from the email of a person. It is of another kind than that of a client key, so that no email can name a key. The console stores only the fingerprint, so it cannot name a caller it has never met. Such a caller appears as unlinked, until the person signs in or an Admin adds their email.
+3. **The console links it.** The caller's name is the email with A to Z in lower case, and an ending that nobody can guess, which the console cuts off (F5). The console computes the same fingerprint from the email of a person. It is of another kind than that of a client key, so that no email can name a key. The console stores only the fingerprint, so it cannot name a caller it has never met. Such a caller shows as its mask alone, until the person signs in or an Admin adds their email.
 
 **The plugin must check who is speaking.** It trusts the headers only on a request that carries the gateway's own secret. That secret is set in the plugin and is not one of CPA's client keys. Otherwise anybody with a CPA key could send a colleague's email. The gateway sends it as a static header on its CPA upstream. The header's name contains `token`, so CPA shortens the value in its logs.
 
-**The console must not store the email as a mask.** A mask keeps the first 8 and last 4 characters of a long caller name, which is most of an email. A caller from the plugin gets the plain filler instead.
+**The console must not store the email as a mask.** A mask keeps the first 8 and last 4 characters of a long caller name, which is most of an email. A caller from the plugin gets `plugin`, the filler and the first 4 characters of its fingerprint instead.
 
 **The join uses the email, not the subject.** The console accepts an email only if the provider does not mark it as unverified, as the gateway does. A setting names the claim, because both sides must read the same one. Some providers, such as Microsoft Entra ID, give each application a different subject for the same person. A provider that sends no email gives only a subject, and an Admin then links that caller by hand.
 

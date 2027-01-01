@@ -689,8 +689,7 @@ func (h *Handler) attachClientKeyAliases(request *http.Request, items []usageEve
 	}
 	fingerprints := make([]string, 0, len(items))
 	for _, item := range items {
-		// Only client-key callers can have an alias. A provider or endpoint
-		// fallback identity is not a key, so looking it up would be meaningless.
+		// A provider or endpoint fallback identity is no caller and has no name.
 		if item.APIGroupLabel == "api_key" && item.APIGroupKey != "" {
 			fingerprints = append(fingerprints, item.APIGroupKey)
 		}

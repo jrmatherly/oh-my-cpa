@@ -36,6 +36,15 @@ func TestLinkGatewayIdentity(t *testing.T) {
 
 	old := gatewayEvent(t, handler, "of-old", "ana.old@example.com"+gatewayEnding)
 	subject := gatewayEvent(t, handler, "of-subject", "subject:Person-1"+gatewayEnding)
+	key := old
+	key.EventKey, key.RequestID, key.APIGroupKey = "of-key", "of-key", ownFingerprint
+	storeUsage(t, handler, []usage.Event{key})
+	if err := handler.people.AddCaller(t.Context(), anaID, ownFingerprint); err != nil {
+		t.Fatal(err)
+	}
+	if list := server.call(admin, http.MethodGet, "/management/people", "", http.StatusOK); !strings.Contains(list, `"has_gateway":false`) || strings.Contains(list, "gateway_email_owner_id") {
+		t.Errorf("before a gateway request the people are %s", list)
+	}
 	storeUsage(t, handler, []usage.Event{old, subject, jane})
 	for _, identity := range []string{"  Ana.Old@Example.com ", "subject: Person-1", "ana.user"} {
 		if !changes(func() { link(anaID, identity, false, http.StatusOK) }) {

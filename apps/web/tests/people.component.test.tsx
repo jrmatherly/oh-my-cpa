@@ -185,6 +185,7 @@ describe('the Claude apps gateway', () => {
     fireEvent.click(within(confirm).getByRole('button', { name: 'Move identity' }));
     await waitFor(() => expect(link).toHaveBeenLastCalledWith('p-3', 'subject:Person-1', true));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(api.getPeople).toHaveBeenCalledTimes(4)); // at first, and after each attempt
   });
 
   it('says what goes on after somebody is disabled or deleted', async () => {
@@ -219,7 +220,7 @@ describe('the Claude apps gateway', () => {
     await screen.findByRole('dialog', { name: 'Move the gateway identity to Jane?' });
     fireEvent.change(field, { target: { value: 'b@example.test' } });
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Move the gateway identity to Jane?' })).toBeNull());
-    expect(link).toHaveBeenCalledTimes(1);
+    expect(link.mock.calls).toEqual([['p-3', 'a@example.test', false]]);
   });
 
   it('takes no other text while the server looks for the owner', async () => {
@@ -231,6 +232,17 @@ describe('the Claude apps gateway', () => {
     expect(field.readOnly).toBe(false);
     fireEvent.keyDown(field, { key: 'Enter' });
     await waitFor(() => expect(field.readOnly).toBe(true));
+  });
+
+  it('shows a refusal without waiting for the list', async () => {
+    vi.spyOn(api, 'linkGatewayIdentity').mockRejectedValue(new Error('the disk is full'));
+    const row = await show(ana, { ...jane, gateway_email_owner_id: undefined });
+    vi.mocked(api.getPeople).mockReturnValue(new Promise(() => undefined));
+    fireEvent.click(within(row).getByRole('button', { name: 'Link gateway identity: Jane' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'a@example.test' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Link' }));
+    expect(await within(dialog).findByText(/the disk is full/)).toBeTruthy();
   });
 
   it('starts in the field and gives the focus back', async () => {

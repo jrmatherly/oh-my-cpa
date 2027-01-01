@@ -26462,7 +26462,7 @@
           "type": "string"
         },
         "is_client_key": {
-          "description": "IsClientKey is false for traffic that reached CPA without a client key,\nwhich CPA labels with a provider or endpoint instead of a fingerprint.",
+          "description": "IsClientKey is true for a gateway caller too. It is false for traffic without\na caller, which CPA labels with a provider or endpoint instead of a fingerprint.",
           "type": "boolean"
         },
         "is_person": {

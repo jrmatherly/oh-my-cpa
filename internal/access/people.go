@@ -64,7 +64,7 @@ type Person struct {
 	Callers []Caller `json:"callers,omitempty"`
 }
 
-// CallerKeys is safe to filter usage by: without one valid key it names one that no record can
+// CallerKeys is safe to filter usage by: without one valid caller it names one that no record can
 // have, because an empty filter would match everybody. It gives the newest 200, because a usage
 // filter refuses more than 256. The gateway callers come last, so that only keys fall out.
 func (p Person) CallerKeys() []string {
@@ -90,7 +90,7 @@ func (p Person) KeyCallers() []Caller {
 	return slices.DeleteFunc(slices.Clone(p.Callers), func(caller Caller) bool { return usage.IsGatewayCaller(caller.Key) })
 }
 
-// HasCaller says whether a key is one of the person's, working or not.
+// HasCaller says whether a caller is one of the person's, for a key also when it no longer works.
 func (p Person) HasCaller(key string) bool {
 	return slices.ContainsFunc(p.Callers, func(caller Caller) bool { return caller.Key == key })
 }
@@ -212,7 +212,7 @@ func (p *People) Person(id string) (Person, bool) {
 	return person, ok
 }
 
-// OwnerOf returns the person a key belongs to.
+// OwnerOf returns the person a caller belongs to.
 func (p *People) OwnerOf(key string) (Person, bool) {
 	for _, person := range *p.byID.Load() {
 		if person.HasCaller(key) {

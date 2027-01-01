@@ -74,15 +74,15 @@ type insightsDims struct {
 	Credentials []insightsCredential `json:"credentials"`
 }
 
-// insightsKey names a client key by its fingerprint. The key itself never leaves
-// the server: the alias is the operator's name for it and the mask the display
-// form its last retained request carried.
+// insightsKey names a caller by its fingerprint. A key itself never leaves the
+// server: the alias is the operator's name for it, or the person behind a gateway
+// caller, and the mask the display form its last retained request carried.
 type insightsKey struct {
 	ID    string `json:"id"`
 	Alias string `json:"alias,omitempty"`
 	Mask  string `json:"mask,omitempty"`
-	// IsClientKey is false for traffic that reached CPA without a client key,
-	// which CPA labels with a provider or endpoint instead of a fingerprint.
+	// IsClientKey is true for a gateway caller too. It is false for traffic without
+	// a caller, which CPA labels with a provider or endpoint instead of a fingerprint.
 	IsClientKey bool `json:"is_client_key"`
 	// IsPerson says that the alias is the name of the person behind a gateway caller.
 	IsPerson bool `json:"is_person,omitempty"`
@@ -588,7 +588,7 @@ func lessCredential(left, right insightsCredential) bool {
 	return left.AuthType < right.AuthType
 }
 
-// dimensions renders the sorted dictionaries, naming each client key.
+// dimensions renders the sorted dictionaries, naming each caller.
 func (dictionary *insightsDictionary) dimensions(ctx context.Context, repo *repository.Repository, nameCallers callerNamer) (insightsDims, error) {
 	sortedStrings := func(values map[string]int) []string {
 		sorted, _ := sortedIndex(values, func(left, right string) bool { return left < right })
