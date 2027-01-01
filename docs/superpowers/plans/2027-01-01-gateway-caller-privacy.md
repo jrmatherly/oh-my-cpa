@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Knowing a person's email opens nothing, and the plugin's guide names limits that hold for everybody who uses the gateway.
+**Goal:** Knowing a person's email opens nothing in CPA or its plugins, and the plugin's guide names limits that hold for everybody who uses the gateway.
 
 **Architecture:** The plugin adds an ending to each caller's name that only a holder of the gateway's secret can compute. The billing plugin keeps treating the name as a key, and now it is one. The console cuts the ending off before it computes the fingerprint, so it needs no secret. Limits, prices and plans need no code: the gateway has its own spend limits, and the guide says how to use them.
 
@@ -12,7 +12,7 @@
 
 **Where:** one branch, `fix/private-caller-name`, and one pull request in `jrmatherly/cpa-gateway-identity`. The console's half is not built yet. It is in Task 4 of the phase plan and cannot share a pull request with another repository.
 
-**Status:** proposed on 2027-01-01. Nothing is built.
+**Status:** the owner settled the design (F5) on 2027-01-01, after tests and a review that attacked it. Nothing is built, and the build waits for the owner.
 
 ## What was found, and what answers it
 
@@ -20,27 +20,35 @@ Measured on 2027-01-01 with CPA v8.1.43, `cpa-key-billing` 1.5.6 (the newest) an
 
 | Finding | Cause | Answer | Evidence |
 | --- | --- | --- | --- |
-| Whoever knows an email reads that person's usage in the billing plugin | It takes the caller's name as a key | The ending (Task 1) | `name.sh`: the email and `subject:<id>` open nothing, and the full name opens no model request. The console files all four callers under the same fingerprints as before |
+| Whoever knows an email reads that person's usage in the billing plugin. Where `allow_api_key_quota_reset` is on, they can also reset the quota of a provider account | It takes the caller's name as a key | The ending (Task 1) | `name.sh`: the email and `subject:<id>` open nothing, and the full name opens no model request. The console files all four callers under the same fingerprints as before |
 | A quota does not hold for somebody without an email when the gateway has a second upstream | The gateway passes a 429 on only with an email. Its documentation says so | The gateway's own spend limits (Task 2). It checks them before it chooses an upstream, by the person's ID | `limits.sh`: with and without an email, 429 and no upstream is asked |
 | Nobody has a limit by default, and a plan needs a first request | The billing plugin knows a caller only after a request | The same spend limits. A default for the organization holds from the first request | `limits.sh`: somebody with a cap of 0 is refused on their first request ever |
 | People see "all upstreams failed" when a model has no price | **Mostly the test itself**, which had no internet. The billing plugin loads prices from models.dev by itself | The guide says what is left: CPA must reach models.dev, and a model that it does not list needs a price by hand (Task 2) | `prices.sh`: five current Claude models had a price on their first request, and a made-up model had none |
 | People look alike on the billing page | It shows the first 6 and last 4 characters | The ending (Task 1) differs for each person | `person.0` to `person.2` show as `person…a12d`, `person…93cb` and `person…6480` |
 
+**The ending helps in one more place.** For some requests CPA sends the provider an ID that it computes from the caller's name alone (`codex_executor_request.go:282` in v8.2.0). With a bare email, somebody who sees the ID can test a guess. With the ending they cannot. `leaves.sh` shows that neither the email, the ID nor the ending itself reaches the provider or comes back to the client.
+
 **Considered and dropped:**
 
 - **Blocking `/v0/resource/plugins/cpa-key-billing/` in the proxy.** Each install must remember it, whoever reaches CPA without the proxy gets around it, and holders of a client key lose their own view.
-- **A name without the email.** The console could not tell whose it is.
-- **A second secret for the names.** The console needs none, and the gateway's secret is enough. The price, measured with `secret.sh`: after a change of the secret, the billing plugin knows each person as somebody new, without their plan and used quota. The console still counts one person.
+- **A name without the email**, such as the keyed hash alone. The console would need the secret to know whose it is, and after a change also each earlier one.
+- **The `Metadata` of CPA's answer to a plugin** as the place for the email. CPA does not put it in the usage record.
+- **A random name for each person.** The plugin would have to store it, and the console to ask for it.
+- **A space in the name.** The billing plugin takes one word as a key, so it would refuse the name today. That rests on one line of somebody else's code, and a guessed email could still be confirmed.
+- **A second secret for the names.** The console needs none, and the gateway's secret is enough. The price, measured with `secret.sh`: after a change of the secret, the billing plugin knows each person as somebody new, without their plan and used quota. The console still counts one person. CPA also starts their sessions and prompt caches again once.
 - **A plugin that refuses people without an email.** The gateway tries the next upstream after a 401 and a 403 too.
 - **A change in the billing plugin.** It is not ours, and for client keys it is right.
 
-**What stays open:** the gateway checks a cap before a request and counts after it. Eight requests at once by one person all passed, and the next one was refused. Without its database the gateway lets requests through, unless `enforcement.fail_closed_on_error` is set.
+**What stays open:** every plugin in CPA can read the headers of a request, and with them the secret and the email (`adapters_interceptors.go:173`). Plugins that record usage get the full name. An operator must trust each plugin with that. The billing plugin keeps the rows of earlier names, so after a leak of the secret its old usage stays readable to whoever has the old one, until its records are deleted.
+
+The gateway checks a cap before a request and counts after it. Eight requests at once by one person all passed, and the next one was refused. Without its database the gateway lets requests through, unless `enforcement.fail_closed_on_error` is set.
 
 ## Global Constraints
 
 - The name is `<person>#<32 lower-case hex digits>`. `<person>` is the email with A to Z in lower case, or `subject:` and the ID, as today.
 - The digits are the first 16 bytes of HMAC-SHA256 with the plugin's secret as the key and `caller`, a zero byte and `<person>` as the message.
 - Each accepted request gets the ending. There is no setting to turn it off.
+- The plugin refuses a secret under 32 characters with a 401 that says so, and only to somebody who sends that secret. It still registers, because CPA without an access provider and without a client key lets everybody in.
 - No new dependency. The plugin logs neither the secret nor a name.
 - The repository is public: made-up people and secrets, and no host name of an install.
 - Commit, push, open the pull request, merge and tag only when the owner says so.
@@ -49,8 +57,9 @@ Measured on 2027-01-01 with CPA v8.1.43, `cpa-key-billing` 1.5.6 (the newest) an
 
 1. An email that holds a `#` itself. The console cuts at the last one. Task 1 tests it here, and Task 4 of the phase plan in the console.
 2. The secret changes. The same person gets another name, and the console must still count both as one. Task 1 tests the first half, and Task 4 of the phase plan the second.
-3. A weak secret. Somebody with the billing plugin's database could try secrets against a known email. The README asks for `openssl rand -hex 32` (Task 2).
+3. A weak secret. Somebody with the billing plugin's database can try about two million secrets a second against a known email, and the secret also lets its holder name anybody. Task 1 refuses a short one.
 4. A console of v1.14.0 or older. It cannot match the person. The README says which version to use (Task 2).
+5. A plugin build without the ending, such as a local `0.1.0` from before this plan, runs beside the billing plugin. Its rows stay open to the bare email. Nobody has such a build but the owner, and none was released. Do not install one.
 
 ---
 
@@ -61,7 +70,7 @@ Measured on 2027-01-01 with CPA v8.1.43, `cpa-key-billing` 1.5.6 (the newest) an
 - Test: `decide_test.go`, `main_test.go`
 
 **Interfaces:**
-- Produces: `func callerName(secret, person string) string`
+- Produces: `func callerName(secret, person string) string` and `const minSecretLength = 32`
 
 - [ ] **Step 1: Write the failing tests.**
 
@@ -80,10 +89,10 @@ func TestCallerName(t *testing.T) {
 }
 ```
 
-In `TestDecide`, each accepted row keeps its person, and the test expects `callerName(c.secret, person)` as the `Principal`. In `TestHandleMethod`, `accepted` becomes a variable with `callerName("s3cret", "jane@example.com")` as the `Principal`. `decide_test.go` needs the import of `strings`.
+In `TestDecide`, the secret `s` becomes `0123456789abcdef0123456789abcdef` wherever a row has it, as the setting or as the token. Each accepted row keeps its person, and the test expects `callerName(c.secret, person)` as the `Principal`. Two rows are new. With a setting and a token of 31 characters and an email, the answer is refused with 401 and `the plugin's secret is shorter than 32 characters`. With that setting and another token, it is declined. In `TestHandleMethod`, the secret becomes one of 32 characters too, and `accepted` becomes a variable with its `callerName` as the `Principal`. `decide_test.go` needs the import of `strings`.
 
 - [ ] **Step 2: Run** `go test ./...`. Expected: it does not compile, `undefined: callerName`.
-- [ ] **Step 3: Implement `callerName`** in `decide.go`, and run the tests again. Expected: `TestCallerName` passes, and `TestDecide` and `TestHandleMethod` fail, because `decide` still gives the bare name. Then use it for both accepted answers of `decide`. Its comment gives the reason: another plugin may take a caller's name as a key, so an email alone must not be one.
+- [ ] **Step 3: Implement `callerName`** in `decide.go`, and run the tests again. Expected: `TestCallerName` passes, and `TestDecide` and `TestHandleMethod` fail, because `decide` still gives the bare name. Then use it for both accepted answers of `decide`, and add the check of the length after the comparison of the secret. The comment of `callerName` gives the reason: another plugin may take a caller's name as a key, so an email alone must not be one.
 - [ ] **Step 4: Run** `go test -race ./...`, `go vet ./...` and `gofmt -l .`. Expected: pass, and no file listed.
 - [ ] **Step 5: Change the README.** After the numbered list in "What it does":
 
@@ -95,7 +104,11 @@ enough. Oh My CPA cuts the ending off again and needs no secret for that.
 
 When you change the secret, each person gets a new ending. Oh My CPA still counts
 them as one person. `cpa-key-billing` does not: it starts again without their plan
-and without the quota they had used.
+and without the quota they had used. Sessions and prompt caches in CPA start again
+once.
+
+Nobody can open their own page in `cpa-key-billing` through the gateway, because
+nobody is told their full name. Oh My CPA shows people their own usage.
 ```
 
 - [ ] **Step 6: Commit** when approved: `fix: make a caller's name impossible to guess`
@@ -131,10 +144,12 @@ reach it. Set a price by hand for a model that models.dev does not list. Send on
 request to each model of your gateway before people use it.
 ```
 
-In "The setting", add that the secret comes from `openssl rand -hex 32`, and that Oh My CPA must be newer than v1.14.0, because that version stores most of the email and cannot match the person.
+In "The setting", add that the secret comes from `openssl rand -hex 32` and that the plugin refuses one under 32 characters, and that Oh My CPA must be newer than v1.14.0, because that version stores most of the email and cannot match the person.
+
+In "What it trusts", replace "Give it to your gateway and CPA alone." with: "Give it to your gateway and CPA alone. Every other plugin in CPA can read the headers of a request, and so this secret and the email. Install only plugins that you trust with both."
 
 - [ ] **Step 2: Build and load-test.** Run `./build.sh 0.1.0`, and `./loadtest.sh` with the amd64 file on v8.1.29 and the arm64 file on v8.1.43 and v8.2.0. Expected: 6, 8 and 8 checks pass.
-- [ ] **Step 3: Repeat the two proofs with the built file**, in `private/gateway-plugin-fix/` of oh-my-cpa: `PLUGIN_ZIP=<the arm64 zip> bash run.sh up`, `bash name.sh`, `bash limits.sh`, `bash step4.sh`, `bash secret.sh` and `bash run.sh down`. Expected: "all as expected" each time. Then `bash prices.sh`, which needs the internet and not the stack. `step4.sh` sends 50 streams as 10 people. The console there is built with the prototype of Task 4 (`decode.go`).
+- [ ] **Step 3: Repeat the two proofs with the built file**, in `private/gateway-plugin-fix/` of oh-my-cpa: `PLUGIN_ZIP=<the arm64 zip> bash run.sh up`, `bash name.sh`, `bash limits.sh`, `bash step4.sh`, `bash secret.sh`, `bash leaves.sh`, `bash short.sh` and `bash run.sh down`. Expected: "all as expected" each time. Then `bash prices.sh`, which needs the internet and not the stack. `step4.sh` sends 50 streams as 10 people. The console there is built with the prototype of Task 4 (`decode.go`).
 - [ ] **Step 4: Commit** when approved: `docs: say where limits hold and how models get a price`
 - [ ] **Step 5: Open the pull request** when approved: `fix: keep a caller's usage private from whoever knows the email`. Its text names the five findings and the answer to each.
 
