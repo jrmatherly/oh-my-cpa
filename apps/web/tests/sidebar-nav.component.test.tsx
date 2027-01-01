@@ -24,7 +24,7 @@ const MODEL_ORDER = [
   'Request Records', 'Logs', 'Audit Trail',
   'Insights', 'Trends', 'Ranking', 'Model Pricing',
   'Plugin Management', 'Plugin Store',
-  'Config', 'OMC Settings', 'System Information',
+  'Gateway Configuration', 'Console Settings', 'System Information',
 ];
 
 const mount = () => renderWithOmc(<SidebarEntriesRow />, { isStrict: true });
@@ -56,11 +56,11 @@ beforeEach(() => {
 });
 
 describe('sidebar layout panel', () => {
-  it('lists rail entries in model order, locks OMC Settings, hides entries, and resets visibility', async () => {
+  it('lists rail entries in model order, locks Console Settings, hides entries, and resets visibility', async () => {
     const { container } = mount();
     const dialog = await openPanel();
     expect(rowOrder(dialog)).toEqual(MODEL_ORDER);
-    const settingsToggle = screen.getByRole('switch', { name: 'OMC Settings' });
+    const settingsToggle = screen.getByRole('switch', { name: 'Console Settings' });
     expect(settingsToggle.hasAttribute('disabled')).toBe(true);
     expect(LOCKED_NAV_KEYS.has('/omc-settings')).toBe(true);
 
@@ -127,7 +127,7 @@ describe('sidebar layout panel', () => {
       { key: 'omc_nav_hidden', value: ['/plugins'] },
       { key: 'omc_nav_order', value: { control: ['/omc-settings', '/config', '/system'], extensions: ['/plugins/store', '/plugins'] } },
     ]));
-    expect(rowOrder(dialog).slice(-2)).toEqual(['OMC Settings', 'System Information']);
+    expect(rowOrder(dialog).slice(-2)).toEqual(['Console Settings', 'System Information']);
     for (const name of ['Show all', 'Reset order']) {
       await waitFor(() => expect((screen.getByRole('button', { name }) as HTMLButtonElement).disabled).toBe(true));
     }

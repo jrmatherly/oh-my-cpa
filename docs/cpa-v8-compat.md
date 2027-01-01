@@ -36,6 +36,10 @@ It recognizes a rejection only by CPA's own texts, `invalid management key` and
 `IP banned due to too many failed attempts`, because a `401` from a proxy or plugin is not
 counted by CPA. Check both texts, and the ban rule, when reviewing a CPA upgrade.
 
+Refreshing the models a plugin registers needs CPA v8.1.42. An older CPA answers
+`/v8/management/plugins/<id>/models/refresh` with an error that the console reports as unsupported, and ignores
+the plugin options of `/v8/management/routing/model-definitions/refresh`. Only an Admin may use either.
+
 Plugin login discovery follows the identifiers declared in the installed-plugin list,
 bounded by the [plugin DTO projection](../internal/api/management_plugin_projection.go).
 On CPA v8.1.29 and later, registered entries in `/v8/management/plugins` also report

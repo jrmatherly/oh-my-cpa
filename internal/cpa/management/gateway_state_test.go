@@ -143,6 +143,30 @@ func TestKeyGuardSendsAWrongKeyOnce(t *testing.T) {
 	}
 }
 
+// A catalog refresh reads its answer itself, so it does not pass through sendAccepting.
+func TestKeyGuardHoldsBackACatalogRefresh(t *testing.T) {
+	var refreshes atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.Method == http.MethodGet {
+			writer.Header().Set("Content-Type", "application/json")
+			_, _ = writer.Write([]byte("8"))
+			return
+		}
+		refreshes.Add(1)
+		http.Error(writer, `{"error":"invalid management key"}`, http.StatusUnauthorized)
+	}))
+	defer server.Close()
+	client := guardTestClient(t, server.URL, NewGatewayState(), time.Second)
+	for range 3 {
+		if _, _, err := client.RefreshModelCatalogs(context.Background()); err == nil {
+			t.Fatal("a rejected key refreshed the catalogs")
+		}
+	}
+	if got := refreshes.Load(); got != 1 {
+		t.Errorf("the rejected key was sent %d times, want 1", got)
+	}
+}
+
 // A catalog refresh accepts CPA's 502 as an answer, but a proxy sends the same status.
 func TestKeyGuardDoesNotTrustAnAcceptedServerError(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {

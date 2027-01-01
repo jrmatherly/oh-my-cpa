@@ -6307,7 +6307,10 @@
             "CookieAuth": []
           }
         ],
-        "description": "Trigger CPA model catalog refresh and update local model provenance cache.",
+        "description": "Trigger CPA model catalog refresh (optionally including runtime plugin model registrations on CPA v8.1.42+) and update local model provenance cache.",
+        "consumes": [
+          "application/json"
+        ],
         "produces": [
           "application/json"
         ],
@@ -6315,6 +6318,16 @@
           "ModelSquare"
         ],
         "summary": "Refresh Model Square upstream catalogs",
+        "parameters": [
+          {
+            "description": "Optional plugin model refresh options",
+            "name": "body",
+            "in": "body",
+            "schema": {
+              "$ref": "#/definitions/api.modelCatalogRefreshRequest"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
@@ -6322,8 +6335,44 @@
               "$ref": "#/definitions/api.modelCatalogRefreshDTO"
             }
           },
+          "400": {
+            "description": "Bad Request",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
           "401": {
             "description": "Unauthorized",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "413": {
+            "description": "Request Entity Too Large",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
             "schema": {
               "$ref": "#/definitions/api.ErrorResponseDTO"
             }
@@ -6344,6 +6393,12 @@
             "description": "Bad Gateway",
             "schema": {
               "$ref": "#/definitions/api.ModelCatalogRefreshErrorResponseDTO"
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
             }
           }
         }
@@ -8001,6 +8056,94 @@
         }
       }
     },
+    "/v1/management/plugins/{id}/models/refresh": {
+      "post": {
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "description": "Re-register static and per-auth models for a running CPA plugin without editing config.yaml.",
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "Plugins"
+        ],
+        "summary": "Refresh a plugin's model registrations",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "Plugin ID",
+            "name": "id",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/api.RefreshPluginModelsResponseDTO"
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "501": {
+            "description": "Not Implemented",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          }
+        }
+      }
+    },
     "/v1/management/providers": {
       "get": {
         "security": [
@@ -9071,6 +9214,49 @@
           },
           "502": {
             "description": "Bad Gateway",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          }
+        }
+      }
+    },
+    "/v1/management/quota/ledger": {
+      "get": {
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "description": "Return per-credential, per-window cycle valuations (per 1%, full window, used, and archived unused value) for cross-subscription comparison without issuing upstream quota requests.",
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "Quota"
+        ],
+        "summary": "Get subscription quota value ledger",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/api.QuotaLedgerFleetResponseDTO"
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
             "schema": {
               "$ref": "#/definitions/api.ErrorResponseDTO"
             }
@@ -19325,6 +19511,15 @@
         },
         "ok": {
           "type": "boolean"
+        },
+        "plugin_error_code": {
+          "type": "string"
+        },
+        "plugins": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/api.PluginModelRefreshResultDTO"
+          }
         }
       }
     },
@@ -20289,6 +20484,20 @@
         },
         "version": {
           "type": "string"
+        }
+      }
+    },
+    "api.PluginModelRefreshResultDTO": {
+      "type": "object",
+      "properties": {
+        "plugin_id": {
+          "type": "string"
+        },
+        "refreshed_auths": {
+          "type": "integer"
+        },
+        "registered_models": {
+          "type": "integer"
         }
       }
     },
@@ -21321,8 +21530,20 @@
         "current": {
           "$ref": "#/definitions/api.capacityCycleDTO"
         },
+        "cycles": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/api.QuotaCycleLedgerEntryDTO"
+          }
+        },
         "previous": {
           "$ref": "#/definitions/api.capacityCycleDTO"
+        },
+        "retained_cycle_limit": {
+          "type": "integer"
+        },
+        "summary": {
+          "$ref": "#/definitions/api.QuotaCycleHistorySummaryDTO"
         },
         "window_id": {
           "type": "string"
@@ -21337,6 +21558,199 @@
         },
         "status": {
           "type": "string"
+        }
+      }
+    },
+    "api.QuotaCycleHistorySummaryDTO": {
+      "type": "object",
+      "properties": {
+        "avg_unused_percent": {
+          "type": "number"
+        },
+        "avg_used_percent": {
+          "type": "number"
+        },
+        "completed_cycles": {
+          "type": "integer"
+        },
+        "estimable_cycles": {
+          "type": "integer"
+        },
+        "has_partial_cost": {
+          "type": "boolean"
+        },
+        "total_full_cost_nanos": {
+          "type": "integer"
+        },
+        "total_used_cost_nanos": {
+          "type": "integer"
+        },
+        "total_used_requests": {
+          "type": "integer"
+        },
+        "total_used_tokens": {
+          "type": "integer"
+        },
+        "total_wasted_cost_nanos": {
+          "type": "integer"
+        },
+        "total_wasted_tokens": {
+          "type": "integer"
+        }
+      }
+    },
+    "api.QuotaCycleIntervalDTO": {
+      "type": "object",
+      "properties": {
+        "cost_nanos": {
+          "type": "integer"
+        },
+        "delta_percent": {
+          "type": "number"
+        },
+        "from_ms": {
+          "type": "integer"
+        },
+        "from_percent": {
+          "type": "number"
+        },
+        "is_coarse_jump": {
+          "type": "boolean"
+        },
+        "is_from_cycle_start": {
+          "type": "boolean"
+        },
+        "is_mid_cycle_reset": {
+          "type": "boolean"
+        },
+        "is_unattributed": {
+          "type": "boolean"
+        },
+        "per_percent": {
+          "$ref": "#/definitions/api.QuotaCycleUnitValueDTO"
+        },
+        "priced_requests": {
+          "type": "integer"
+        },
+        "requests": {
+          "type": "integer"
+        },
+        "to_ms": {
+          "type": "integer"
+        },
+        "to_percent": {
+          "type": "number"
+        },
+        "tokens": {
+          "type": "integer"
+        }
+      }
+    },
+    "api.QuotaCycleLedgerEntryDTO": {
+      "type": "object",
+      "properties": {
+        "attributed_percent": {
+          "type": "number"
+        },
+        "confidence": {
+          "type": "string"
+        },
+        "first_observed_at_ms": {
+          "type": "integer"
+        },
+        "from_ms": {
+          "type": "integer"
+        },
+        "full_value": {
+          "$ref": "#/definitions/api.QuotaCycleValueTotalsDTO"
+        },
+        "intervals": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/api.QuotaCycleIntervalDTO"
+          }
+        },
+        "is_current": {
+          "type": "boolean"
+        },
+        "last_observed_at_ms": {
+          "type": "integer"
+        },
+        "per_percent": {
+          "$ref": "#/definitions/api.QuotaCycleUnitValueDTO"
+        },
+        "period_hours": {
+          "type": "number"
+        },
+        "plan_tier": {
+          "type": "string"
+        },
+        "plan_type": {
+          "type": "string"
+        },
+        "reset_at_ms": {
+          "type": "integer"
+        },
+        "sample_count": {
+          "type": "integer"
+        },
+        "unattributed_percent": {
+          "type": "number"
+        },
+        "uncertainty_reasons": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "unused_percent": {
+          "type": "number"
+        },
+        "usage": {
+          "$ref": "#/definitions/api.QuotaWindowUsageDTO"
+        },
+        "used_percent": {
+          "type": "number"
+        },
+        "wasted": {
+          "$ref": "#/definitions/api.QuotaCycleValueTotalsDTO"
+        }
+      }
+    },
+    "api.QuotaCycleUnitValueDTO": {
+      "type": "object",
+      "properties": {
+        "cost_nanos": {
+          "type": "number"
+        },
+        "is_partial_cost": {
+          "type": "boolean"
+        },
+        "requests": {
+          "type": "number"
+        },
+        "tokens": {
+          "type": "number"
+        }
+      }
+    },
+    "api.QuotaCycleValueTotalsDTO": {
+      "type": "object",
+      "properties": {
+        "basis": {
+          "type": "string"
+        },
+        "cost_nanos": {
+          "type": "integer"
+        },
+        "is_partial_cost": {
+          "type": "boolean"
+        },
+        "requests": {
+          "type": "integer"
+        },
+        "tokens": {
+          "type": "integer"
         }
       }
     },
@@ -21452,6 +21866,108 @@
           "items": {
             "$ref": "#/definitions/quota.QuotaWindow"
           }
+        }
+      }
+    },
+    "api.QuotaLedgerFleetItemDTO": {
+      "type": "object",
+      "properties": {
+        "account_label": {
+          "type": "string"
+        },
+        "auth_index": {
+          "type": "string"
+        },
+        "current": {
+          "$ref": "#/definitions/api.QuotaCycleLedgerEntryDTO"
+        },
+        "disabled": {
+          "type": "boolean"
+        },
+        "display_name": {
+          "type": "string"
+        },
+        "history_summary": {
+          "$ref": "#/definitions/api.QuotaCycleHistorySummaryDTO"
+        },
+        "latest_completed": {
+          "$ref": "#/definitions/api.QuotaCycleLedgerEntryDTO"
+        },
+        "oauth_provider": {
+          "type": "string"
+        },
+        "period_hours": {
+          "type": "number"
+        },
+        "plan_label": {
+          "type": "string"
+        },
+        "plan_tier": {
+          "type": "string"
+        },
+        "plan_type": {
+          "type": "string"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "window_id": {
+          "type": "string"
+        },
+        "window_kind": {
+          "type": "string"
+        },
+        "window_label": {
+          "type": "string"
+        },
+        "window_model": {
+          "type": "string"
+        },
+        "window_model_families": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "window_scope": {
+          "type": "string"
+        }
+      }
+    },
+    "api.QuotaLedgerFleetResponseDTO": {
+      "type": "object",
+      "properties": {
+        "as_of_ms": {
+          "type": "integer"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/api.QuotaLedgerFleetItemDTO"
+          }
+        },
+        "retained_cycle_limit": {
+          "type": "integer"
+        },
+        "summary": {
+          "$ref": "#/definitions/api.QuotaLedgerFleetSummaryDTO"
+        }
+      }
+    },
+    "api.QuotaLedgerFleetSummaryDTO": {
+      "type": "object",
+      "properties": {
+        "completed_used_cost_nanos": {
+          "type": "integer"
+        },
+        "completed_wasted_cost_nanos": {
+          "type": "integer"
+        },
+        "has_partial_cost": {
+          "type": "boolean"
+        },
+        "total_windows": {
+          "type": "integer"
         }
       }
     },
@@ -21573,6 +22089,38 @@
         },
         "source": {
           "type": "string"
+        }
+      }
+    },
+    "api.QuotaWindowUsageDTO": {
+      "type": "object",
+      "properties": {
+        "cache_rate": {
+          "type": "number"
+        },
+        "cached_tokens": {
+          "type": "integer"
+        },
+        "cost_nanos": {
+          "type": "integer"
+        },
+        "from_ms": {
+          "type": "integer"
+        },
+        "priced_requests": {
+          "type": "integer"
+        },
+        "prompt_tokens": {
+          "type": "integer"
+        },
+        "requests": {
+          "type": "integer"
+        },
+        "to_ms": {
+          "type": "integer"
+        },
+        "tokens": {
+          "type": "integer"
         }
       }
     },
@@ -21835,6 +22383,23 @@
         },
         "reporting_enabled": {
           "type": "boolean"
+        }
+      }
+    },
+    "api.RefreshPluginModelsResponseDTO": {
+      "type": "object",
+      "properties": {
+        "plugin_id": {
+          "type": "string"
+        },
+        "refreshed_auths": {
+          "type": "integer"
+        },
+        "registered_models": {
+          "type": "integer"
+        },
+        "status": {
+          "type": "string"
         }
       }
     },
@@ -26503,6 +27068,26 @@
         },
         "ok": {
           "type": "boolean"
+        },
+        "plugin_error_code": {
+          "type": "string"
+        },
+        "plugins": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/api.PluginModelRefreshResultDTO"
+          }
+        }
+      }
+    },
+    "api.modelCatalogRefreshRequest": {
+      "type": "object",
+      "properties": {
+        "include_plugins": {
+          "type": "boolean"
+        },
+        "plugin_id": {
+          "type": "string"
         }
       }
     },

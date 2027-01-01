@@ -458,7 +458,8 @@ export const ApiKeysPage: React.FC = () => {
       )}
       {keyMutation.isPending && (
         <span className={styles['saving']} role="status">
-          <SyncOutlined spin /> {t('keys.applying')}
+          <SyncOutlined spin />
+          <span className="glyph-label">{t('keys.applying')}</span>
         </span>
       )}
     </SummaryStrip>

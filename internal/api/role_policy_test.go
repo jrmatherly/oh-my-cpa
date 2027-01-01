@@ -195,6 +195,32 @@ func TestOnlyAnAdminChangesWhereACredentialSends(t *testing.T) {
 	}
 }
 
+func TestOnlyAnAdminRefreshesPluginModels(t *testing.T) {
+	t.Parallel()
+	handler := demoHandler(t, "")
+	for _, probe := range []struct {
+		role   access.Role
+		body   string
+		status int
+	}{
+		{access.RoleOperator, `{"include_plugins":true}`, http.StatusForbidden},
+		{access.RoleOperator, `{"plugin_id":"logger"}`, http.StatusForbidden},
+		// Past the role check: this handler has no CPA.
+		{access.RoleOperator, ``, http.StatusServiceUnavailable},
+		{access.RoleOperator, `{"include_plugins":false}`, http.StatusServiceUnavailable},
+		{access.RoleAdmin, `{"include_plugins":true}`, http.StatusServiceUnavailable},
+		{access.RoleAdmin, `{"plugin_id":"logger"}`, http.StatusServiceUnavailable},
+	} {
+		request := httptest.NewRequest(http.MethodPost, "/api/v1/management/model-square/refresh-catalogs", strings.NewReader(probe.body))
+		request = request.WithContext(access.WithActor(request.Context(), access.Actor{Kind: access.KindPerson, ID: "p-1", Role: probe.role}))
+		recorder := httptest.NewRecorder()
+		handler.refreshModelSquareCatalogs(recorder, request)
+		if recorder.Code != probe.status || isRoleForbidden(recorder) != (probe.status == http.StatusForbidden) {
+			t.Errorf("%s %s = %d %s, want %d", probe.role, probe.body, recorder.Code, recorder.Body, probe.status)
+		}
+	}
+}
+
 // peopleHandler is an ordinary install: the demo signs every visitor in.
 func peopleHandler(t *testing.T) *Handler {
 	t.Helper()

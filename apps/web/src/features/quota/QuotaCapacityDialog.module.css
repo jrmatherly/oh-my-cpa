@@ -33,6 +33,8 @@
 /* Period switcher above the three cards when a quota family has sibling windows. */
 .cycle-bar {
   display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   align-items: center;
   margin-block-end: 12px;
 }
@@ -252,11 +254,6 @@
   color: var(--capacity-quiet-color);
   font-size: var(--text-caption);
   line-height: 20px;
-}
-
-.note-glyph {
-  flex: none;
-  margin-block-start: 4px;
 }
 
 /* A phone reads the dialog top to bottom, so the forecast - what the dialog is opened for - leads,
