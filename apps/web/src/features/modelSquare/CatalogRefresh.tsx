@@ -10,8 +10,8 @@ import { isModelCatalogRefreshResult, type ModelCatalogRefreshOutcome, type Mode
 import { joinPhrases } from '../../shared/utils/format';
 
 /**
- * The page's one refresh: has CPA fetch its model catalogs and runtime plugin registrations,
- * then re-reads everything they feed.
+ * The page's one refresh: has CPA fetch its model catalogs and, for an Admin, the models
+ * that plugins register, then re-reads everything they feed.
  *
  * CPA decides which catalogs it refreshes and which its configuration skips, so the report names
  * a catalog only when its outcome needs the operator's attention: a failure, or a skip beside a

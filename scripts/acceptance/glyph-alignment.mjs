@@ -245,6 +245,8 @@ export async function auditGlyphAlignment(page) {
       for (let i = 0; i < visibleChildren.length; i += 1) {
         const glyph = visibleChildren[i];
         if (!isGlyph(glyph)) continue;
+        // It points at the whole record, whose cells may hold two lines.
+        if (glyph.classList.contains('request-chevron')) continue;
         const glyphBox = getGlyphBox(glyph);
         if (glyphBox.width <= 0 || glyphBox.height <= 0 || glyphBox.width > 24 || glyphBox.height > 24) continue;
         const adjacent = [visibleChildren[i + 1], visibleChildren[i - 1]].filter(

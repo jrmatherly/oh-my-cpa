@@ -55,7 +55,7 @@ and the page lists up to 20 of the groups that the provider sent.
 | Audit trail | Read and export | Read | Read and export |
 | People | Disable, delete, and revoke their keys | No | Read |
 | Console Settings, which apply to the whole install | Everything | All but updates, plugins, network and data retention | No |
-| Agent, Playground, logs, plugins, CPA configuration, backups, updates, joining the usage ranking | Yes | No | No |
+| Agent, Playground, logs, plugins, Gateway Configuration, backups, updates, joining the usage ranking | Yes | No | No |
 
 A fourth role, **User**, sees nothing in this table. Users have one page, described
 [below](#users-their-own-usage-and-keys).
