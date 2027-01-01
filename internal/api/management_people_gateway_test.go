@@ -72,7 +72,7 @@ func TestLinkGatewayIdentity(t *testing.T) {
 		t.Errorf("the list holds a fingerprint: %s", list)
 	}
 
-	for _, identity := range []string{"", "  ", "subject:", " subject: ", "SUBJECT:"} {
+	for _, identity := range []string{"", "  ", "subject:", " subject: ", "SUBJECT:", "Subject:AbC"} {
 		link(anaID, identity, false, http.StatusBadRequest)
 	}
 	link("unknown", "x@example.com", false, http.StatusNotFound)
@@ -204,5 +204,15 @@ func TestAGatewayCallerIsNoClientKey(t *testing.T) {
 	reply := server.call(admin, http.MethodPut, "/management/client-key-owners", fmt.Sprintf(`{"key_fingerprint":%q,"person_id":""}`, jane.APIGroupKey), http.StatusConflict)
 	if owner, _ := handler.people.OwnerOf(jane.APIGroupKey); owner.ID != janeID || !strings.Contains(reply, `"code":"key_missing"`) {
 		t.Errorf("the owner is %+v after %s", owner, reply)
+	}
+	// An event would show an Operator whose caller it is.
+	events, err := handler.repo.ListAuditEvents(t.Context(), 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, event := range events {
+		if event.Action == "client_key.assign" {
+			t.Errorf("the refusal left %+v", event)
+		}
 	}
 }

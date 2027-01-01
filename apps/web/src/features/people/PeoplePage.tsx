@@ -73,6 +73,7 @@ export const PeoplePage: React.FC = () => {
           <ConfirmMove
             name={nameOf(person)}
             ownerName={nameOfID(ownerID)}
+            identity={person.email ?? ''}
             disabled={change.isPending}
             onConfirm={() => confirmChange(() => api.linkGatewayIdentity(person.id, person.email ?? '', true))}
           >
@@ -108,6 +109,9 @@ export const PeoplePage: React.FC = () => {
     );
   };
 
+  const gatewayColumns: ColumnsType<Person> = [
+    { key: 'gateway', title: <span className="whitespace-normal">{t('people.col_gateway')}</span>, width: 110, render: (_, person) => <span className="tabular-nums">{person.gateway_identities}</span> },
+  ];
   const columns: ColumnsType<Person> = [
     { key: 'name', title: t('people.col_name'), render: (_, person) => nameOf(person) },
     { key: 'email', title: t('people.col_email'), render: (_, person) => emailCell(person) },
@@ -127,7 +131,7 @@ export const PeoplePage: React.FC = () => {
       ),
     },
     { key: 'keys', title: t('people.col_keys'), width: 260, render: (_, person) => keysCell(person) },
-    ...(hasGateway ? [{ key: 'gateway', title: <span className="whitespace-normal">{t('people.col_gateway')}</span>, width: 110, render: (_: unknown, person: Person) => <span className="tabular-nums">{person.gateway_identities}</span> }] satisfies ColumnsType<Person> : []),
+    ...(hasGateway ? gatewayColumns : []),
   ];
   const actionColumns: ColumnsType<Person> = [
     {

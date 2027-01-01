@@ -10,15 +10,16 @@ import { useT } from '../../shared/i18n';
 interface ConfirmMoveProps extends Pick<ConfirmActionProps, 'open' | 'onOpenChange' | 'disabled' | 'onConfirm' | 'children'> {
   name: string;
   ownerName: string;
+  identity: string;
 }
 
 /** Asks before a gateway identity goes from its owner to somebody else. */
-export const ConfirmMove: React.FC<ConfirmMoveProps> = ({ name, ownerName, ...props }) => {
+export const ConfirmMove: React.FC<ConfirmMoveProps> = ({ name, ownerName, identity, ...props }) => {
   const t = useT();
   return (
     <ConfirmAction
       title={t('people.move_title', { name })}
-      description={<><p>{t('people.move_owner', { name: ownerName })}</p><p>{t('people.move_past', { name })}</p></>}
+      description={<><p>{t('people.move_owner', { name: ownerName, identity })}</p><p>{t('people.move_past', { name })}</p></>}
       confirmLabel={t('people.move')}
       {...props}
     />
@@ -72,6 +73,7 @@ export const LinkGatewayModal: React.FC<LinkGatewayModalProps> = ({ name, nameOf
           <ConfirmMove
             name={name}
             ownerName={nameOfID(ownerID)}
+            identity={identity.trim()}
             open={ownerID !== ''}
             onOpenChange={(isOpen) => (isOpen ? void link(false) : setOwnerID(''))}
             onConfirm={() => link(true)}
@@ -85,6 +87,8 @@ export const LinkGatewayModal: React.FC<LinkGatewayModalProps> = ({ name, nameOf
         <Input
           id="gateway-identity"
           value={identity}
+          // The answer is about the text that was sent.
+          readOnly={isSaving}
           ref={inputRef}
           autoCapitalize="off"
           autoComplete="off"

@@ -577,15 +577,3 @@ func TestLinkGateway(t *testing.T) {
 		wantOwner(t, people, "hmac:gateway:jane", johnID)
 	})
 }
-
-func TestRemoveCallerLeavesAGatewayCaller(t *testing.T) {
-	t.Parallel()
-	people := newPeopleFixture(t)
-	stored := people.signInWith(jane, "hmac:gateway:jane")
-	if err := people.RemoveCaller(t.Context(), "hmac:gateway:jane"); !errors.Is(err, ErrCallerInvalid) {
-		t.Errorf("error %v", err)
-	}
-	if owner, _ := people.OwnerOf("hmac:gateway:jane"); owner.ID != stored.ID {
-		t.Errorf("the owner is %+v", owner)
-	}
-}

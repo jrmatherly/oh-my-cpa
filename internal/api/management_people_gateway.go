@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"net/http"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/usage"
@@ -47,7 +48,10 @@ func (h *Handler) linkGatewayIdentity(writer http.ResponseWriter, request *http.
 	if err := decodeManagementJSON(writer, request, managementClientKeyBodyLimit, &input); err != nil {
 		return
 	}
-	if name := usage.GatewayCallerName(input.Identity); name == "" || name == "subject:" {
+	name := usage.GatewayCallerName(input.Identity)
+	isSubject := strings.HasPrefix(strings.TrimSpace(input.Identity), "subject:")
+	// `Subject:AbC` would become the subject abc, whom nobody sends.
+	if name == "" || name == "subject:" || (strings.HasPrefix(name, "subject:") && !isSubject) {
 		writeError(writer, http.StatusBadRequest, "identity must be an email, or subject: and an ID")
 		return
 	}

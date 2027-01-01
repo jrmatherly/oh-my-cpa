@@ -290,17 +290,13 @@ func (p Person) without(key string) Person {
 	return p
 }
 
-// RemoveCaller leaves a key without an owner. It does nothing for a key that has none, and refuses
-// a gateway caller, which only LinkGateway moves.
+// RemoveCaller leaves a key without an owner. It does nothing for a key that has none.
 func (p *People) RemoveCaller(ctx context.Context, key string) error {
 	p.writers.Lock()
 	defer p.writers.Unlock()
 	person, ok := p.OwnerOf(key)
 	if !ok {
 		return nil
-	}
-	if usage.IsGatewayCaller(key) {
-		return ErrCallerInvalid
 	}
 	return p.put(ctx, person.without(key))
 }

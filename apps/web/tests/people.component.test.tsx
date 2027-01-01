@@ -133,8 +133,8 @@ describe('the Claude apps gateway', () => {
     renderWithOmc(<PeoplePage />);
     return (await screen.findByText(people[people.length - 1].name!)).closest('tr')!;
   };
-  const expectMoveText = (dialog: HTMLElement) => {
-    expect(dialog.textContent).toContain('Ana no longer sees the requests of this identity');
+  const expectMoveText = (dialog: HTMLElement, identity: string) => {
+    expect(dialog.textContent).toContain(`Ana no longer sees the requests of ${identity}`);
     expect(dialog.textContent).toContain('All past requests move to Jane too');
   };
 
@@ -145,7 +145,7 @@ describe('the Claude apps gateway', () => {
     expect(row.textContent).toContain('Email linked to Ana');
     fireEvent.click(within(row).getByRole('button', { name: 'Move identity: Jane' }));
     const dialog = await screen.findByRole('dialog', { name: 'Move the gateway identity to Jane?' });
-    expectMoveText(dialog);
+    expectMoveText(dialog, 'jane@example.test');
     expect(link).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Move identity' }));
     await waitFor(() => expect(link).toHaveBeenCalledWith('p-3', 'jane@example.test', true));
@@ -179,7 +179,7 @@ describe('the Claude apps gateway', () => {
     await waitFor(() => expect(submit.disabled).toBe(false));
     fireEvent.click(submit);
     const confirm = await screen.findByRole('dialog', { name: 'Move the gateway identity to Jane?' });
-    expectMoveText(confirm);
+    expectMoveText(confirm, 'subject:Person-1');
     expect(field.value).toBe('subject:Person-1');
     expect(link.mock.calls).toEqual([['p-3', 'subject:Person-1', false], ['p-3', 'subject:Person-1', false]]);
     fireEvent.click(within(confirm).getByRole('button', { name: 'Move identity' }));
@@ -220,6 +220,17 @@ describe('the Claude apps gateway', () => {
     fireEvent.change(field, { target: { value: 'b@example.test' } });
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Move the gateway identity to Jane?' })).toBeNull());
     expect(link).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes no other text while the server looks for the owner', async () => {
+    vi.spyOn(api, 'linkGatewayIdentity').mockReturnValue(new Promise(() => undefined));
+    const row = await show(ana, { ...jane, gateway_email_owner_id: undefined });
+    fireEvent.click(within(row).getByRole('button', { name: 'Link gateway identity: Jane' }));
+    const field = within(await screen.findByRole('dialog')).getByRole('textbox') as HTMLInputElement;
+    fireEvent.change(field, { target: { value: 'a@example.test' } });
+    expect(field.readOnly).toBe(false);
+    fireEvent.keyDown(field, { key: 'Enter' });
+    await waitFor(() => expect(field.readOnly).toBe(true));
   });
 
   it('starts in the field and gives the focus back', async () => {

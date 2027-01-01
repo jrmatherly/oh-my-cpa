@@ -10,6 +10,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/access"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/operations"
+	"github.com/oh-my-cpa/oh-my-cpa/internal/usage"
 )
 
 // PersonDTO is somebody who signed in with a company account. The issuer and the subject stay here.
@@ -276,6 +277,11 @@ func (h *Handler) putClientKeyOwner(writer http.ResponseWriter, request *http.Re
 		writeError(writer, http.StatusBadRequest, "key_fingerprint is required")
 		return
 	}
+	if usage.IsGatewayCaller(input.KeyFingerprint) {
+		// Before the audit event, which would show an Operator whose caller it is.
+		writeErrorCode(writer, http.StatusConflict, "key_missing", "CPA has no such key")
+		return
+	}
 	details := map[string]any{"person_id": input.PersonID}
 	if owner, isOwned := h.people.OwnerOf(input.KeyFingerprint); isOwned {
 		details["previous_person_id"] = owner.ID
@@ -324,7 +330,7 @@ func (h *Handler) changeAudited(writer http.ResponseWriter, request *http.Reques
 		writeError(writer, http.StatusNotFound, "the person is not known")
 	case errors.Is(err, access.ErrCallerOwned):
 		writeErrorCode(writer, http.StatusConflict, "key_owned", "the key already belongs to somebody")
-	case errors.Is(err, operations.ErrOwnKeyMissing), errors.Is(err, access.ErrCallerInvalid):
+	case errors.Is(err, operations.ErrOwnKeyMissing):
 		writeErrorCode(writer, http.StatusConflict, "key_missing", "CPA has no such key")
 	case errors.Is(err, access.ErrPersonDisabled), errors.Is(err, access.ErrNoRole):
 		writeErrorCode(writer, http.StatusConflict, "person_inactive", "the person is disabled or has no role")

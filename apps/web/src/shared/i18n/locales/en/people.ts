@@ -28,7 +28,7 @@ export default {
   'people.email_owned': 'Email linked to {name}',
   'people.move': 'Move identity',
   'people.move_title': 'Move the gateway identity to {name}?',
-  'people.move_owner': '{name} no longer sees the requests of this identity.',
+  'people.move_owner': '{name} no longer sees the requests of {identity}.',
   'people.move_past': 'All past requests move to {name} too.',
   'people.link': 'Link gateway identity',
   'people.link_title': 'Link a gateway identity to {name}',

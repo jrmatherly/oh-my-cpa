@@ -56,6 +56,8 @@ Read in the code and the documentation:
 - **A gateway caller has a fingerprint of its own kind**, `hmac:gateway:` and the digits, under another purpose than a client key. The first build gave both the same kind and marked the gateway callers of a person. The review of 2027-01-01 showed what that allows: somebody who can set their own email claim names a client key there, reads its usage, can revoke it, and it outlives them. Now no email can name a key. Nothing needs a mark either, so a downgrade loses nothing, and one look at an index tells whether the install has gateway requests. A filter for an email as text finds no gateway request any more, so F2 hides more than it says.
 - **The People page speaks of the gateway only when the kept requests hold one of it** (`has_gateway`). Every email counts as an identity, and an install without the plugin must notice nothing.
 - **An Operator does not see the caller in the audit event of a link**, because the event names the person.
+- **The agent can still join a link by hand to a name.** An Admin who lets it read the audit log by a database query gets the caller and the person's ID from one event and the name from another. Nothing hands it a name unasked, and hiding the details of audit events would take all of them from the agent. The same holds for the keys of people since phase 5.
+- **The event of a sign-in says `gateway_linked` without a gateway too**, because the link is made there.
 - **Disabling a person does not stop their gateway requests.** Only the sign-in provider or Lockkeep can. The dialog and the guide say so.
 
 ## Global Constraints
@@ -100,7 +102,7 @@ Read in the code and the documentation:
 | --- | --- | --- |
 | Plugin repository | 1 to 3 | Done |
 | Plugin repository | The plan `2027-01-01-gateway-caller-privacy.md` | Done |
-| Pull request A | 4 to 7 | `feat(usage): show whose requests come through the gateway`, `feat`, `full-ci` |
+| Pull request A | 4 to 7 | `feat(usage): show whose requests come through the Claude apps gateway`, `feat`, `full-ci` |
 | Pull request B | 8 | `docs: explain the Claude apps gateway`, `docs` |
 | After a release of the console with A and B | The plugin's first release, `v0.1.0`, then 9 | The owner's install |
 
@@ -193,7 +195,7 @@ The table below is what was built first. The plan for F5 adds the ending to each
 **Interfaces:**
 - Produces: `func GatewayCallerName(identity string) string`, `func withoutEnding(payload Payload) string` and `func callerMask(payload Payload, groupKey string) string`. `withoutEnding` gives the API key without `#` and 32 lower-case hex digits at its end, and only for an access provider that starts with `plugin:` and ends with `:gateway`. It cuts once and never in a loop, because an email can itself end like somebody else's whole name. `DecodeEventWithFingerprinter` uses it before the fingerprint. The mask goes by the prefix `plugin:` of the access provider and not by this plugin's ID, because a library that somebody renames gets another ID.
 
-- [x] **Step 1: Write the failing tests.** `TestWithoutEnding`: `jane@x.com#` and 32 hex digits give the same fingerprint as `jane@x.com`, also with other digits, because the secret can change. `a#b@x.com` and its ending give `a#b@x.com`. A caller without an ending, one with 31 digits, one whose 32 characters are not all lower-case hex, and a client key that looks like a name with an ending (`config-inline`) stay as they are. `TestGatewayCallerName`: ` Jane@X.com ` gives `jane@x.com`, `subject:AbC` stays `subject:AbC`, and spaces alone give an empty text. `\u212aate@x.com`, which starts with the Kelvin sign, keeps it. Only an email is changed to lower case, because a subject can differ in case. `TestPluginCallerMask`: a payload with the API key `jane.doe@example.com` and the access provider `plugin:gateway-identity:gateway` gives an event whose `APIKeyMask` is `plugin••••••••` and the first 4 characters after `hmac:` of its `APIGroupKey`. The encoded event contains neither `jane` nor `example`, and with an ending none of its digits. `plugin:renamed:gateway` gives the same. The same API key with `config-inline` keeps `security.MaskSecret`.
+- [x] **Step 1: Write the failing tests.** `TestWithoutEnding`: `jane@x.com#` and 32 hex digits give the same fingerprint as `jane@x.com`, also with other digits, because the secret can change. `a#b@x.com` and its ending give `a#b@x.com`. A caller without an ending, one with 31 digits, one whose 32 characters are not all lower-case hex, and a client key that looks like a name with an ending (`config-inline`) stay as they are. `TestGatewayCallerName`: ` Jane@X.com ` gives `jane@x.com`, `subject:AbC` stays `subject:AbC`, and spaces alone give an empty text. `\u212aate@x.com`, which starts with the Kelvin sign, keeps it. Only an email is changed to lower case, because a subject can differ in case. `TestPluginCallerMask`: a payload with the API key `jane.doe@example.com` and the access provider `plugin:gateway-identity:gateway` gives an event whose `APIKeyMask` is `plugin••••••••` and the first 4 characters after `hmac:gateway:` of its `APIGroupKey`. The encoded event contains neither `jane` nor `example`, and with an ending none of its digits. `plugin:renamed:gateway` gives the same. The same API key with `config-inline` keeps `security.MaskSecret`.
 - [x] **Step 2: Run** `go test -short ./internal/usage -run 'WithoutEnding|GatewayCaller|PluginCaller'`. Expected: FAIL.
 - [x] **Step 3: Implement.** Without a fingerprint, the mask is `plugin••••••••`. `security.IsMask` and `boundedMask` already accept both forms.
 - [x] **Step 4: Add a repository test** that stores such an event and reads the same mask back, then run `go test -short ./internal/usage ./internal/repository`. Expected: pass.
@@ -215,9 +217,9 @@ The table below is what was built first. The plan for F5 adds the ending to each
   - `func (s *Service) GatewayCallerID(identity string) (string, error)` in `internal/operations`
 
 - [x] **Step 1: Write the failing tests in `internal/access`:**
-  - `TestSignInLinksTheGatewayCaller`: after a sign-in with `hmac:jane`, `OwnerOf("hmac:jane")` is the person, `KeyCallers()` is empty and `CallerKeys()` is `["hmac:jane"]`. A second sign-in adds nothing.
-  - `TestSignInKeepsTheOldGatewayCaller`: a sign-in with `hmac:new` leaves both `hmac:jane` and `hmac:new`.
-  - `TestSignInDoesNotTakeAGatewayCaller`: another subject signs in with `hmac:jane`, also while the first person is disabled. The sign-in works, and the owner stays the first person.
+  - `TestSignInLinksTheGatewayCaller`: after a sign-in with `hmac:gateway:jane`, `OwnerOf("hmac:gateway:jane")` is the person, `KeyCallers()` is empty and `CallerKeys()` is `["hmac:gateway:jane"]`. A second sign-in adds nothing.
+  - `TestSignInKeepsTheOldGatewayCaller`: a sign-in with `hmac:gateway:new` leaves both `hmac:gateway:jane` and `hmac:gateway:new`.
+  - `TestSignInDoesNotTakeAGatewayCaller`: another subject signs in with `hmac:gateway:jane`, also while the first person is disabled. The sign-in works, and the owner stays the first person.
   - `TestSignInWithoutARoleLinksNothing`, and the same for an empty caller.
   - `TestSignInLinksNoKey`: a caller that is no gateway caller is never linked.
   - `TestCallerKeysKeepsTheGatewayCaller`: with one gateway caller and 250 newer keys, the list has 200 entries and the gateway caller is one of them.
