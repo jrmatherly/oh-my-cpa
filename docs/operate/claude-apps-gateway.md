@@ -183,9 +183,10 @@ passes that on to somebody with an email, and tries its next upstream for somebo
 
 ## What is stored where
 
-- **The console** stores a fingerprint of each identity. The email itself is on the People page, as
-  for everybody who signs in, and in the encrypted copy of each raw usage record, which is kept for
-  7 days by default ([`OMCPA_USAGE_INBOX_RETENTION_DAYS`](../reference/environment.md)).
+- **The console** stores a fingerprint of each identity. For everybody who signs in, its database
+  also holds the email in plain text ([who sees it](company-sign-in.md#stored-data)). The encrypted
+  copy of each raw usage record holds the email too, and is kept for 7 days by default
+  ([`OMCPA_USAGE_INBOX_RETENTION_DAYS`](../reference/environment.md)).
 - **CPA's request and error logs hold the email in plain text.** On the console's
   **Gateway Configuration** page, which holds CPA's settings, keep **Request logging** off and set **Error log max files** to a low number. 0 means no limit. CPA
   writes an error log for a failed request even while request logging is off.
@@ -205,5 +206,6 @@ an email can still read that person's earlier usage there.
 ## Before you go back to an older console
 
 Turn the plugin off before you go back to v1.14.0 or older. While it is off, CPA refuses every request
-from the gateway. An older console stores the first 8 characters of each email as the mask, and those
-masks stay after the next update.
+from the gateway. With the plugin on, an older console stores the first 8 characters of each email as
+the mask, and it cannot link the request to the person. Both stay that way after the next update, and
+a link by hand does not change them.
