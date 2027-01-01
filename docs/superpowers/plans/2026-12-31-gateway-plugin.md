@@ -10,7 +10,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-25-company-access-design.md`, phase 6 (section "People who come through the gateway").
 
-**Status:** proposed on 2026-12-31 and reviewed against the code three times the same day, twice with a fresh reviewer. The confirmed findings are in the text. The owner approved it the same day, with F1 to F3 as below and a fresh subagent for each task. **The owner lifted the hold for Tasks 1 to 3 alone.** All three are done. The plugin is in the public repository of F1, [cpa-gateway-identity](https://github.com/jrmatherly/cpa-gateway-identity), and has no release yet. Task 3 found a privacy gap beside the billing plugin, so its answer, F5, comes before a release. F4 and F5 are settled. The rest waits for the owner. The upstream merge is on `main` as `7fa4eda7`, and the plan was compared with it on 2026-12-31 ("Before the build"). F4 is open.
+**Status:** proposed on 2026-12-31 and reviewed against the code three times the same day, twice with a fresh reviewer. The confirmed findings are in the text. The owner approved it the same day, with F1 to F3 as below and a fresh subagent for each task. **The owner lifted the hold for Tasks 1 to 3 alone.** All three are done. The plugin is in the public repository of F1, [cpa-gateway-identity](https://github.com/jrmatherly/cpa-gateway-identity), and has no release yet. Task 3 found a privacy gap beside the billing plugin, so its answer, F5, comes before a release. F4 and F5 are settled. The fix for F5 is built, and its pull request waits for the owner's merge. Tasks 4 to 9 wait for the owner too. The upstream merge is on `main` as `7fa4eda7`, and the plan was compared with it on 2026-12-31 ("Before the build").
 
 ## The owner's decisions
 
@@ -102,7 +102,7 @@ Read in the code and the documentation:
 | Pull request B | 8 | `docs: explain the Claude apps gateway`, `docs` |
 | After a release of the console with A and B | The plugin's first release, `v0.1.0`, then 9 | The owner's install |
 
-The fix of the plugin and pull request A can be built in any order. The plugin's release waits for the console's. Pull request B goes into the same release as A, because the sign-in guide is wrong once A is released. **The console must be released before anybody turns the plugin on**, because an older console stores most of the email as the mask.
+The fix of the plugin and pull request A can be built in any order. The plugin's release waits for the console's. Pull request B goes into the same release as A, because the sign-in guide is wrong once A is released. **The console must be released before anybody turns the plugin on**, because an older console stores the first 8 characters of the email as the mask. The README of the plugin asks for a console version whose release notes name the Claude apps gateway, so the note of that release must name it, and no earlier release may.
 
 ## Before the build
 
@@ -115,7 +115,7 @@ Compared on 2026-12-31 with `main` at `7fa4eda7`, which holds upstream's window 
 - **A refresh of plugin models does no harm.** On CPA v8.1.43, the trial's plugin answered `registered_models: 0` and status 200, and gateway requests worked after it.
 - **Give this plugin no page.** Upstream's new handling of plugin pages has two known gaps, which `deviations.md` lists.
 
-- [ ] Ask the owner to lift the hold for the plan of F5 and for Tasks 4 to 9.
+- [ ] Ask the owner to lift the hold for Tasks 4 to 9. The plan of F5 is built.
 
 ---
 
@@ -282,10 +282,10 @@ An Admin needs this for a provider that sends no email, for somebody who never s
   6. What is stored where. CPA's request and error logs hold the email in plain text. Keep request logging off and set a low `error-logs-max-files`, where 0 means no limit. Whoever reads CPA's raw configuration can read the secret and send any email. Other plugins that record usage get the full name of a caller, with the email, and some store it as it is.
   7. Disabling a person ends their sessions and keys here, and not their use of the gateway.
   8. An email that moves to a new employee. If the earlier holder left, disable them and do not delete them: after a delete the new employee sees the past requests. This has a price: the new employee's own gateway requests count for the disabled person, until an Admin moves the identity, and a move hands over the past requests too. If the earlier holder is still here under a new email, move the identity **before** the new employee uses the gateway, because until then their requests show on the earlier holder's page. The past requests go with a move. After a restore of the database, check the moved identities again.
-  9. Before you go back to v1.14.0 or older, turn the plugin off. An older console stores most of each email as the mask, and the masks stay after the next upgrade.
+  9. Before you go back to v1.14.0 or older, turn the plugin off. An older console stores the first 8 characters of each email as the mask, and the masks stay after the next upgrade.
   10. Limits: a token count leaves no record. After a 429, the gateway does not try another upstream for somebody with an email. For somebody without one it does, so a quota does not hold there when the gateway has a second upstream.
   11. Beside `cpa-key-billing`:
-      - Limit people with the gateway's own spend limits, and set a default for the organization first. They hold from the first request, without an email too. They cap estimated dollars for a day, a week or a month. Requests at the same moment can together go over one, and without its database the gateway lets requests through unless `enforcement.fail_closed_on_error` is set.
+      - Limit people with the gateway's own spend limits, and set a default for the organization first. It is a limit for each person and not a shared budget. The limits hold from the first request, without an email too. They cap estimated dollars for a day, a week or a month. Requests at the same moment can together go over one, and without its database the gateway lets requests through unless `enforcement.fail_closed_on_error` is set.
       - CPA must reach models.dev, where the billing plugin gets its prices. A model that is not there needs a price by hand, or the person sees only 502 "all upstreams failed". With a second upstream the person is served there, and CPA counts nothing.
       - Its database holds no full email. CPA writes an error log with the full email when billing refuses a request.
       - After a change of the secret, it knows each person as somebody new, without the plan and the used quota they had. The console still counts them as one person. Sessions and prompt caches in CPA start again once.
@@ -298,7 +298,7 @@ An Admin needs this for a provider that sends no email, for somebody who never s
 The spec's test for this phase is one real request through the gateway that shows the right person. The trial used made-up requests.
 
 - [ ] **Step 1: Release the console first and the plugin after it**, each when the owner says so.
-- [ ] **Step 2: Ask the home-cluster session** to turn on company sign-in first, which that install does not have on 2026-12-31. Without it nobody is linked. Then it installs the plugin and sets the gateway's upstream, by the guide. The owner approves it there. CPA's pod must have a place for the plugin that it can write to, which it has for the store.
+- [ ] **Step 2: Ask the home-cluster session** to turn on company sign-in first, which that install does not have on 2026-12-31. Without it nobody is linked. Then it installs the plugin and sets the gateway's upstream, by the guide. Before people use the gateway, it also sets a default spend limit in Lockkeep (**Spend limits**) and sends one request to each model. The owner approves it there. CPA's pod must have a place for the plugin that it can write to, which it has for the store.
 - [ ] **Step 3: The owner sends one request from Claude Code and one from Claude Desktop** through the gateway, and signs in to the console.
 - [ ] **Step 4: Check** that both requests are on My Usage, that an Admin sees the owner's name in the request list, and that the access path is the plugin's. Check that `cpa-key-billing` still counts client keys.
 - [ ] **Step 5: Close the phase.** Mark phase 6 as done in the spec, move this plan to `completed/`, and tell the owner that the two repositories now depend on each other.
