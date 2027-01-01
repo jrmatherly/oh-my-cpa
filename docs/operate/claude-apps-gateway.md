@@ -16,9 +16,8 @@ reads the identity that the gateway sends. The console links it to the person at
 - [**Company sign-in**](company-sign-in.md). Without it there are no people to link.
 - **CPA** v8.1.29 or later on Linux (amd64 or arm64), in a build that supports plugins. CPA's
   container image does.
-- **A release of the plugin.** Until its
-  [releases page](https://github.com/jrmatherly/cpa-gateway-identity/releases) lists a version, there
-  is nothing to install.
+- **A release of the plugin**, from its
+  [releases page](https://github.com/jrmatherly/cpa-gateway-identity/releases).
 - **The gateway** on Claude Code v2.1.277 or later.
 
 ## Before you start
