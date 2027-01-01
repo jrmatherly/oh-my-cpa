@@ -258,7 +258,7 @@ An Admin needs this for a provider that sends no email, for somebody who never s
 The spec's test for this phase is one real request through the gateway that shows the right person. The trial used made-up requests.
 
 - [ ] **Step 1: Release the console and the plugin**, each when the owner says so.
-- [ ] **Step 2: Ask the home-cluster session** to install the plugin and set the gateway's upstream, by the guide. The owner approves it there. CPA's pod must have a place for the plugin that it can write to, which it has for the store.
+- [ ] **Step 2: Ask the home-cluster session** to turn on company sign-in first, which that install does not have on 2026-12-31. Without it nobody is linked. Then it installs the plugin and sets the gateway's upstream, by the guide. The owner approves it there. CPA's pod must have a place for the plugin that it can write to, which it has for the store.
 - [ ] **Step 3: The owner sends one request from Claude Code and one from Claude Desktop** through the gateway, and signs in to the console.
 - [ ] **Step 4: Check** that both requests are on My Usage, that an Admin sees the owner's name in the request list, and that the access path is the plugin's. Check that `cpa-key-billing` still counts client keys.
 - [ ] **Step 5: Close the phase.** Mark phase 6 as done in the spec, move this plan to `completed/`, and tell the owner that the two repositories now depend on each other.
