@@ -1974,11 +1974,29 @@ func TestQuotaAutoPauseAuditNamesTheSystem(t *testing.T) {
 }
 
 // A read whose snapshot cannot be saved leaves the page on the older one, so the page must also
-// say that the last refresh failed. The manual and scheduled refreshes have tests of their own.
+// say that the last refresh failed. TestQuotaRefreshSurfacesSnapshotPersistFailure covers a batch.
 func TestUnsavedQuotaReadingIsAFailedAttempt(t *testing.T) {
 	t.Parallel()
 	const index = "codex-1"
 	for name, read := range map[string]func(*testing.T, *Handler, *httptest.Server, *http.Client){
+		"manual refresh": func(t *testing.T, _ *Handler, server *httptest.Server, client *http.Client) {
+			if response, body := doJSON(t, client, http.MethodPost, server.URL+"/api/v1/management/quota/refresh", `{"auth_index":"codex-1"}`); response.StatusCode != http.StatusInternalServerError {
+				t.Fatalf("refresh = %d %s, want 500", response.StatusCode, body)
+			}
+		},
+		"scheduled refresh": func(t *testing.T, handler *Handler, _ *httptest.Server, _ *http.Client) {
+			if err := handler.repo.PutPreference(t.Context(), repository.PreferenceQuotaAutoRefresh, `{"interval_minutes":15,"refresh_on_reset":false}`); err != nil {
+				t.Fatal(err)
+			}
+			if round, err := handler.runQuotaAutoRefreshRound(t.Context()); err != nil || round.Failed != 1 {
+				t.Fatalf("round = %+v err=%v, want one failed refresh", round, err)
+			}
+		},
+		"agent refresh": func(t *testing.T, handler *Handler, _ *httptest.Server, _ *http.Client) {
+			if _, err := handler.operationsService().RefreshQuota(t.Context(), index); err == nil {
+				t.Fatal("agent refresh succeeded, want the failed save")
+			}
+		},
 		"warmup": func(t *testing.T, handler *Handler, _ *httptest.Server, _ *http.Client) {
 			client, err := handler.capabilityClient(t.Context())
 			if err != nil {
@@ -2025,7 +2043,7 @@ func TestUnsavedQuotaReadingIsAFailedAttempt(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			fixture := &autoPauseFixture{
-				files:     []map[string]any{{"id": "f-1", "name": "codex-1.json", "auth_index": index, "type": "codex", "provider": "codex"}},
+				files:     []map[string]any{{"id": "f-1", "name": "codex-1.json", "auth_index": index, "type": "codex", "provider": "codex", "disabled": name == "credit redemption"}},
 				usageUsed: map[string]int{index: 10},
 			}
 			handler, server, client := newAutoPauseTestEnv(t, fixture, false)
@@ -2063,7 +2081,7 @@ func TestUnsavedQuotaReadingIsAFailedAttempt(t *testing.T) {
 	}
 }
 
-// A save often fails because its deadline passed, and the correction must still be stored then. A
+// A save can fail because its deadline passed, and the correction must still be stored then. A
 // read that was only cancelled says nothing about the credential and must not become a failure.
 func TestUnsavedQuotaReadingIsRecordedAfterItsContextEnds(t *testing.T) {
 	t.Parallel()

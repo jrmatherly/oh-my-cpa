@@ -333,12 +333,12 @@ func (h *Handler) refreshAutomaticQuotaReadingWithAttemptAndRoute(ctx context.Co
 	return h.refreshQuotaReadingWithPolicy(ctx, svc, file, prior, true, true, &route)
 }
 
-// refreshQuotaReadingWithPolicy runs one credential read and records the attempt before returning.
+// refreshQuotaReadingWithPolicy runs one credential read and records the attempt before returning,
+// except for a deferred read, which sent nothing.
 //
-// It is the single door to quota.Service.RefreshCredentialQuota for every surface that can read
-// a credential - the manual refresh, the background loop, the warmup probe and the Agent
-// capability - so a failure the operator is shown in a toast is also the failure the page can
-// still report after the toast is gone.
+// It is the single door to quota.Service.RefreshCredentialQuotaWith for every surface that can
+// read a credential, so a failure the operator is shown in a toast is also the failure the page
+// can still report after the toast is gone.
 func (h *Handler) refreshQuotaReadingWithPolicy(ctx context.Context, svc *quota.Service, file management.AuthFile, prior *quota.NormalizedQuota, isAutomatic bool, shouldReleaseCooldown bool, route *quota.PluginQuotaRoute) (*quota.NormalizedQuota, int64, error) {
 	// Stamped before the read, on the same clock the service stamps the reading with: two reads of
 	// one credential can overlap, and the stored attempt must answer "which read started last", not
@@ -497,10 +497,10 @@ func (h *Handler) recordQuotaReadAttempt(ctx context.Context, file management.Au
 		attempt.Outcome = repository.QuotaRefreshAttemptFailed
 	}
 	// The deadline that stopped the save must not stop its correction too. Other failed reads keep
-	// the caller's context: a cancelled one says nothing about the credential.
-	if errors.Is(readErr, errQuotaSnapshotPersistFailed) {
+	// the ended context: a cancelled one says nothing about the credential.
+	if ctx.Err() != nil && errors.Is(readErr, errQuotaSnapshotPersistFailed) {
 		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), time.Second)
+		ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), providerMetadataWriteTimeout)
 		defer cancel()
 	}
 	if err := h.repo.SaveQuotaRefreshAttempt(ctx, attempt); err != nil && h.logger != nil {
