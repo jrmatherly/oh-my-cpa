@@ -1476,6 +1476,7 @@ func (h *Handler) refreshWarmupQuota(ctx context.Context, client *management.Cli
 		}
 		reading, attemptedAtMS, err = h.refreshQuotaReadingWithAttempt(ctx, service, file, prior)
 		if auditErr := h.recordQuotaReadOutcomeWithoutRequest(ctx, file, "warmup", reading, err); auditErr != nil {
+			h.recordUnauditedQuotaRead(ctx, file, attemptedAtMS, reading, err)
 			return warmupQuotaFailed
 		}
 	} else {

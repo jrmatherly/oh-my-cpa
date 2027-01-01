@@ -16,6 +16,7 @@ import {
   sessionAffinityReservationKeyOf,
   sessionAffinitySelectorOf,
   type OAuthWorkspaceRecord,
+  isRedemptionUnconfirmed,
 } from './oauthWorkspaceLogic';
 import {
   quotaRefreshFailureReason,
@@ -82,6 +83,8 @@ function errorMessage(error: unknown, t: TFunc): string {
       return t('quota.redeem_error_unavailable');
     case 'reset_credit_not_available':
       return t('quota.redeem_error_selected_unavailable');
+    case 'reset_credit_nothing_to_reset':
+      return t('quota.redeem_error_nothing_to_reset');
     default:
       break;
   }
@@ -900,8 +903,10 @@ export function useOAuthWorkspaceActions(
       ]);
     } catch (error) {
       const code = apiErrorCode(error);
-      toast.error(t('quota.redeem_credit_failed', { msg: errorMessage(error, t) }));
-      if (code === 'reset_credit_not_available' || code === 'reset_credit_unavailable') {
+      const isUnconfirmed = isRedemptionUnconfirmed(error);
+      if (isUnconfirmed) toast.warning(t('quota.redeem_unconfirmed_warning'));
+      else toast.error(t('quota.redeem_credit_failed', { msg: errorMessage(error, t) }));
+      if (code === 'reset_credit_not_available' || code === 'reset_credit_unavailable' || isUnconfirmed) {
         void queryClient.invalidateQueries({ queryKey: QUERY_KEYS.quota });
       }
     } finally {

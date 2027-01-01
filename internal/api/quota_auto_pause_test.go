@@ -46,6 +46,7 @@ type autoPauseFixture struct {
 	resetAtSec       map[string]int64
 	weeklyResetAtSec map[string]int64
 	onUsageRead      func()
+	onRedeem         func()
 }
 
 func newAutoPauseTestEnv(t *testing.T, fixture *autoPauseFixture, isDemo bool) (*Handler, *httptest.Server, *http.Client) {
@@ -171,6 +172,9 @@ func newAutoPauseTestEnv(t *testing.T, fixture *autoPauseFixture, isDemo bool) (
 			}
 			_ = json.NewDecoder(request.Body).Decode(&payload)
 			if strings.HasSuffix(payload.URL, "/rate-limit-reset-credits/consume") {
+				if fixture.onRedeem != nil {
+					fixture.onRedeem()
+				}
 				_, _ = writer.Write([]byte(`{"status_code": 200, "body": {"code": "reset"}}`))
 				return
 			}
@@ -2104,5 +2108,145 @@ func TestUnsavedQuotaReadingIsRecordedAfterItsContextEnds(t *testing.T) {
 		if err != nil || attempts[index].Error != step.want {
 			t.Fatalf("attempt after %v = %+v err=%v, want error %q", step.err, attempts[index], err, step.want)
 		}
+	}
+}
+
+// A spent credit cannot be taken back, so the steps after it must run when the browser leaves.
+func TestRedemptionFinishesWhenTheBrowserLeaves(t *testing.T) {
+	t.Parallel()
+	const index = "codex-1"
+	ctx, leave := context.WithCancel(t.Context())
+	defer leave()
+	fixture := &autoPauseFixture{
+		files: []map[string]any{{"id": "f-1", "name": "codex-1.json", "auth_index": index, "type": "codex", "provider": "codex", "disabled": true}},
+		onRedeem: func() {
+			leave()
+			time.Sleep(200 * time.Millisecond)
+		},
+	}
+	handler, server, client := newAutoPauseTestEnv(t, fixture, false)
+	provider, account := credentialAutoPauseIdentity(managementAuthFileForTest("f-1", "codex-1.json", index, "codex"))
+	pausedAt := handler.now().Add(-time.Minute).UnixMilli()
+	if err := handler.repo.SaveQuotaAutoPause(t.Context(), repository.QuotaAutoPauseRecord{
+		AuthIndex: index, FileName: "codex-1.json", Provider: provider, AccountID: account,
+		ReasonWindow: "weekly", UsedPercent: 100, ThresholdPercent: 90, PausedAtMS: &pausedAt,
+		RecoverAtMS: handler.now().Add(96 * time.Hour).UnixMilli(), UpdatedAtMS: pausedAt,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, server.URL+"/api/v1/management/quota/redeem-credit", strings.NewReader(`{"auth_index":"codex-1"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("Content-Type", "application/json")
+	if response, err := client.Do(request); err == nil {
+		response.Body.Close()
+		t.Fatalf("the browser got %d, want it gone before the reply", response.StatusCode)
+	}
+
+	outcome := ""
+	for deadline := time.Now().Add(5 * time.Second); outcome == "" && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		events, err := handler.repo.ListAuditEvents(t.Context(), 20)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, event := range events {
+			if event.Action == "quota.redeem_credit" && event.Result != "attempt" {
+				outcome = event.Result
+			}
+		}
+	}
+	pause, err := handler.repo.GetQuotaAutoPause(t.Context(), index)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixture.mu.Lock()
+	defer fixture.mu.Unlock()
+	if outcome != "success" || pause != nil || fixture.files[0]["disabled"] != false {
+		t.Fatalf("after the browser left: audit=%q pause=%+v disabled=%v, want a success and the credential back on", outcome, pause, fixture.files[0]["disabled"])
+	}
+}
+
+// A browser may send a request again when the connection closes without a reply, and a second
+// redemption can spend a second credit. So the reply must arrive, however long the server's own
+// limit for writes is.
+func TestSlowRedemptionStillAnswers(t *testing.T) {
+	t.Parallel()
+	fixture := &autoPauseFixture{
+		files:    []map[string]any{{"id": "f-1", "name": "codex-1.json", "auth_index": "codex-1", "type": "codex", "provider": "codex"}},
+		onRedeem: func() { time.Sleep(600 * time.Millisecond) },
+	}
+	handler, _, _ := newAutoPauseTestEnv(t, fixture, false)
+	server := httptest.NewUnstartedServer(handler.Router())
+	server.Config.WriteTimeout = 300 * time.Millisecond
+	server.Start()
+	defer server.Close()
+	client := signedInClient(t, server.URL+"/api/auth/login", "management-secret")
+	response, err := client.Post(server.URL+"/api/v1/management/quota/redeem-credit", "application/json", strings.NewReader(`{"auth_index":"codex-1"}`))
+	if err != nil {
+		t.Fatalf("no reply to a slow redemption: %v", err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("slow redemption = %d, want 200", response.StatusCode)
+	}
+}
+
+// Without the audit record of its outcome, a read that downloaded a credential is thrown away, so
+// the page keeps the older reading and must say that the refresh failed.
+func TestUnauditedQuotaReadingIsAFailedAttempt(t *testing.T) {
+	t.Parallel()
+	const index = "exact-meta"
+	post := func(path, body string) func(*testing.T, *Handler) {
+		return func(t *testing.T, handler *Handler) {
+			server := httptest.NewServer(handler.Router())
+			defer server.Close()
+			doJSON(t, signedInClient(t, server.URL+"/api/auth/login", "management-secret"), http.MethodPost, server.URL+"/api/v1/management"+path, body)
+		}
+	}
+	for name, read := range map[string]func(*testing.T, *Handler){
+		"manual refresh": post("/quota/refresh", `{"auth_index":"exact-meta"}`),
+		"batch refresh":  post("/quota/refresh", `{"auth_indexes":["exact-meta"]}`),
+		"verify":         post("/auth-files/verify", `{"name":"meta.json","auth_index":"exact-meta"}`),
+		"warmup": func(t *testing.T, handler *Handler) {
+			client, err := handler.capabilityClient(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			handler.refreshWarmupQuota(t.Context(), client, managementAuthFileForTest("meta-file", "meta.json", index, "meta"))
+		},
+		"agent refresh": func(t *testing.T, handler *Handler) {
+			if _, err := handler.operationsService().RefreshQuota(t.Context(), index); err == nil || err.Error() != auditWriteFailedCode {
+				t.Fatalf("agent refresh error = %v, want %s", err, auditWriteFailedCode)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			fixture := &warmupFixture{provider: "meta", credentialFile: `{"type":"meta","dca_token":"dca:fixture"}`}
+			handler := newWarmupHandler(t, fixture)
+			if _, err := handler.repo.SQL().Exec(`CREATE TRIGGER reject_outcome BEFORE INSERT ON audit_events
+				WHEN NEW.action = 'quota.refresh' AND NEW.result <> 'attempt'
+				BEGIN SELECT RAISE(ABORT, 'audit unavailable'); END`); err != nil {
+				t.Fatal(err)
+			}
+
+			read(t, handler)
+
+			fixture.mu.Lock()
+			reads := fixture.usageReads
+			fixture.mu.Unlock()
+			attempts, err := handler.repo.GetQuotaRefreshAttempts(t.Context(), []string{index})
+			if err != nil {
+				t.Fatal(err)
+			}
+			snapshots, err := handler.repo.GetLatestQuotaSnapshots(t.Context(), []string{index})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := attempts[index]; reads != 1 || len(snapshots) != 0 || got.Outcome != repository.QuotaRefreshAttemptFailed || got.Error != auditWriteFailedCode {
+				t.Fatalf("reads=%d snapshots=%d attempt=%+v, want one unsaved read and a failed attempt that names the audit", reads, len(snapshots), got)
+			}
+		})
 	}
 }

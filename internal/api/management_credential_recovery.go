@@ -173,6 +173,7 @@ func (h *Handler) refreshQuotaAfterVerify(request *http.Request, file management
 		if auditErr := h.recordAudit(request.WithContext(outcomeCtx), "quota.refresh", "quota", authIndex, outcome, details); auditErr != nil {
 			// Skip persisting the unaudited Meta reading without failing the
 			// already-completed inference verification response.
+			h.recordUnauditedQuotaRead(refreshCtx, file, attemptedAtMS, refreshed, err)
 			return
 		}
 	}

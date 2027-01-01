@@ -1469,13 +1469,15 @@ func (s *Service) fetchDevinQuota(ctx context.Context, file management.AuthFile,
 	return ParseDevinSeatStatus(normBody, nowMS)
 }
 
-// Preflight refusal errors for Codex reset credit redemption. Callers inspect
-// these with errors.Is to separate refusals before POST /consume from an
-// uncertain consume outcome.
+// Errors of a Codex reset credit redemption. Callers inspect these with
+// errors.Is to separate refusals, which spend nothing, from a redemption that
+// upstream did not confirm and that may have spent the credit.
 var (
 	ErrCodexResetCreditBankUnreadable       = errors.New("could not read available reset credits; no credit redeemed")
 	ErrNoEligibleCodexResetCredit           = errors.New("no available unexpired reset credit with an id; no credit redeemed")
 	ErrRequestedCodexResetCreditUnavailable = errors.New("selected reset credit is unavailable or expired; no credit redeemed")
+	ErrCodexNothingToReset                  = errors.New("no rate limit window can be reset now; no credit redeemed")
+	ErrCodexRedemptionUnconfirmed           = errors.New("upstream did not confirm the reset, so the credit may be spent; check the remaining credits before trying again")
 )
 
 // RedeemCodexCredit consumes an available rate limit reset credit for a Codex credential
@@ -1520,30 +1522,61 @@ func (s *Service) RedeemCodexCredit(ctx context.Context, file management.AuthFil
 		return "", err
 	}
 
-	resp, err := s.SafeApiCall(ctx, authIndex, "POST", CodexRedeemCreditURL, headers, string(body))
-	if err != nil {
-		return "", fmt.Errorf("redeem codex credit: %w", err)
+	redeem := func() error {
+		return codexRedemptionError(s.SafeApiCall(ctx, authIndex, "POST", CodexRedeemCreditURL, headers, string(body)))
 	}
-	normBody, err := resp.NormalizedBody()
+	err = redeem()
+	if errors.Is(err, ErrCodexRedemptionUnconfirmed) && ctx.Err() == nil {
+		// Upstream spends one credit for one redeem_request_id, so the same request only asks how
+		// the first one ended, or completes it. A refusal of the repeat settles nothing.
+		if redeem() == nil {
+			err = nil
+		}
+	}
 	if err != nil {
 		return "", err
 	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return "", errors.New(sanitizeError(resp.StatusCode, normBody))
+	return credit.ID, nil
+}
+
+// codexRedemptionError reads the answer to one redemption request: nil for a confirmed reset,
+// ErrCodexRedemptionUnconfirmed when the reset may have happened although no answer says so, and
+// any other error for a refusal that spent nothing.
+func codexRedemptionError(resp management.ApiCallResponse, err error) error {
+	var gateway *management.HTTPError
+	if errors.As(err, &gateway) && gateway.StatusCode < http.StatusInternalServerError {
+		return fmt.Errorf("redeem codex credit: %w", err)
 	}
-	// A 2xx alone does not spend a credit: only an explicit confirmation does.
-	// Anything else is an unknown outcome, so the operator refreshes and decides
-	// instead of blindly spending another credit on retry.
-	var consumeOutcome struct {
+	if err != nil {
+		return fmt.Errorf("%w (%w)", ErrCodexRedemptionUnconfirmed, err)
+	}
+	if resp.StatusCode >= http.StatusInternalServerError {
+		return fmt.Errorf("%w (HTTP %d)", ErrCodexRedemptionUnconfirmed, resp.StatusCode)
+	}
+	normBody, err := resp.NormalizedBody()
+	if err != nil {
+		return fmt.Errorf("%w (%w)", ErrCodexRedemptionUnconfirmed, err)
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return errors.New(sanitizeError(resp.StatusCode, normBody))
+	}
+	var outcome struct {
 		Code string `json:"code"`
 	}
-	if err := json.Unmarshal(normBody, &consumeOutcome); err != nil {
-		return "", fmt.Errorf("redeem codex credit: unexpected upstream response: %w", err)
+	if err := json.Unmarshal(normBody, &outcome); err != nil {
+		return fmt.Errorf("%w (%w)", ErrCodexRedemptionUnconfirmed, err)
 	}
-	if consumeOutcome.Code != "reset" && consumeOutcome.Code != "already_redeemed" {
-		return "", errors.New("redeem codex credit: upstream did not confirm the reset; refresh the quota before trying again")
+	switch outcome.Code {
+	case "reset", "already_redeemed":
+		return nil
+	case "nothing_to_reset":
+		return ErrCodexNothingToReset
+	case "no_credit":
+		return ErrRequestedCodexResetCreditUnavailable
+	default:
+		// A 2xx alone does not spend a credit: only an explicit confirmation does.
+		return ErrCodexRedemptionUnconfirmed
 	}
-	return credit.ID, nil
 }
 
 func selectCodexResetCredit(credits []CodexResetCredit, nowMS int64, requestedCreditID string) (CodexResetCredit, error) {
