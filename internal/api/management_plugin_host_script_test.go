@@ -45,6 +45,38 @@ func TestPluginHostScriptPathname(t *testing.T) {
 	}
 }
 
+// The parser knows only the first use of an undeclared name in a function.
+func TestPluginHostScriptEditsOnlyAnAssignedLocation(t *testing.T) {
+	t.Parallel()
+	for _, script := range []string{
+		`const ctx={location}; track(ctx.location); location='/v0/resource/plugins/x/b'`,
+		`if(location.search){} location='/v0/resource/plugins/x/b'`,
+		`if(location == '/x') location = '/y'`,
+	} {
+		if output, err := hostPluginScript([]byte(script), "/omc/api/v1/plugin-host"); err != nil || string(output) != script {
+			t.Errorf("%s became %s, err=%v", script, output, err)
+		}
+	}
+	for input, expected := range map[string]string{`(location) = '/x'`: `(_omcLocn) = '/x'`, `window["location"]='/x'`: `window["_omcLocn"]='/x'`} {
+		if output, err := hostPluginScript([]byte(input), "/omc/api/v1/plugin-host"); err != nil || string(output) != expected {
+			t.Errorf("%s became %s, want %s, err=%v", input, output, expected, err)
+		}
+	}
+}
+
+func TestPluginResourceOutsideTheHostIsSentToIt(t *testing.T) {
+	t.Parallel()
+	for basePath, prefix := range map[string]string{"/": "", "/omc": "/omc"} {
+		request := httptest.NewRequest(http.MethodGet, "/v0/resource/plugins/x/a%2Fb.css?v=1&t=a%20b", nil)
+		recorder := httptest.NewRecorder()
+		demoHandler(t, basePath).Router().ServeHTTP(recorder, request)
+		want := prefix + "/api/v1/plugin-host/v0/resource/plugins/x/a%2Fb.css?v=1&t=a%20b"
+		if got := recorder.Header().Get("Location"); recorder.Code != http.StatusTemporaryRedirect || got != want {
+			t.Errorf("base path %s: %d %q, want a redirect to %q", basePath, recorder.Code, got, want)
+		}
+	}
+}
+
 func TestPluginHostScriptPreservesSourceMaps(t *testing.T) {
 	t.Parallel()
 	for _, sourceMap := range []string{

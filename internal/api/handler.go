@@ -320,6 +320,9 @@ func (h *Handler) routes() chi.Router {
 		router.Get("/robots.txt", h.robots)
 		router.Head("/robots.txt", h.robots)
 	}
+	// At the origin's root under any base path, because that is where a plugin page's own
+	// addresses point.
+	router.Get(management.PluginResourcePrefix+"*", h.redirectPluginResource)
 	router.Route(base, func(r chi.Router) {
 		r.Route("/api", func(apiRouter chi.Router) {
 			apiRouter.Use(compressAPIResponses)

@@ -112,16 +112,28 @@ func hostPluginScriptAST(body []byte, hostPrefix string, failClosedOnPathname bo
 		if offset < lastCopied || offset+edit.length > len(source) {
 			return nil, errPluginHostAdaptation
 		}
+		remaining--
+		if string(edit.replacement) == "_omcLocn" && !isAssignedNext(source[offset+edit.length:]) {
+			continue
+		}
 		output.Write(source[lastCopied:offset])
 		output.Write(edit.replacement)
 		lastCopied = offset + edit.length
-		remaining--
 	}
 	if remaining != 0 {
 		return nil, errPluginHostAdaptation
 	}
 	output.Write(source[lastCopied:])
 	return output.Bytes(), nil
+}
+
+// isAssignedNext reports whether an assignment follows a name. The parser keeps one token for every
+// use of an undeclared name in a function, its first, so the token recorded for `location = ...`
+// can be an earlier use, such as a key in `{location}`. The redirect of plugin resources
+// (redirectPluginResource) catches the navigation that is then left as written.
+func isAssignedNext(rest []byte) bool {
+	rest = bytes.TrimLeft(rest, " \t\r\n)]'\"")
+	return len(rest) > 1 && rest[0] == '=' && rest[1] != '=' && rest[1] != '>'
 }
 
 type pluginScriptVisitor struct {

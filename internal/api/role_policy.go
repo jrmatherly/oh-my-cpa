@@ -79,6 +79,7 @@ var rolePolicy = map[string]routeAccess{
 	"GET /manifest.webmanifest":              accessPublic,
 	"HEAD /manifest.webmanifest":             accessPublic,
 	"GET /robots.txt":                        accessPublic,
+	"GET /v0/resource/plugins/*":             accessPublic, // a redirect to the guarded route
 	"HEAD /robots.txt":                       accessPublic,
 
 	// Own: everybody with a role. The handler takes the person from the session.

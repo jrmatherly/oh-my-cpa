@@ -129,7 +129,9 @@ func IsUnstartedBefore(cycle, next CycleCalibration, window QuotaWindow) bool {
 	return cycle.TerminalPoint == nil &&
 		cycle.CycleResetAtMS < next.CycleResetAtMS &&
 		cycle.CycleResetAtMS > next.CycleStartMS()+cycleBoundaryTolerance(window) &&
-		!slices.ContainsFunc(cycle.Points, func(point CalibrationPoint) bool { return point.UsedPercent > 0 || point.Requests > 0 || point.UnmatchedRequests > 0 })
+		!slices.ContainsFunc(cycle.Points, func(point CalibrationPoint) bool {
+			return point.UsedPercent > 0 || point.Requests > 0 || point.UnmatchedRequests > 0
+		})
 }
 
 // isSameCycle compares a reading's boundary with a stored cycle's.

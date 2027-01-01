@@ -177,6 +177,18 @@ func writePluginHostError(writer http.ResponseWriter, err error) {
 	writeCPAFacadeError(writer, err)
 }
 
+// redirectPluginResource sends a plugin address that the page's adaptation missed, such as a link
+// built at run time, to the host, which asks for the sign-in. The console would answer with its
+// own page.
+func (h *Handler) redirectPluginResource(writer http.ResponseWriter, request *http.Request) {
+	target := h.pluginHostPrefix() + request.URL.EscapedPath()
+	if request.URL.RawQuery != "" {
+		target += "?" + request.URL.RawQuery
+	}
+	writer.Header().Set("Cache-Control", "no-store")
+	http.Redirect(writer, request, target, http.StatusTemporaryRedirect)
+}
+
 // servePluginResource serves one resource of a plugin page: the document itself, or
 // a stylesheet, script or image it loads.
 //
