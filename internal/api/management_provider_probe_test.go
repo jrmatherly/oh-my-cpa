@@ -521,6 +521,24 @@ func TestProbeProviderAcceptsValidReasoningAndSSEResponses(t *testing.T) {
 			body:        `{"id":"chatcmpl-r1","choices":[{"index":0,"message":{"role":"assistant","content":"","reasoning_content":"ok"},"finish_reason":"length"}]}`,
 		},
 		{
+			name:        "openai thinking model that reached the token limit without text",
+			family:      "openai-compatibility",
+			contentType: "application/json",
+			body:        `{"choices":[{"message":{"role":"assistant","content":""},"finish_reason":"length"}],"usage":{"prompt_tokens":8,"completion_tokens":64,"total_tokens":72}}`,
+		},
+		{
+			name:        "gemini thinking model that reached the token limit without text",
+			family:      "gemini",
+			contentType: "application/json",
+			body:        `{"candidates":[{"content":{"role":"model"},"finishReason":"MAX_TOKENS"}],"usageMetadata":{"thoughtsTokenCount":5}}`,
+		},
+		{
+			name:        "vertex thinking model that reached the token limit in a stream",
+			family:      "vertex",
+			contentType: "text/event-stream",
+			body:        "data: {\"candidates\":[{\"finishReason\":\"MAX_TOKENS\"}]}\n\n",
+		},
+		{
 			name:        "openai SSE with delta and DONE",
 			family:      "openai-compatibility",
 			contentType: "text/event-stream",

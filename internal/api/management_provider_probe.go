@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -1075,7 +1076,24 @@ func validateOpenAIChatObject(obj map[string]any, secrets []string) string {
 			return ""
 		}
 	}
+	if spentTokensToLimit(obj, choices) {
+		return ""
+	}
 	return "missing a valid chat completion choice"
+}
+
+// spentTokensToLimit reports an answer that the probe's small token limit ended while the model was
+// still thinking. It has no text, but the key and the model work. Without a count of spent tokens,
+// an empty answer proves nothing.
+func spentTokensToLimit(obj map[string]any, choices []any) bool {
+	usage, _ := obj["usage"].(map[string]any)
+	if spent, err := strconv.ParseFloat(probeScalarString(usage["completion_tokens"]), 64); err != nil || spent <= 0 {
+		return false
+	}
+	return slices.ContainsFunc(choices, func(entry any) bool {
+		choice, _ := entry.(map[string]any)
+		return strings.EqualFold(strings.TrimSpace(probeScalarString(choice["finish_reason"])), "length")
+	})
 }
 
 func validateOpenAIResponsesObject(obj map[string]any, secrets []string) string {
@@ -1168,7 +1186,8 @@ func inspectGeminiCandidates(raw any, secrets []string) (hasOutput bool, hasTerm
 			}
 			continue
 		}
-		if hasGeminiCandidateOutput(candidate) {
+		// A thinking model can reach the probe's small token limit before it writes any text.
+		if strings.EqualFold(reason, "MAX_TOKENS") || hasGeminiCandidateOutput(candidate) {
 			hasOutput = true
 		}
 	}
