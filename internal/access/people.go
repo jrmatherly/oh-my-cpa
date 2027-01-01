@@ -224,6 +224,20 @@ func (p *People) OwnerOf(key string) (Person, bool) {
 	return Person{}, false
 }
 
+// active returns somebody who can get a caller.
+func (p *People) active(id string) (Person, error) {
+	person, ok := p.Person(id)
+	switch {
+	case !ok:
+		return Person{}, ErrPersonNotFound
+	case person.IsDisabled:
+		return Person{}, ErrPersonDisabled
+	case person.Role == "":
+		return Person{}, ErrNoRole
+	}
+	return person, nil
+}
+
 // AddCaller gives a key to a person. It refuses somebody who is disabled or has no role, and a key
 // that has an owner.
 func (p *People) AddCaller(ctx context.Context, id, key string) error {
@@ -232,14 +246,9 @@ func (p *People) AddCaller(ctx context.Context, id, key string) error {
 	}
 	p.writers.Lock()
 	defer p.writers.Unlock()
-	person, ok := p.Person(id)
-	switch {
-	case !ok:
-		return ErrPersonNotFound
-	case person.IsDisabled:
-		return ErrPersonDisabled
-	case person.Role == "":
-		return ErrNoRole
+	person, err := p.active(id)
+	if err != nil {
+		return err
 	}
 	if _, isOwned := p.OwnerOf(key); isOwned {
 		return ErrCallerOwned
@@ -249,7 +258,48 @@ func (p *People) AddCaller(ctx context.Context, id, key string) error {
 	return p.put(ctx, person)
 }
 
-// RemoveCaller leaves a key without an owner. It does nothing for a key that has none.
+// LinkGateway gives a gateway caller to a person, and takes it from somebody else only in a move.
+// When a move fails halfway, nobody holds the caller, and the same call again completes it.
+func (p *People) LinkGateway(ctx context.Context, id, caller string, isMove bool) error {
+	if !isCallerKey(caller) {
+		return ErrCallerInvalid
+	}
+	p.writers.Lock()
+	defer p.writers.Unlock()
+	person, err := p.active(id)
+	if err != nil {
+		return err
+	}
+	// Readers can hold the stored lists, so they are copied and never changed.
+	person.Callers = slices.Clone(person.Callers)
+	if at := slices.IndexFunc(person.Callers, func(held Caller) bool { return held.Key == caller }); at >= 0 {
+		if person.Callers[at].IsGateway {
+			return nil
+		}
+		// A version that does not know the mark drops it when it writes a person.
+		person.Callers[at].IsGateway = true
+		return p.put(ctx, person)
+	}
+	if owner, isOwned := p.OwnerOf(caller); isOwned {
+		if !isMove {
+			return ErrCallerOwned
+		}
+		// The earlier owner goes first, so that two people never hold one caller.
+		if err := p.put(ctx, owner.without(caller)); err != nil {
+			return err
+		}
+	}
+	person.Callers = append(person.Callers, Caller{Key: caller, SinceMS: p.now().UnixMilli(), IsGateway: true})
+	return p.put(ctx, person)
+}
+
+func (p Person) without(key string) Person {
+	p.Callers = slices.DeleteFunc(slices.Clone(p.Callers), func(caller Caller) bool { return caller.Key == key })
+	return p
+}
+
+// RemoveCaller leaves a key without an owner. It does nothing for a key that has none, and refuses
+// a gateway caller, which only LinkGateway moves.
 func (p *People) RemoveCaller(ctx context.Context, key string) error {
 	p.writers.Lock()
 	defer p.writers.Unlock()
@@ -257,8 +307,10 @@ func (p *People) RemoveCaller(ctx context.Context, key string) error {
 	if !ok {
 		return nil
 	}
-	person.Callers = slices.DeleteFunc(slices.Clone(person.Callers), func(caller Caller) bool { return caller.Key == key })
-	return p.put(ctx, person)
+	if !slices.ContainsFunc(person.KeyCallers(), func(caller Caller) bool { return caller.Key == key }) {
+		return ErrCallerInvalid
+	}
+	return p.put(ctx, person.without(key))
 }
 
 func (p *People) SetDisabled(ctx context.Context, id string, isDisabled bool) (Person, error) {

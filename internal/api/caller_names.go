@@ -17,6 +17,12 @@ func (h *Handler) callerAliases(ctx context.Context, fingerprints []string) (map
 	return h.repo.ClientKeyAliasesFor(ctx, defaultInstanceID(), fingerprints)
 }
 
+// maskedPersonName is empty for somebody without a name and an email. Some providers send the email
+// as the name.
+func maskedPersonName(person access.Person) string {
+	return security.MaskEmailAddresses(cmp.Or(person.Name, security.MaskAccount(person.Email)))
+}
+
 // callerNames adds the person behind each gateway caller without an alias, for those who may read
 // the people. Whatever keeps its answer must be keyed by analyticsPrincipalScope.
 func (h *Handler) callerNames(ctx context.Context, fingerprints []string) (map[string]string, error) {
@@ -25,8 +31,7 @@ func (h *Handler) callerNames(ctx context.Context, fingerprints []string) (map[s
 		return names, err
 	}
 	for _, person := range h.people.List() {
-		// Some providers send the email as the name.
-		name := security.MaskEmailAddresses(cmp.Or(person.Name, security.MaskAccount(person.Email)))
+		name := maskedPersonName(person)
 		for _, caller := range person.Callers {
 			if name != "" && caller.IsGateway && names[caller.Key] == "" && slices.Contains(fingerprints, caller.Key) {
 				names[caller.Key] = name

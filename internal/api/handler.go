@@ -604,6 +604,7 @@ func (h *Handler) routes() chi.Router {
 				v1.Put("/management/people/{id}/status", h.putPersonStatus)
 				v1.Delete("/management/people/{id}", h.deletePerson)
 				v1.Post("/management/people/{id}/revoke-keys", h.revokePersonKeys)
+				v1.Put("/management/people/{id}/gateway-identity", h.linkGatewayIdentity)
 				v1.Put("/management/client-key-owners", h.putClientKeyOwner)
 				v1.NotFound(h.notFound)
 				v1.MethodNotAllowed(h.methodNotAllowed)

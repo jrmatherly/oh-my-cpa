@@ -7291,6 +7291,88 @@
         }
       }
     },
+    "/v1/management/people/{id}/gateway-identity": {
+      "put": {
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "description": "Count the requests of a Claude apps gateway identity, past ones included, as a person's. An identity of somebody else is refused unless is_move is set, and the earlier person then no longer sees those requests.",
+        "consumes": [
+          "application/json"
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "People"
+        ],
+        "summary": "Link a gateway identity to a person",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "Person ID",
+            "name": "id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "description": "The identity",
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/api.GatewayIdentityRequestDTO"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/api.PersonDTO"
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "schema": {
+              "$ref": "#/definitions/api.GatewayIdentityConflictDTO"
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          }
+        }
+      }
+    },
     "/v1/management/people/{id}/revoke-keys": {
       "post": {
         "security": [
@@ -19060,6 +19142,33 @@
         }
       }
     },
+    "api.GatewayIdentityConflictDTO": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "error": {
+          "type": "string"
+        },
+        "owner_id": {
+          "type": "string"
+        }
+      }
+    },
+    "api.GatewayIdentityRequestDTO": {
+      "type": "object",
+      "properties": {
+        "identity": {
+          "description": "Identity is the email, or `subject:` and the ID, that the provider gives the gateway.",
+          "type": "string"
+        },
+        "is_move": {
+          "description": "IsMove takes the identity from the person it counts as now.",
+          "type": "boolean"
+        }
+      }
+    },
     "api.GitHubTokenStatusDTO": {
       "type": "object",
       "properties": {
@@ -20258,6 +20367,14 @@
       "properties": {
         "email": {
           "type": "string"
+        },
+        "gateway_email_owner_id": {
+          "description": "GatewayEmailOwnerID is somebody else whose requests those with this person's email count as.",
+          "type": "string"
+        },
+        "gateway_identities": {
+          "description": "GatewayIdentities is how many identities of the Claude apps gateway count as the person's.",
+          "type": "integer"
         },
         "id": {
           "type": "string"

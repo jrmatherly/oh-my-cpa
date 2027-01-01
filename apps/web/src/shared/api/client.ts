@@ -558,6 +558,10 @@ export interface Person {
   last_sign_in_ms: number;
   /** The working keys, or null when CPA's list could not be read. */
   keys: PersonKey[] | null;
+  /** How many identities of the Claude apps gateway count as this person's. */
+  gateway_identities: number;
+  /** Somebody else who owns the identity of this person's email. */
+  gateway_email_owner_id?: string;
 }
 
 export type OwnUsagePreset = '24h' | '7d' | '30d';
@@ -1357,6 +1361,10 @@ export const api = {
   },
   deletePerson(id: string): Promise<void> {
     return request(`/management/people/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  },
+  /** Refused with `gateway_identity_owned` and the `owner_id` when it is somebody else's, unless it is a move. */
+  linkGatewayIdentity(id: string, identity: string, isMove: boolean): Promise<Person> {
+    return request(`/management/people/${encodeURIComponent(id)}/gateway-identity`, { method: 'PUT', body: JSON.stringify({ identity, is_move: isMove }) });
   },
   revokePersonKeys(id: string): Promise<Person> {
     return request(`/management/people/${encodeURIComponent(id)}/revoke-keys`, { method: 'POST' });

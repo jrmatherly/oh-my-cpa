@@ -6,7 +6,7 @@ import { ROLE_LABELS, useCan } from '../../shared/access/role';
 import { useT } from '../../shared/i18n';
 import { ConfirmAction } from '../../shared/components/common/ConfirmAction';
 import { Button } from '@/shared/components/ui/button';
-import { DeleteOutlined, PlayCircleOutlined, StopOutlined } from '../../shared/components/icons';
+import { DeleteOutlined, LinkOutlined, PlayCircleOutlined, StopOutlined } from '../../shared/components/icons';
 import { PageHeader } from '../../shared/components/common/PageHeader';
 import { ResponsiveList } from '../../shared/components/common/ResponsiveList';
 import { StatusLabel } from '../../shared/components/common/StatusLabel';
@@ -16,7 +16,8 @@ import { useTimeZone } from '../../shared/utils/TimeZoneProvider';
 import dayjs from '../../shared/utils/time';
 import { useVisibleNow } from '../../shared/hooks/useVisibleNow';
 import { QUERY_KEYS } from '../../shared/api/queryKeys';
-import { keyNames, keyWarningOf } from './personKeys';
+import { ConfirmMove, LinkGatewayModal } from './LinkGatewayModal';
+import { hasAccess, keyNames, keyWarningOf } from './personKeys';
 
 const PHONE_LAYOUT = { identity: 'name', actions: ['actions'] } as const;
 
@@ -28,16 +29,22 @@ export const PeoplePage: React.FC = () => {
   const queryClient = useQueryClient();
   const canAdminister = useCan('administer');
   const query = useQuery({ queryKey: QUERY_KEYS.people, queryFn: api.getPeople, staleTime: 10_000, meta: { silent: true } });
+  const [linking, setLinking] = React.useState<Person>();
+  const refresh = () => Promise.all([
+    queryClient.invalidateQueries({ queryKey: QUERY_KEYS.people }),
+    queryClient.invalidateQueries({ queryKey: QUERY_KEYS.clientKeysPrefix }),
+  ]);
   const change = useMutation({
     mutationFn: (send: () => Promise<unknown>) => send(),
     onError: (error) => toast.error(t('people.change_failed', { err: describeError(error) })),
-    onSettled: () => Promise.all([
-      queryClient.invalidateQueries({ queryKey: QUERY_KEYS.people }),
-      queryClient.invalidateQueries({ queryKey: QUERY_KEYS.clientKeysPrefix }),
-    ]),
+    onSettled: refresh,
   });
 
   const nameOf = (person: Person) => person.name || person.email || person.id;
+  const nameOfID = (id: string) => {
+    const person = query.data?.find((candidate) => candidate.id === id);
+    return person ? nameOf(person) : id;
+  };
   const isBlocked = query.isError && !query.data;
   const nowMS = useVisibleNow();
   const confirmChange = (send: () => Promise<unknown>) => change.mutateAsync(send).catch(() => undefined);
@@ -47,9 +54,30 @@ export const PeoplePage: React.FC = () => {
     if (person.keys === null) return unread;
     return person.keys.length > 0 ? t('people.keys_stop', { names: keyNames(person.keys) }) : undefined;
   };
-  const withKeys = (text: string, person: Person, unread?: string) => {
-    const keys = keysEnding(person, unread);
-    return keys ? <><p>{text}</p><p>{keys}</p></> : text;
+  const paragraphs = (...texts: (string | undefined)[]) => texts.map((text) => text && <p key={text}>{text}</p>);
+  const gatewayContinues = (person: Person) => (person.gateway_identities > 0 ? t('people.gateway_continues') : undefined);
+
+  const emailCell = (person: Person) => {
+    const email = <span className="inline-block min-w-[170px] [overflow-wrap:anywhere]">{person.email || '—'}</span>;
+    const ownerID = person.gateway_email_owner_id;
+    // Nobody can move an identity to somebody without access.
+    if (!ownerID || !hasAccess(person)) return email;
+    return (
+      <div className="flex flex-wrap items-center gap-2">
+        {email}
+        <StatusLabel tone="warn">{t('people.email_owned', { name: nameOfID(ownerID) })}</StatusLabel>
+        {canAdminister && (
+          <ConfirmMove
+            name={nameOf(person)}
+            ownerName={nameOfID(ownerID)}
+            disabled={change.isPending}
+            onConfirm={() => confirmChange(() => api.linkGatewayIdentity(person.id, person.email ?? '', true))}
+          >
+            <Button variant="ghost" size="sm" disabled={change.isPending} aria-label={`${t('people.move')}: ${nameOf(person)}`}>{t('people.move')}</Button>
+          </ConfirmMove>
+        )}
+      </div>
+    );
   };
 
   const keysCell = (person: Person) => {
@@ -79,7 +107,7 @@ export const PeoplePage: React.FC = () => {
 
   const columns: ColumnsType<Person> = [
     { key: 'name', title: t('people.col_name'), render: (_, person) => nameOf(person) },
-    { key: 'email', title: t('people.col_email'), render: (_, person) => person.email || '—' },
+    { key: 'email', title: t('people.col_email'), render: (_, person) => emailCell(person) },
     { key: 'role', title: t('people.col_role'), width: 120, render: (_, person) => (person.role ? t(ROLE_LABELS[person.role]) : t('people.no_role')) },
     {
       key: 'last_sign_in',
@@ -96,15 +124,27 @@ export const PeoplePage: React.FC = () => {
       ),
     },
     { key: 'keys', title: t('people.col_keys'), width: 260, render: (_, person) => keysCell(person) },
+    { key: 'gateway', title: <span className="whitespace-normal">{t('people.col_gateway')}</span>, width: 110, render: (_, person) => <span className="tabular-nums">{person.gateway_identities}</span> },
   ];
   const actionColumns: ColumnsType<Person> = [
     {
       key: 'actions',
       title: t('common.actions'),
-      width: 96,
+      width: 132,
       align: 'right',
       render: (_, person) => (
         <div className="row-actions">
+          {hasAccess(person) && (
+            <ToolButton
+              variant="ghost"
+              size="sm"
+              icon={<LinkOutlined />}
+              label={`${t('people.link')}: ${nameOf(person)}`}
+              tooltip={t('people.link')}
+              disabled={change.isPending}
+              onClick={() => setLinking(person)}
+            />
+          )}
           {person.is_disabled ? (
             <ToolButton
               variant="ghost"
@@ -118,7 +158,7 @@ export const PeoplePage: React.FC = () => {
           ) : (
             <ConfirmAction
               title={t('people.disable_title', { name: nameOf(person) })}
-              description={withKeys(t('people.disable_desc'), person)}
+              description={paragraphs(t('people.disable_desc'), keysEnding(person), gatewayContinues(person))}
               confirmLabel={t('people.disable')}
               isDanger
               disabled={change.isPending}
@@ -129,7 +169,10 @@ export const PeoplePage: React.FC = () => {
           )}
           <ConfirmAction
             title={t('people.delete_title', { name: nameOf(person) })}
-            description={withKeys(t('people.delete_desc'), person, t('people.keys_unread_delete'))}
+            description={paragraphs(
+              t('people.delete_desc'), keysEnding(person, t('people.keys_unread_delete')),
+              gatewayContinues(person), person.gateway_identities > 0 ? t('people.gateway_reused') : undefined,
+            )}
             confirmLabel={t('common.delete')}
             isDanger
             disabled={change.isPending}
@@ -156,6 +199,14 @@ export const PeoplePage: React.FC = () => {
         pageSize={50}
         phone={PHONE_LAYOUT}
       />
+      {linking && (
+        <LinkGatewayModal
+          name={nameOf(linking)}
+          nameOfID={nameOfID}
+          onLink={(identity, isMove) => api.linkGatewayIdentity(linking.id, identity, isMove).finally(refresh)}
+          onClose={() => setLinking(undefined)}
+        />
+      )}
     </div>
   );
 };

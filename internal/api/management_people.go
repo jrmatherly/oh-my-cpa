@@ -22,6 +22,10 @@ type PersonDTO struct {
 	LastSignInMS int64       `json:"last_sign_in_ms"`
 	// Keys are the person's working keys, or null when CPA's list could not be read.
 	Keys []PersonKeyDTO `json:"keys"`
+	// GatewayIdentities is how many identities of the Claude apps gateway count as the person's.
+	GatewayIdentities int `json:"gateway_identities"`
+	// GatewayEmailOwnerID is somebody else whose requests those with this person's email count as.
+	GatewayEmailOwnerID string `json:"gateway_email_owner_id,omitempty"`
 }
 
 type PersonKeyDTO struct {
@@ -56,6 +60,10 @@ func (h *Handler) peopleDTOs(ctx context.Context, people ...access.Person) []Per
 		dto := PersonDTO{
 			ID: person.ID, Name: person.Name, Email: person.Email, Role: person.Role,
 			IsDisabled: person.IsDisabled, LastSignInMS: person.LastSignInMS,
+			GatewayIdentities: len(person.Callers) - len(person.KeyCallers()),
+		}
+		if owner, isOwned := h.people.OwnerOf(h.gatewayCaller(person.Email)); isOwned && owner.ID != person.ID {
+			dto.GatewayEmailOwnerID = owner.ID
 		}
 		if err == nil || len(person.KeyCallers()) == 0 {
 			dto.Keys = []PersonKeyDTO{}
@@ -307,7 +315,7 @@ func (h *Handler) changeAudited(writer http.ResponseWriter, request *http.Reques
 		writeError(writer, http.StatusNotFound, "the person is not known")
 	case errors.Is(err, access.ErrCallerOwned):
 		writeErrorCode(writer, http.StatusConflict, "key_owned", "the key already belongs to somebody")
-	case errors.Is(err, operations.ErrOwnKeyMissing):
+	case errors.Is(err, operations.ErrOwnKeyMissing), errors.Is(err, access.ErrCallerInvalid):
 		writeErrorCode(writer, http.StatusConflict, "key_missing", "CPA has no such key")
 	case errors.Is(err, access.ErrPersonDisabled), errors.Is(err, access.ErrNoRole):
 		writeErrorCode(writer, http.StatusConflict, "person_inactive", "the person is disabled or has no role")
