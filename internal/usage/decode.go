@@ -198,7 +198,7 @@ type Event struct {
 	EventKey      string
 	APIGroupKey   string
 	APIGroupLabel string
-	// APIKeyMask is the display mask of the client key CPA published. It is not
+	// APIKeyMask is the display mask of the caller CPA published. It is not
 	// an identity: grouping, filtering and credential binding all use
 	// APIGroupKey, because two different keys can share a mask.
 	APIKeyMask string
@@ -307,6 +307,7 @@ func DecodeEventWithFingerprinter(raw string, instanceID string, observedAt time
 	if timestamp.IsZero() {
 		timestamp = observedAt
 	}
+	payload.APIKey = withoutEnding(payload)
 	groupKey, groupLabel := apiGroupIdentity(payload, fingerprinter)
 	clientMatch := ClassifyClientAgent(valueOf(payload.UserAgent), payload.Endpoint)
 	event := Event{
@@ -314,10 +315,10 @@ func DecodeEventWithFingerprinter(raw string, instanceID string, observedAt time
 		EventKey:      requestID,
 		APIGroupKey:   groupKey,
 		APIGroupLabel: groupLabel,
-		// Display-only: the recognisable mask of the client key CPA published.
+		// Display-only: the recognisable mask of the caller CPA published.
 		// Identity stays the keyed fingerprint in APIGroupKey; the mask never
 		// reaches the fingerprint or the binding logic.
-		APIKeyMask:           security.MaskSecret(payload.APIKey),
+		APIKeyMask:           callerMask(payload, groupKey),
 		Provider:             boundedSafe(payload.Provider, 256),
 		Endpoint:             security.PublicEndpoint(payload.Endpoint),
 		AuthType:             normalizeAuthType(payload.AuthType),
@@ -549,6 +550,12 @@ func Hash(raw string) string {
 
 func apiGroupIdentity(payload Payload, fingerprinter security.Fingerprinter) (string, string) {
 	if apiKey := trim(payload.APIKey); apiKey != "" {
+		if isOfGateway(payload) {
+			if caller, err := GatewayCallerFingerprint(fingerprinter, apiKey); err == nil {
+				return caller, "api_key"
+			}
+			return security.RedactedValue, "api_key"
+		}
 		return security.FingerprintOrRedacted(fingerprinter, "usage-api-key", apiKey), "api_key"
 	}
 	if provider := boundedSafe(payload.Provider, 256); provider != "" {

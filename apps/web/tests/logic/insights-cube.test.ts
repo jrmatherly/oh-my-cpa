@@ -703,6 +703,33 @@ test('a tooltip card travels as one fact per line plus its structure, and an emp
   assert.equal(readTipCard('{not json'), null);
 });
 
+test('insights label resolver hides people only when it is asked to', async () => {
+  const { createInsightsLabelResolver } = await import('../../src/shared/hooks/useInsightsLabels.ts');
+  const cube = decodeInsightsCube({
+    window: { preset: '24h', from: 0, to: 1, open_end: true, bucket: 'day', timezone: 'UTC', widened: false },
+    compare_window: null,
+    bucket_starts: [0],
+    dims: {
+      keys: [
+        { id: 'hmac:key', alias: 'Build server', mask: 'sk-b••••0001', is_client_key: true },
+        { id: 'hmac:jane', alias: 'Jane Doe', mask: 'plugin••••••••1a2b', is_client_key: true, is_person: true },
+      ],
+      call_points: [], models: [], providers: [], credentials: [],
+    },
+    columns: [
+      'bucket', 'key', 'call_point', 'model', 'provider', 'credential', 'requests', 'failures', 'input_tokens', 'output_tokens',
+      'reasoning_tokens', 'total_tokens', 'latency_sum_ms', 'ttft_sum_ms', 'ttft_count', 'cost_nanos', 'priced_requests', 'costed_requests',
+    ],
+    rows: [], previous_rows: [], coverage: { fact_requests: 0, detail_requests: 0 },
+  });
+  const named = (isPersonHidden?: boolean) => {
+    const labels = createInsightsLabelResolver({ cube, credentialFiles: new Map(), t: (key) => key, isPersonHidden });
+    return ['hmac:key', 'hmac:jane'].map((id) => [labels.label('key', id), labels.detail('key', id)]);
+  };
+  assert.deepEqual(named(), [['Build server', 'sk-b••••0001'], ['Jane Doe', 'plugin••••••••1a2b']]);
+  assert.deepEqual(named(true), [['Build server', 'sk-b••••0001'], ['plugin••••••••1a2b', undefined]], 'the detail would print the mask again');
+});
+
 test('insights label resolver handles deleted OAuth credentials, deleted OpenAI-compatible providers, and live ambiguity', async () => {
   const { createInsightsLabelResolver } = await import('../../src/shared/hooks/useInsightsLabels.ts');
   const { createServingProviderResolver, indexCredentialFiles } = await import('../../src/shared/types/usageEventIdentity.ts');

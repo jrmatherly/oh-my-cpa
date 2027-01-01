@@ -23,6 +23,7 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/oh-my-cpa/oh-my-cpa/internal/access"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/auth"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/repository"
 )
@@ -424,7 +425,10 @@ func (h *Handler) analyticsPrincipalScope(request *http.Request) string {
 			return ""
 		}
 		if cookie, err := request.Cookie(auth.CookieName); err == nil && cookie.Value != "" {
-			return "c:" + h.analyticsCache.hmacHex("principal-cookie", cookie.Value)
+			// A session can change its role, and a reply can hold names that only some roles read. The
+			// role is the one the request was let in with, because the names go by it too.
+			role := access.ActorFrom(request.Context()).Role
+			return "c:" + h.analyticsCache.hmacHex("principal-cookie", string(role)+"\x00"+cookie.Value)
 		}
 		return ""
 	}

@@ -119,7 +119,7 @@ export const MyUsagePage: React.FC = () => {
         </StatusLabel>
       ),
     },
-    { key: 'key', title: t('me.col_key'), width: 140, render: (_, item) => item.key_name || maskOf.get(item.key_id) || '—' },
+    { key: 'key', title: t('me.col_key'), width: 170, render: (_, item) => item.key_name || maskOf.get(item.key_id) || (item.is_gateway ? t('me.gateway') : '—') },
     { key: 'input', title: t('me.col_input'), width: 100, align: 'right', render: (_, item) => number(item.input_tokens) },
     { key: 'output', title: t('me.output'), width: 100, align: 'right', render: (_, item) => number(item.output_tokens) },
     { key: 'cost', title: t('me.cost'), width: 130, align: 'right', render: (_, item) => cost(item.cost_usd) },

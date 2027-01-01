@@ -51,6 +51,8 @@ export interface AppModalProps {
   mask?: boolean | { closable?: boolean };
   zIndex?: number;
   afterOpenChange?: (open: boolean) => void;
+  /** Where the dialog starts. `autoFocus` on a field would lose what the focus goes back to. */
+  initialFocus?: React.RefObject<HTMLElement | null>;
   className?: string;
   children?: React.ReactNode;
   'data-testid'?: string;
@@ -82,6 +84,7 @@ export function AppModal({
    */
   zIndex = OVERLAY_Z.modal,
   afterOpenChange,
+  initialFocus,
   className,
   children,
   'data-testid': testId,
@@ -192,6 +195,7 @@ export function AppModal({
         >
           <DialogPopup
             ref={popupRef}
+            initialFocus={initialFocus}
             data-slot="dialog-content"
             data-testid={testId}
             style={{ width: `min(${MODAL_WIDTHS[size]}px, calc(100vw - 32px))` }}

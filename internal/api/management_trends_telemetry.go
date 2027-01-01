@@ -578,7 +578,7 @@ func (h *Handler) readTrendsTelemetry(ctx context.Context, request *http.Request
 		result.Coverage.FactRequests = overall.TotalRequests
 	}
 	result.Buckets = trendsTelemetryBuckets(buckets, grid)
-	names, err := h.trendsGroupNames(ctx, group, listedIDs)
+	names, err := h.trendsGroupNames(ctx, group, listedIDs, h.callerAliases)
 	if err != nil {
 		return result, effectiveEndMS, err
 	}

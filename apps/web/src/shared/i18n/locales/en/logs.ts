@@ -144,6 +144,7 @@ export default {
   'audit.action.person.enable': 'Enabled a person',
   'audit.action.person.delete': 'Deleted a person',
   'audit.action.person.revoke_keys': "Revoked a person's keys",
+  'audit.action.person.link_gateway': 'Linked a gateway identity to a person',
   'audit.action.auth_file.delete': 'Deleted a credential file',
   'audit.action.auth_file.download': 'Downloaded a credential file',
   'audit.action.auth_file.fields_read': 'Read credential fields',

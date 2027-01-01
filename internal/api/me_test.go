@@ -114,7 +114,7 @@ func TestOwnUsage(t *testing.T) {
 		t.Fatalf("requests = %s", requestsReply)
 	}
 	fields := slices.Sorted(maps.Keys(page.Items[0]))
-	if want := []string{"cached_tokens", "cost_usd", "fail_status_code", "failed", "input_tokens", "key_id", "key_name", "latency_ms", "model", "output_tokens", "request_id", "timestamp_ms", "total_tokens"}; !slices.Equal(fields, want) {
+	if want := []string{"cached_tokens", "cost_usd", "fail_status_code", "failed", "input_tokens", "is_gateway", "key_id", "key_name", "latency_ms", "model", "output_tokens", "request_id", "timestamp_ms", "total_tokens"}; !slices.Equal(fields, want) {
 		t.Errorf("fields %v, want %v", fields, want)
 	}
 	if item := page.Items[0]; item["key_name"] != "Laptop" || item["key_id"] != ownFingerprint || item["cost_usd"] != 0.25 || item["failed"] != false || item["latency_ms"] != 250.0 || item["total_tokens"] != 120.0 {

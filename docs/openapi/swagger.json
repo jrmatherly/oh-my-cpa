@@ -7224,6 +7224,12 @@
               "$ref": "#/definitions/api.ErrorResponseDTO"
             }
           },
+          "500": {
+            "description": "Internal Server Error",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
           "503": {
             "description": "Service Unavailable",
             "schema": {
@@ -7278,6 +7284,88 @@
           },
           "502": {
             "description": "Bad Gateway",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          }
+        }
+      }
+    },
+    "/v1/management/people/{id}/gateway-identity": {
+      "put": {
+        "security": [
+          {
+            "CookieAuth": []
+          }
+        ],
+        "description": "Count the requests of a Claude apps gateway identity, past ones included, as a person's. An identity of somebody else is refused unless is_move is set, and the earlier person then no longer sees those requests.",
+        "consumes": [
+          "application/json"
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "People"
+        ],
+        "summary": "Link a gateway identity to a person",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "Person ID",
+            "name": "id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "description": "The identity",
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/api.GatewayIdentityRequestDTO"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/api.PersonDTO"
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "schema": {
+              "$ref": "#/definitions/api.ErrorResponseDTO"
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "schema": {
+              "$ref": "#/definitions/api.GatewayIdentityConflictDTO"
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
             "schema": {
               "$ref": "#/definitions/api.ErrorResponseDTO"
             }
@@ -19060,6 +19148,33 @@
         }
       }
     },
+    "api.GatewayIdentityConflictDTO": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "error": {
+          "type": "string"
+        },
+        "owner_id": {
+          "type": "string"
+        }
+      }
+    },
+    "api.GatewayIdentityRequestDTO": {
+      "type": "object",
+      "properties": {
+        "identity": {
+          "description": "Identity is the email, or `subject:` and the ID, that the provider gives the gateway.",
+          "type": "string"
+        },
+        "is_move": {
+          "description": "IsMove takes the identity from the person it counts as now.",
+          "type": "boolean"
+        }
+      }
+    },
     "api.GitHubTokenStatusDTO": {
       "type": "object",
       "properties": {
@@ -19984,6 +20099,10 @@
         "input_tokens": {
           "type": "integer"
         },
+        "is_gateway": {
+          "description": "IsGateway marks a request through the Claude apps gateway, which used no key of the person.",
+          "type": "boolean"
+        },
         "key_id": {
           "type": "string"
         },
@@ -20241,6 +20360,10 @@
     "api.PeopleResponseDTO": {
       "type": "object",
       "properties": {
+        "has_gateway": {
+          "description": "HasGateway says that the kept request records hold one through the Claude apps gateway. Every\nemail counts as an identity, so without this a console that has no gateway would speak of one.",
+          "type": "boolean"
+        },
         "people": {
           "type": "array",
           "items": {
@@ -20254,6 +20377,14 @@
       "properties": {
         "email": {
           "type": "string"
+        },
+        "gateway_email_owner_id": {
+          "description": "GatewayEmailOwnerID is somebody else whose requests those with this person's email count as.",
+          "type": "string"
+        },
+        "gateway_identities": {
+          "description": "GatewayIdentities is how many identities of the Claude apps gateway count as the person's.",
+          "type": "integer"
         },
         "id": {
           "type": "string"
@@ -24719,7 +24850,7 @@
           "type": "string"
         },
         "api_key_alias": {
-          "description": "APIKeyAlias is the operator-assigned name for the caller key, resolved\nserver-side from the fingerprint in APIGroupKey. It is a display label\nonly: APIGroupKey stays the filter identity, so renaming a key never\nchanges what a saved filter or a drill-down link selects. Empty when the\nkey has not been named.",
+          "description": "APIKeyAlias is the operator-assigned name for the caller key, resolved\nserver-side from the fingerprint in APIGroupKey. It is a display label\nonly: APIGroupKey stays the filter identity, so renaming a key never\nchanges what a saved filter or a drill-down link selects. A gateway caller\nwithout one has the name of its person here, for Admins and Auditors. Empty\nwhen the key has not been named.",
           "type": "string"
         },
         "api_key_mask": {
@@ -26331,7 +26462,11 @@
           "type": "string"
         },
         "is_client_key": {
-          "description": "IsClientKey is false for traffic that reached CPA without a client key,\nwhich CPA labels with a provider or endpoint instead of a fingerprint.",
+          "description": "IsClientKey is true for a gateway caller too. It is false for traffic without\na caller, which CPA labels with a provider or endpoint instead of a fingerprint.",
+          "type": "boolean"
+        },
+        "is_person": {
+          "description": "IsPerson says that the alias is the name of the person behind a gateway caller.",
           "type": "boolean"
         },
         "mask": {
@@ -28599,7 +28734,7 @@
           "type": "string"
         },
         "api_key_alias": {
-          "description": "APIKeyAlias is the operator-assigned name for the caller key, resolved\nserver-side from the fingerprint in APIGroupKey. It is a display label\nonly: APIGroupKey stays the filter identity, so renaming a key never\nchanges what a saved filter or a drill-down link selects. Empty when the\nkey has not been named.",
+          "description": "APIKeyAlias is the operator-assigned name for the caller key, resolved\nserver-side from the fingerprint in APIGroupKey. It is a display label\nonly: APIGroupKey stays the filter identity, so renaming a key never\nchanges what a saved filter or a drill-down link selects. A gateway caller\nwithout one has the name of its person here, for Admins and Auditors. Empty\nwhen the key has not been named.",
           "type": "string"
         },
         "api_key_mask": {

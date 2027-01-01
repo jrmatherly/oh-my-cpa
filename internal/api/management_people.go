@@ -10,6 +10,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/access"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/operations"
+	"github.com/oh-my-cpa/oh-my-cpa/internal/usage"
 )
 
 // PersonDTO is somebody who signed in with a company account. The issuer and the subject stay here.
@@ -22,6 +23,10 @@ type PersonDTO struct {
 	LastSignInMS int64       `json:"last_sign_in_ms"`
 	// Keys are the person's working keys, or null when CPA's list could not be read.
 	Keys []PersonKeyDTO `json:"keys"`
+	// GatewayIdentities is how many identities of the Claude apps gateway count as the person's.
+	GatewayIdentities int `json:"gateway_identities"`
+	// GatewayEmailOwnerID is somebody else whose requests those with this person's email count as.
+	GatewayEmailOwnerID string `json:"gateway_email_owner_id,omitempty"`
 }
 
 type PersonKeyDTO struct {
@@ -32,6 +37,9 @@ type PersonKeyDTO struct {
 
 type PeopleResponseDTO struct {
 	People []PersonDTO `json:"people"`
+	// HasGateway says that the kept request records hold one through the Claude apps gateway. Every
+	// email counts as an identity, so without this a console that has no gateway would speak of one.
+	HasGateway bool `json:"has_gateway"`
 }
 
 type ClientKeyOwnerRequestDTO struct {
@@ -56,8 +64,12 @@ func (h *Handler) peopleDTOs(ctx context.Context, people ...access.Person) []Per
 		dto := PersonDTO{
 			ID: person.ID, Name: person.Name, Email: person.Email, Role: person.Role,
 			IsDisabled: person.IsDisabled, LastSignInMS: person.LastSignInMS,
+			GatewayIdentities: len(person.Callers) - len(person.KeyCallers()),
 		}
-		if err == nil || len(person.Callers) == 0 {
+		if owner, isOwned := h.people.OwnerOf(h.gatewayCaller(person.Email)); isOwned && owner.ID != person.ID {
+			dto.GatewayEmailOwnerID = owner.ID
+		}
+		if err == nil || len(person.KeyCallers()) == 0 {
 			dto.Keys = []PersonKeyDTO{}
 		}
 		for _, key := range keys[person.ID] {
@@ -84,13 +96,19 @@ func (h *Handler) peopleReady(writer http.ResponseWriter) bool {
 // @Security CookieAuth
 // @Success 200 {object} PeopleResponseDTO
 // @Failure 401 {object} ErrorResponseDTO
+// @Failure 500 {object} ErrorResponseDTO
 // @Failure 503 {object} ErrorResponseDTO
 // @Router /v1/management/people [get]
 func (h *Handler) listPeople(writer http.ResponseWriter, request *http.Request) {
 	if !h.peopleReady(writer) {
 		return
 	}
-	writeJSON(writer, http.StatusOK, PeopleResponseDTO{People: h.peopleDTOs(request.Context(), h.people.List()...)})
+	hasGateway, err := h.repo.HasGatewayRequests(request.Context())
+	if err != nil {
+		writeInternalError(writer, err)
+		return
+	}
+	writeJSON(writer, http.StatusOK, PeopleResponseDTO{People: h.peopleDTOs(request.Context(), h.people.List()...), HasGateway: hasGateway})
 }
 
 // @Summary Disable or enable a person
@@ -193,6 +211,7 @@ func (h *Handler) deletePerson(writer http.ResponseWriter, request *http.Request
 		details["revoked_keys"] = count
 		return h.people.Delete(request.Context(), id)
 	}) {
+		h.repo.CallerNamesChanged()
 		writer.WriteHeader(http.StatusNoContent)
 	}
 }
@@ -256,6 +275,11 @@ func (h *Handler) putClientKeyOwner(writer http.ResponseWriter, request *http.Re
 	}
 	if input.KeyFingerprint == "" {
 		writeError(writer, http.StatusBadRequest, "key_fingerprint is required")
+		return
+	}
+	if usage.IsGatewayCaller(input.KeyFingerprint) {
+		// Before the audit event, which would show an Operator whose caller it is.
+		writeErrorCode(writer, http.StatusConflict, "key_missing", "CPA has no such key")
 		return
 	}
 	details := map[string]any{"person_id": input.PersonID}

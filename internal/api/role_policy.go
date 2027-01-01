@@ -231,12 +231,13 @@ var rolePolicy = map[string]routeAccess{
 	"POST /api/v1/usage/ingest/refresh":                             accessOperate,
 
 	// Audit: Admin and Auditor.
-	"GET /api/v1/management/audit/export":             accessAudit,
-	"GET /api/v1/management/people":                   accessAudit,
-	"PUT /api/v1/management/people/{id}/status":       accessAdmin,
-	"DELETE /api/v1/management/people/{id}":           accessAdmin,
-	"POST /api/v1/management/people/{id}/revoke-keys": accessAdmin,
-	"PUT /api/v1/management/client-key-owners":        accessAdmin,
+	"GET /api/v1/management/audit/export":                 accessAudit,
+	"GET /api/v1/management/people":                       accessAudit,
+	"PUT /api/v1/management/people/{id}/status":           accessAdmin,
+	"DELETE /api/v1/management/people/{id}":               accessAdmin,
+	"POST /api/v1/management/people/{id}/revoke-keys":     accessAdmin,
+	"PUT /api/v1/management/people/{id}/gateway-identity": accessAdmin,
+	"PUT /api/v1/management/client-key-owners":            accessAdmin,
 
 	// Admin only.
 	// Whoever sets where a connection or a credential sends its requests can receive everybody's

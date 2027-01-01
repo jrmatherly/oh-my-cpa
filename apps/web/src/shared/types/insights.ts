@@ -76,11 +76,13 @@ export interface InsightsCompareWindow {
 }
 
 export interface InsightsKey {
-  /** The usage fingerprint (`hmac:…`), or CPA's own label for traffic that carried no client key. */
+  /** The usage fingerprint (`hmac:…`), or CPA's own label for traffic without a caller. */
   id: string;
   alias?: string;
   mask?: string;
   is_client_key: boolean;
+  /** The alias is the name of the person behind a gateway caller. */
+  is_person?: boolean;
 }
 
 export interface InsightsCredential {

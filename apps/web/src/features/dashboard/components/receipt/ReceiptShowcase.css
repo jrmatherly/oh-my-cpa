@@ -151,6 +151,19 @@
   animation: receipt-rise var(--motion-slow) var(--ease-out) calc(var(--motion-receipt-release) + 60ms) both;
 }
 
+.receipt-showcase-people {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 32px;
+  padding: 0 8px;
+  color: var(--fg-2);
+  font-size: var(--text-body);
+  cursor: pointer;
+}
+
 /* Scoped under the stage so it outranks the button's own positioning, injected after this sheet. */
 .receipt-showcase .receipt-showcase-close {
   border: 0;

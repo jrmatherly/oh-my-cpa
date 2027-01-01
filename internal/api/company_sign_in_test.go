@@ -3,11 +3,13 @@ package api
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -16,6 +18,7 @@ import (
 	"github.com/oh-my-cpa/oh-my-cpa/internal/auth"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/auth/oidctest"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/config"
+	"github.com/oh-my-cpa/oh-my-cpa/internal/usage"
 )
 
 // companyConsole is a console with company sign-in, the provider behind it and what it logged.
@@ -181,7 +184,7 @@ func TestCompanySignInRefusals(t *testing.T) {
 		"no groups":        {code: "groups_missing", isAudited: true},
 		"token for others": {says: map[string]any{"aud": "other"}, code: "token_invalid"},
 		"disabled": {says: map[string]any{"groups": "ops"}, code: "person_disabled", isAudited: true, prepare: func(t *testing.T, handler *Handler, provider *oidctest.Provider) {
-			person, err := handler.people.SignIn(t.Context(), access.Person{Issuer: provider.URL, Subject: "subject-1", Role: access.RoleOperator}, nil)
+			person, err := handler.people.SignIn(t.Context(), access.Person{Issuer: provider.URL, Subject: "subject-1", Role: access.RoleOperator}, "", nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -520,5 +523,120 @@ func TestTheManagementKeyWorksWithoutTheProvider(t *testing.T) {
 	browser.cookies["omc_session"] = recorder.Result().Cookies()[0]
 	if session := browser.session(); !strings.Contains(session, `"identity":"management-key"`) {
 		t.Errorf("session = %s", session)
+	}
+}
+
+// gatewayEvent decodes a request as CPA publishes it for the gateway plugin, an hour ago.
+func gatewayEvent(t *testing.T, handler *Handler, id, caller string) usage.Event {
+	t.Helper()
+	raw, err := json.Marshal(map[string]any{
+		"request_id": id, "timestamp": time.Now().Add(-time.Hour), "model": "claude-x", "endpoint": "POST /v1/messages",
+		"api_key": caller, "access_provider": "plugin:gateway-identity:gateway", "tokens": map[string]int{"total_tokens": 5},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	event, err := usage.DecodeEventWithFingerprinter(string(raw), defaultInstanceID(), time.Now(), handler.cipher)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return event
+}
+
+const gatewayEnding = "#0123456789abcdef0123456789abcdef"
+
+func TestGatewayRequestsCountForThePerson(t *testing.T) {
+	t.Parallel()
+	handler, router, provider, log := companyConsole(t)
+	storeUsage(t, handler, []usage.Event{
+		gatewayEvent(t, handler, "of-jane", "jane.doe@example.com"+gatewayEnding),
+		gatewayEvent(t, handler, "of-john", "john.roe@example.com"+gatewayEnding),
+	})
+	browser := newTestBrowser(router)
+	for range 2 {
+		provider.Says(map[string]any{"groups": "ops", "name": "Jane Doe", "email": " Jane.Doe@Example.com "})
+		browser.signIn(t, provider, "/omc/")
+	}
+	if reply := browser.do(http.MethodGet, "/omc/api/v1/me/usage?preset=24h").Body.String(); !strings.Contains(reply, `"totals":{"requests":1,`) {
+		t.Errorf("usage = %s", reply)
+	}
+	requests := browser.do(http.MethodGet, "/omc/api/v1/me/requests?preset=24h").Body.String()
+	if !strings.Contains(requests, `"request_id":"of-jane"`) || strings.Contains(requests, "of-john") || !strings.Contains(requests, `"is_gateway":true`) {
+		t.Errorf("requests = %s", requests)
+	}
+
+	// A new address adds to the old one. The provider marks the last one as unverified.
+	for _, says := range []map[string]any{{"email": "jane.new@example.com"}, {"email": "jane.false@example.com", "email_verified": false}} {
+		says["groups"] = "ops"
+		provider.Says(says)
+		browser.signIn(t, provider, "/omc/")
+	}
+	restarted, err := access.NewPeople(t.Context(), handler.repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	person := restarted.List()[0]
+	if len(person.Callers) != 2 || len(person.KeyCallers()) != 0 || person.Callers[0].Key != gatewayEvent(t, handler, "x", "jane.doe@example.com").APIGroupKey || person.Callers[1].Key != gatewayEvent(t, handler, "x", "jane.new@example.com").APIGroupKey {
+		t.Errorf("after a restart the callers are %+v", person.Callers)
+	}
+
+	events, err := handler.repo.ListAuditEvents(t.Context(), 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var linked []any // the newest event comes first
+	for _, event := range events {
+		linked = append(linked, event.Details["gateway_linked"])
+	}
+	if !slices.Equal(linked, []any{nil, true, nil, true}) {
+		t.Errorf("gateway_linked = %v", linked)
+	}
+	if kept := strings.ToLower(log.String() + fmt.Sprint(events)); strings.Contains(kept, "example.com") {
+		t.Errorf("the log or an audit event holds the email:\n%s", kept)
+	}
+}
+
+// Somebody can know a shared key and set their own email claim. The key must not become theirs.
+func TestAnEmailThatIsAClientKeyDoesNotClaimIt(t *testing.T) {
+	t.Parallel()
+	handler, router, provider, _ := companyConsole(t)
+	raw := `{"request_id":"of-team","model":"claude-x","api_key":"sk-shared-key-1","access_provider":"config-inline"}`
+	event, err := usage.DecodeEventWithFingerprinter(raw, defaultInstanceID(), time.Now(), handler.cipher)
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider.Says(map[string]any{"groups": "ops", "email": "sk-shared-key-1"})
+	newTestBrowser(router).signIn(t, provider, "/omc/")
+	if owner, isOwned := handler.people.OwnerOf(event.APIGroupKey); isOwned {
+		t.Errorf("the key belongs to %+v", owner)
+	}
+}
+
+// Such an email would name the caller of somebody who has none.
+func TestAnEmailThatNamesASubjectLinksNothing(t *testing.T) {
+	t.Parallel()
+	handler, router, provider, _ := companyConsole(t)
+	for _, email := range []string{"subject:AbC", " SUBJECT:AbC ", "Subject: 1@example.com", ""} {
+		provider.Says(map[string]any{"groups": "ops", "email": email})
+		browser := newTestBrowser(router)
+		browser.signIn(t, provider, "/omc/")
+		if person := handler.people.List()[0]; browser.cookies["omc_session"] == nil || len(person.Callers) != 0 {
+			t.Errorf("%q linked %+v", email, person.Callers)
+		}
+	}
+}
+
+func TestSigningInWorksWithoutTheGatewayLink(t *testing.T) {
+	t.Parallel()
+	handler, router, provider, log := companyConsole(t)
+	handler.cipher = nil
+	provider.Says(map[string]any{"groups": "ops", "email": "jane.doe@example.com"})
+	browser := newTestBrowser(router)
+	browser.signIn(t, provider, "/omc/")
+	if person := handler.people.List()[0]; browser.cookies["omc_session"] == nil || len(person.Callers) != 0 {
+		t.Errorf("callers %+v, session %v", person.Callers, browser.cookies["omc_session"])
+	}
+	if text := log.String(); !strings.Contains(text, "gateway") || strings.Contains(text, "jane.doe") {
+		t.Errorf("log = %s", text)
 	}
 }

@@ -216,13 +216,15 @@ var answerPattern = regexp.MustCompile(`(?s)(HTTP \d+):.*`)
 
 func statusOnly(text string) string { return answerPattern.ReplaceAllString(text, "$1") }
 
-// auditDetailsFor cuts an upstream's words out of a recorded error.
+// auditDetailsFor cuts an upstream's words out of a recorded error, and the caller of a linked
+// gateway identity, whose event names the person, for a role that reads callers as masks.
 func auditDetailsFor(role access.Role, details map[string]any) map[string]any {
-	text, ok := details["error"].(string)
-	if readsErrorText(role) || !ok {
-		return details
-	}
 	reduced := maps.Clone(details)
-	reduced["error"] = statusOnly(text)
+	if !slices.Contains(accessAudit, role) {
+		delete(reduced, "caller")
+	}
+	if text, ok := details["error"].(string); ok && !readsErrorText(role) {
+		reduced["error"] = statusOnly(text)
+	}
 	return reduced
 }

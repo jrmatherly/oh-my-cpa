@@ -93,7 +93,7 @@ func (h *Handler) agentReadOverview(ctx context.Context, service *operations.Ser
 		}
 		resolved := agentInsightsRange(fromMS, toMS, "auto", zone)
 		req := &http.Request{URL: &url.URL{}}
-		if trends, err := h.readTrendsUsage(ctx, req, resolved, repository.UsageDimensionModel, 5); err == nil {
+		if trends, err := h.readTrendsUsage(ctx, req, resolved, repository.UsageDimensionModel, 5, h.callerAliases); err == nil {
 			t := trends.Totals
 			kpi := &operations.OverviewKPI{
 				Window:      preset,
@@ -571,7 +571,7 @@ func (h *Handler) agentAnalyzeUsage(ctx context.Context, service *operations.Ser
 	}
 
 	// summary, breakdown, timeseries, compare, anomalies -> permanent rollup + retained facts.
-	trends, err := h.readTrendsUsage(qctx, req, resolved, dim, limit)
+	trends, err := h.readTrendsUsage(qctx, req, resolved, dim, limit, h.callerAliases)
 	if err != nil {
 		return out, err
 	}
@@ -679,7 +679,7 @@ func (h *Handler) agentFactBreakdownGroups(ctx context.Context, req *http.Reques
 		a.cost += m.CostNanos
 		a.priced += m.PricedRequests
 	}
-	names, _ := h.trendsGroupNames(ctx, dim, ids)
+	names, _ := h.trendsGroupNames(ctx, dim, ids, h.callerAliases)
 	rows := make([]operations.UsageGroupRow, 0, len(ids))
 	for _, id := range ids {
 		a := byID[id]

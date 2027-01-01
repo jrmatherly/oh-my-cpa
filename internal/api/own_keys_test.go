@@ -402,6 +402,10 @@ func TestPeopleWithoutCPA(t *testing.T) {
 	_, admin := signInAs(t, handler, access.RoleAdmin)
 	anaID, ana := signInAs(t, handler, access.RoleUser)
 	server.create(ana, "Laptop")
+	jane, err := handler.people.SignIn(t.Context(), access.Person{Issuer: "https://id.example", Subject: "jane", Role: access.RoleUser}, "hmac:gateway:jane", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if _, err := handler.repo.SQL().ExecContext(t.Context(), `UPDATE cpa_instances SET base_url = 'http://127.0.0.1:1'`); err != nil {
 		t.Fatal(err)
 	}
@@ -418,6 +422,8 @@ func TestPeopleWithoutCPA(t *testing.T) {
 	if !person.IsDisabled || person.Keys != nil {
 		t.Errorf("disabled = %+v", person)
 	}
+	// Somebody who only comes through the gateway has no key that CPA would have to end.
+	server.call(admin, http.MethodDelete, "/management/people/"+jane.ID, "", http.StatusNoContent)
 }
 
 func TestClientKeyOwners(t *testing.T) {

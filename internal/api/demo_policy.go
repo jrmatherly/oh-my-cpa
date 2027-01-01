@@ -257,6 +257,7 @@ var demoPolicy = []demoPolicyRule{
 	{http.MethodPut, "/api/v1/management/people/{id}/status", demoRefuse, "company sign-in is unavailable in the demo"},
 	{http.MethodDelete, "/api/v1/management/people/{id}", demoRefuse, "company sign-in is unavailable in the demo"},
 	{http.MethodPost, "/api/v1/management/people/{id}/revoke-keys", demoRefuse, "company sign-in is unavailable in the demo"},
+	{http.MethodPut, "/api/v1/management/people/{id}/gateway-identity", demoRefuse, "company sign-in is unavailable in the demo"},
 	{http.MethodPut, "/api/v1/management/client-key-owners", demoRefuse, "company sign-in is unavailable in the demo"},
 	{http.MethodGet, "/api/v1/management/system", demoAllow, ""},
 

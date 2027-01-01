@@ -19,7 +19,7 @@ const usage = (): OwnUsage => ({
 });
 const aRequest = (model: string): OwnRequest => ({
   request_id: 'same', timestamp_ms: Date.now(), model, failed: true, fail_status_code: 429, input_tokens: 1, output_tokens: 2, cached_tokens: 0,
-  total_tokens: 3, cost_usd: null, latency_ms: 1500, key_id: 'hmac:a', key_name: 'Laptop',
+  total_tokens: 3, cost_usd: null, latency_ms: 1500, key_id: 'hmac:a', key_name: 'Laptop', is_gateway: false,
 });
 
 beforeEach(() => {
@@ -67,6 +67,18 @@ it('lists every request, also those that share an ID, and loads more', async () 
   expect(screen.getByText('first')).toBeTruthy();
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull());
   expect(log.mock.calls.flat().join(' ')).not.toContain('same key');
+});
+
+it.each([1280, 390])('names the gateway once in place of a key at %i pixels', async (width) => {
+  vi.spyOn(window, 'matchMedia').mockImplementation((query: string) => ({
+    matches: width <= Number(/max-width: (\d+)px/.exec(query)?.[1] ?? 0), media: query, onchange: null,
+    addEventListener: () => undefined, removeEventListener: () => undefined, addListener: () => undefined, removeListener: () => undefined, dispatchEvent: () => false,
+  }));
+  vi.mocked(api.getOwnRequests).mockResolvedValue({ items: [{ ...aRequest('first'), key_id: 'hmac:jane', key_name: '', is_gateway: true }], next_cursor: '', has_more: false });
+  mount();
+  const row = (await screen.findByText('first')).closest(width > 640 ? 'tr' : 'article');
+  expect(row?.textContent?.split('Claude apps gateway')).toHaveLength(2);
+  expect(screen.getAllByText('Claude apps gateway')).toHaveLength(1);
 });
 
 it('says beside the list when more cannot be loaded, and starts over', async () => {

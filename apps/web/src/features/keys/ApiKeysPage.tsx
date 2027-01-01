@@ -124,6 +124,7 @@ export const ApiKeysPage: React.FC = () => {
   const peopleQuery = useQuery({
     queryKey: QUERY_KEYS.people,
     queryFn: api.getPeople,
+    select: (reply) => reply.people,
     staleTime: 10_000,
     enabled: canAdminister && !isDemoMode(),
     meta: { silent: true },

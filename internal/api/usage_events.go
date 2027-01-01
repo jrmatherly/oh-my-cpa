@@ -50,8 +50,9 @@ type usageEventResponse struct {
 	// APIKeyAlias is the operator-assigned name for the caller key, resolved
 	// server-side from the fingerprint in APIGroupKey. It is a display label
 	// only: APIGroupKey stays the filter identity, so renaming a key never
-	// changes what a saved filter or a drill-down link selects. Empty when the
-	// key has not been named.
+	// changes what a saved filter or a drill-down link selects. A gateway caller
+	// without one has the name of its person here, for Admins and Auditors. Empty
+	// when the key has not been named.
 	APIKeyAlias string `json:"api_key_alias,omitempty"`
 	// APIKeyMask is the display-only label for the caller key. The request
 	// record keeps only a fingerprint, so records ingested before the mask
@@ -680,16 +681,15 @@ func (h *Handler) listUsageEvents(writer http.ResponseWriter, request *http.Requ
 // so the distinct fingerprints of the page are resolved together. The lookup is
 // best effort: a failure leaves `api_key_alias` empty and the console falls back
 // to the mask, because losing a cosmetic name must not fail the request list
-// itself. Aliases are Oh My CPA metadata and never carry key material, so nothing
-// sensitive is read or returned here.
+// itself. Names never carry key material, and callerNames leaves a person's name
+// out for a role that may not read the people.
 func (h *Handler) attachClientKeyAliases(request *http.Request, items []usageEventResponse) {
 	if h.repo == nil || len(items) == 0 {
 		return
 	}
 	fingerprints := make([]string, 0, len(items))
 	for _, item := range items {
-		// Only client-key callers can have an alias. A provider or endpoint
-		// fallback identity is not a key, so looking it up would be meaningless.
+		// A provider or endpoint fallback identity is no caller and has no name.
 		if item.APIGroupLabel == "api_key" && item.APIGroupKey != "" {
 			fingerprints = append(fingerprints, item.APIGroupKey)
 		}
@@ -697,7 +697,7 @@ func (h *Handler) attachClientKeyAliases(request *http.Request, items []usageEve
 	if len(fingerprints) == 0 {
 		return
 	}
-	aliases, err := h.repo.ClientKeyAliasesFor(request.Context(), defaultInstanceID(), fingerprints)
+	aliases, err := h.callerNames(request.Context(), fingerprints)
 	if err != nil {
 		if h.logger != nil {
 			h.logger.Warn("client key alias resolution failed", "error", err.Error())
@@ -1024,7 +1024,7 @@ func (h *Handler) attachFacetAliases(request *http.Request, facets *repository.U
 			fingerprints = append(fingerprints, option.Value)
 		}
 	}
-	aliases, err := h.repo.ClientKeyAliasesFor(request.Context(), defaultInstanceID(), fingerprints)
+	aliases, err := h.callerNames(request.Context(), fingerprints)
 	if err != nil {
 		if h.logger != nil {
 			h.logger.Warn("client key alias resolution for facets failed", "error", err.Error())

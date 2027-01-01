@@ -240,7 +240,7 @@ func signInAs(t *testing.T, handler *Handler, role access.Role) (string, *http.C
 	person, err := handler.people.SignIn(context.Background(), access.Person{
 		Issuer: "https://id.example", Subject: t.Name() + string(role), Email: string(role) + "@example.test", Name: "Ana", Role: role,
 		Settings: handler.company.Settings(),
-	}, nil)
+	}, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

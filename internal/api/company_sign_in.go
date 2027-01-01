@@ -15,6 +15,7 @@ import (
 	"github.com/oh-my-cpa/oh-my-cpa/internal/auth"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/config"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/security"
+	"github.com/oh-my-cpa/oh-my-cpa/internal/usage"
 )
 
 const (
@@ -205,13 +206,22 @@ func (h *Handler) admitPerson(writer http.ResponseWriter, request *http.Request,
 	// Without a groups claim there is no role either, and the open sessions of the person end.
 	// Too many groups say nothing about the role.
 	if auth.CodeOf(failure) != auth.CodeGroupsOverage {
+		isLinked := false
 		_, err := h.people.SignIn(request.Context(), access.Person{
 			Issuer: identity.Issuer, Subject: identity.Subject, Email: identity.Email, Name: identity.Name, Role: identity.Role,
 			Settings: h.company.Settings(),
-		}, func(person access.Person) error {
+		}, h.gatewayCaller(identity.Email), func(person access.Person) error {
 			actor := access.Actor{Kind: access.KindPerson, ID: person.ID, Role: person.Role, Name: person.Name}
-			return record(request.WithContext(access.WithActor(request.Context(), actor)), "success", map[string]any{})
+			details := map[string]any{}
+			if known, _ := h.people.Person(person.ID); !slices.Equal(person.Callers, known.Callers) {
+				isLinked = true
+				details["gateway_linked"] = true
+			}
+			return record(request.WithContext(access.WithActor(request.Context(), actor)), "success", details)
 		})
+		if err == nil && isLinked {
+			h.repo.CallerNamesChanged()
+		}
 		switch {
 		case errors.Is(err, access.ErrPersonDisabled):
 			failure = &auth.SignInError{Code: auth.CodePersonDisabled, Cause: err}
@@ -235,6 +245,21 @@ func (h *Handler) admitPerson(writer http.ResponseWriter, request *http.Request,
 		return &auth.SignInError{Code: auth.CodeInternal, Cause: err}
 	}
 	return nil
+}
+
+// gatewayCaller names the requests that the Claude apps gateway sends for an email. It is empty
+// when there is nothing to link.
+func (h *Handler) gatewayCaller(email string) string {
+	// An email that reads like a subject would name somebody else, and the plugin refuses it too.
+	if strings.HasPrefix(usage.GatewayCallerName(email), "subject:") {
+		return ""
+	}
+	id, err := h.operationsService().GatewayCallerID(email)
+	if err != nil {
+		h.logger.Warn("the gateway requests of a person could not be linked", "error", err)
+		return ""
+	}
+	return id
 }
 
 // refuseCompanySignIn returns to the console, whose next session check says what went wrong.

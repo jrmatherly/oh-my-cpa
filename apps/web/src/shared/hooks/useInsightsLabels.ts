@@ -22,7 +22,7 @@ export interface InsightsLabels {
   detail: (dimension: InsightsDimension, id: string) => string | undefined;
   /** The value's mark - a model's maker, a provider's or credential's brand - or null for a key. */
   mark: (dimension: InsightsDimension, id: string) => React.ReactNode;
-  /** Traffic that reached the gateway without a client key. */
+  /** Traffic that reached CPA without a caller. */
   isNonKey: (id: string) => boolean;
 }
 
@@ -38,6 +38,8 @@ export interface InsightsLabelResolverInput {
   pluginTitles?: ReadonlyMap<string, string>;
   archivedCredentialsByIndex?: ReadonlyMap<string, ArchivedCredentialItem>;
   archivedProvidersByKey?: ReadonlyMap<string, ArchivedProviderItem>;
+  /** Gives the mask in place of a person's name. */
+  isPersonHidden?: boolean;
   t: (key: MessageKey, params?: Record<string, string | number>) => string;
 }
 
@@ -60,10 +62,11 @@ export function createInsightsLabelResolver(input: InsightsLabelResolverInput): 
     pluginTitles,
     archivedCredentialsByIndex,
     archivedProvidersByKey,
+    isPersonHidden,
     t,
   } = input;
 
-  const keys = new Map((cube?.keys ?? []).map((key) => [key.id, key]));
+  const keys = new Map((cube?.keys ?? []).map((key) => [key.id, isPersonHidden && key.is_person ? { ...key, alias: undefined } : key]));
   const providerName = createProviderNameResolver(configuredProviders, pluginTitles, archivedProvidersByKey);
 
   const cubeCredentialProviders = new Map<string, string>();
@@ -124,7 +127,7 @@ export function createInsightsLabelResolver(input: InsightsLabelResolverInput): 
         case 'key': {
           const key = keys.get(id);
           if (key && !key.is_client_key) return t('insights.non_key', { label: id });
-          return key?.alias || key?.mask || (id.startsWith('hmac:') ? `#${id.slice(5, 13)}` : id);
+          return key?.alias || key?.mask || (id.startsWith('hmac:') ? `#${id.slice(id.lastIndexOf(':') + 1).slice(0, 8)}` : id);
         }
         case 'provider':
           return nameProvider(id);
@@ -170,7 +173,7 @@ export function createInsightsLabelResolver(input: InsightsLabelResolverInput): 
  * reads the same on both pages. A credential keeps its runtime index when it has since been removed,
  * because its usage outlives it.
  */
-export function useInsightsLabels(cube: InsightsCube | undefined): InsightsLabels {
+export function useInsightsLabels(cube: InsightsCube | undefined, isPersonHidden = false): InsightsLabels {
   const t = useT();
   const {
     credentials: credentialFiles,
@@ -198,9 +201,10 @@ export function useInsightsLabels(cube: InsightsCube | undefined): InsightsLabel
       pluginTitles,
       archivedCredentialsByIndex,
       archivedProvidersByKey,
+      isPersonHidden,
       t,
     }),
-    [cube, credentialFiles, configuredProviders, pluginTitles, archivedCredentialsByIndex, archivedProvidersByKey, t],
+    [cube, credentialFiles, configuredProviders, pluginTitles, archivedCredentialsByIndex, archivedProvidersByKey, isPersonHidden, t],
   );
 
   return React.useMemo<InsightsLabels>(() => ({

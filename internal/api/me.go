@@ -14,6 +14,7 @@ import (
 	"github.com/oh-my-cpa/oh-my-cpa/internal/access"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/operations"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/repository"
+	"github.com/oh-my-cpa/oh-my-cpa/internal/usage"
 )
 
 // The routes under /api/v1/me serve what belongs to the person who is signed in. None takes a
@@ -79,6 +80,8 @@ type OwnRequestDTO struct {
 	LatencyMS int64    `json:"latency_ms"`
 	KeyID     string   `json:"key_id"`
 	KeyName   string   `json:"key_name"`
+	// IsGateway marks a request through the Claude apps gateway, which used no key of the person.
+	IsGateway bool `json:"is_gateway"`
 }
 
 type OwnRequestsResponseDTO struct {
@@ -245,6 +248,7 @@ func (h *Handler) listOwnRequests(writer http.ResponseWriter, request *http.Requ
 			RequestID: row.RequestID, TimestampMS: row.TimestampMS, Model: row.Model,
 			Failed: row.Failed, FailStatusCode: row.FailStatusCode, CostUSD: row.CostUSD, LatencyMS: row.LatencyMS,
 			KeyID: row.APIGroupKey, KeyName: names[row.APIGroupKey],
+			IsGateway: usage.IsGatewayCaller(row.APIGroupKey),
 		}
 		item.InputTokens, item.OutputTokens, item.CachedTokens, item.TotalTokens = repository.NormalizeEventPartition(repository.EventPartitionInput{
 			IsCanonical: row.Accounting != nil && row.Accounting.Status == "complete",

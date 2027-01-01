@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -194,6 +195,46 @@ func TestCommitUsageDecodedKeepsRequestMetadata(t *testing.T) {
 	}
 	if detail.UpstreamEndpoint != "POST /v1/messages" || detail.UpstreamOrigin != "https://relay.example.com:8443" || detail.UpstreamTransport != usage.UpstreamTransportWebsocketRelay {
 		t.Fatalf("inbox detail upstream target = (%q, %q, %q)", detail.UpstreamEndpoint, detail.UpstreamOrigin, detail.UpstreamTransport)
+	}
+}
+
+// TestGatewayCallerMaskSurvivesPersistence walks a caller that CPA names by email
+// through the encrypted inbox, because the stored mask must not hold that email.
+func TestGatewayCallerMaskSurvivesPersistence(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	repo := fingerprintTestRepository(t)
+	if has, err := repo.HasGatewayRequests(ctx); err != nil || has {
+		t.Fatalf("an empty database has gateway requests: %t, %v", has, err)
+	}
+	raw := `{"request_id":"gateway-1","provider":"claude","model":"fixture-model",` +
+		`"api_key":"jane.doe@example.com#0123456789abcdef0123456789abcdef",` +
+		`"access_provider":"plugin:gateway-identity:gateway"}`
+	if _, err := repo.AppendUsageInbox(ctx, "default", "http_pull", []string{raw}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	pending, err := repo.ClaimUsageInboxBatch(ctx, 10)
+	if err != nil || len(pending) != 1 {
+		t.Fatalf("claimed %d inbox rows, want 1: %v", len(pending), err)
+	}
+	event, err := usage.DecodeEventWithFingerprinter(pending[0].RawMessage, "default", time.Now(), repo.db.cipher)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.CommitUsageDecoded(ctx, []UsageDecoded{{InboxID: pending[0].ID, Event: event}}); err != nil {
+		t.Fatal(err)
+	}
+	page, err := repo.ListUsageEvents(ctx, UsageEventFilter{Limit: 5})
+	if err != nil || len(page.Items) != 1 {
+		t.Fatalf("stored %d rows, want 1: %v", len(page.Items), err)
+	}
+	row := page.Items[0]
+	digits, isKeyed := strings.CutPrefix(row.APIGroupKey, "hmac:gateway:")
+	if !isKeyed || row.APIKeyMask != "plugin••••••••"+digits[:4] {
+		t.Fatalf("stored mask = %q for the caller %q", row.APIKeyMask, row.APIGroupKey)
+	}
+	if has, err := repo.HasGatewayRequests(ctx); err != nil || !has {
+		t.Fatalf("the gateway request is not found: %t, %v", has, err)
 	}
 }
 

@@ -432,7 +432,7 @@ func TestLosingTheRightToAStreamEndsIt(t *testing.T) {
 		"now a User": func(t *testing.T, handler *Handler, id string) {
 			person, _ := handler.people.Person(id)
 			person.Role = access.RoleUser
-			if _, err := handler.people.SignIn(t.Context(), person, nil); err != nil {
+			if _, err := handler.people.SignIn(t.Context(), person, "", nil); err != nil {
 				t.Fatal(err)
 			}
 		},
