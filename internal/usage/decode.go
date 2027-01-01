@@ -307,6 +307,7 @@ func DecodeEventWithFingerprinter(raw string, instanceID string, observedAt time
 	if timestamp.IsZero() {
 		timestamp = observedAt
 	}
+	payload.APIKey = withoutEnding(payload)
 	groupKey, groupLabel := apiGroupIdentity(payload, fingerprinter)
 	clientMatch := ClassifyClientAgent(valueOf(payload.UserAgent), payload.Endpoint)
 	event := Event{
@@ -317,7 +318,7 @@ func DecodeEventWithFingerprinter(raw string, instanceID string, observedAt time
 		// Display-only: the recognisable mask of the client key CPA published.
 		// Identity stays the keyed fingerprint in APIGroupKey; the mask never
 		// reaches the fingerprint or the binding logic.
-		APIKeyMask:           security.MaskSecret(payload.APIKey),
+		APIKeyMask:           callerMask(payload, groupKey),
 		Provider:             boundedSafe(payload.Provider, 256),
 		Endpoint:             security.PublicEndpoint(payload.Endpoint),
 		AuthType:             normalizeAuthType(payload.AuthType),
