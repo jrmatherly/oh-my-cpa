@@ -458,23 +458,17 @@ func TestSignInWithoutARoleLinksNothing(t *testing.T) {
 	}
 }
 
-// v1.14.0 drops the mark when it writes a person, and a gateway caller then looks like a key.
-func TestSignInMarksAGatewayCallerAgain(t *testing.T) {
+// Somebody who can set their own email claim could name their key there, which would then outlive
+// them, because a gateway caller is never revoked.
+func TestSignInLeavesAKeyAKey(t *testing.T) {
 	t.Parallel()
 	people := newPeopleFixture(t)
 	stored := people.signInWith(jane, "")
-	if err := people.AddCaller(t.Context(), stored.ID, "hmac:jane"); err != nil {
+	if err := people.AddCaller(t.Context(), stored.ID, "hmac:key"); err != nil {
 		t.Fatal(err)
 	}
-	held, _ := people.Person(stored.ID)
-	before := slices.Clone(held.Callers)
-	marked := people.signInWith(jane, "hmac:jane")
-	want := []Caller{{Key: "hmac:jane", SinceMS: before[0].SinceMS, IsGateway: true}}
-	if !reflect.DeepEqual(marked.Callers, want) || len(marked.KeyCallers()) != 0 {
-		t.Errorf("callers %+v, want %+v", marked.Callers, want)
-	}
-	if !reflect.DeepEqual(held.Callers, before) {
-		t.Errorf("the list of a reader changed to %+v", held.Callers)
+	if after := people.signInWith(jane, "hmac:key"); len(after.Callers) != 1 || len(after.KeyCallers()) != 1 {
+		t.Errorf("callers %+v", after.Callers)
 	}
 }
 

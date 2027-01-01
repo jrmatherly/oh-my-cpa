@@ -134,7 +134,7 @@ func NewPeople(ctx context.Context, store PersonStore) (*People, error) {
 
 // SignIn records what the provider said about a person. The issuer and the subject identify
 // them; the email, the name and the role replace what was stored. Somebody with a role also gets
-// gatewayCaller, unless it is empty or has another owner. admit, unless it is nil, sees them
+// gatewayCaller, unless it is empty or has an owner. admit, unless it is nil, sees them
 // before any of it counts, and its error stops the sign-in.
 func (p *People) SignIn(ctx context.Context, person Person, gatewayCaller string, admit func(Person) error) (Person, error) {
 	p.writers.Lock()
@@ -178,23 +178,15 @@ func (p *People) SignIn(ctx context.Context, person Person, gatewayCaller string
 	return person, nil
 }
 
-// withGatewayCaller never takes a caller from somebody else, also not from somebody disabled.
+// withGatewayCaller adds a caller that nobody has. It leaves one that the person has as it is: a
+// key marked as a gateway caller would not be revoked with the others, and people can sometimes
+// set their own email at the provider.
 func (p *People) withGatewayCaller(person Person, key string) []Caller {
-	if !isCallerKey(key) {
+	if _, isOwned := p.OwnerOf(key); isOwned || !isCallerKey(key) {
 		return person.Callers
 	}
-	if owner, isOwned := p.OwnerOf(key); isOwned && owner.ID != person.ID {
-		return person.Callers
-	}
-	// A reader can hold the stored list, so only a copy changes.
-	callers := slices.Clone(person.Callers)
-	index := slices.IndexFunc(callers, func(caller Caller) bool { return caller.Key == key })
-	if index < 0 {
-		return append(callers, Caller{Key: key, SinceMS: person.LastSignInMS, IsGateway: true})
-	}
-	// A console before this one drops the mark when it writes the person.
-	callers[index].IsGateway = true
-	return callers
+	// A reader can hold the stored list, so it is copied and never appended to.
+	return append(slices.Clone(person.Callers), Caller{Key: key, SinceMS: person.LastSignInMS, IsGateway: true})
 }
 
 // Actor returns the person behind a session, unless something ended that session or the role came
