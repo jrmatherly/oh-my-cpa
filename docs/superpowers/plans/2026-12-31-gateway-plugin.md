@@ -59,7 +59,7 @@ Read in the code and the documentation:
 
 - Commit, push, publish, create a repository or open a pull request only when the owner says so.
 - An install without the plugin behaves as before.
-- The plugin and the console agree on one caller name: the email, trimmed and in lower case, or `subject:` and the trimmed subject.
+- The plugin and the console agree on one caller name: the email, trimmed and with A to Z in lower case, or `subject:` and the trimmed subject. Other letters stay as they are: `strings.ToLower` turns the Kelvin sign into a plain `k`, and two people would share a name.
 - The plugin trusts the identity headers only on a request with its secret, compared in constant time. Without a secret it declines everything.
 - The plugin never answers with an error, because CPA reads one as "declined". It logs neither the secret nor an identity.
 - The console stores the fingerprint of a gateway caller and never its email in a mask, a log, a metric or an audit event.
@@ -134,7 +134,7 @@ Compared on 2026-12-31 with `main` at `7fa4eda7`, which holds upstream's window 
 | `s` | token `t`, email | declined |
 | `s` | email alone | declined |
 | empty | email, and an empty token | declined |
-| `s` | token `s`, email `JOS%C3%89%2541+x@Example.com` | accepted as `josé%41+x@example.com` |
+| `s` | token `s`, email `Jos%C3%A9%2541+x@Example.com` | accepted as `josé%41+x@example.com` |
 | `s` | token `s`, ID `1`, and an email that is damaged or reads `subject:2` | accepted as `subject:1` |
 
 - [x] **Step 2: Run** `go test ./...`. Expected: the one-line row, the row with a note and the row with invalid YAML fail with the trial's reader.
@@ -176,7 +176,7 @@ Compared on 2026-12-31 with `main` at `7fa4eda7`, which holds upstream's window 
 **Interfaces:**
 - Produces: `func GatewayCallerName(identity string) string` and `func callerMask(payload Payload, groupKey string) string`. The mask goes by the prefix `plugin:` of the access provider and not by this plugin's ID, because a library that somebody renames gets another ID.
 
-- [ ] **Step 1: Write the failing tests.** `TestGatewayCallerName`: ` Jane@X.com ` gives `jane@x.com`, `subject:AbC` stays `subject:AbC`, and spaces alone give an empty text. Only an email is changed to lower case, because a subject can differ in case. `TestPluginCallerMask`: a payload with the API key `jane.doe@example.com` and the access provider `plugin:gateway-identity:gateway` gives an event whose `APIKeyMask` is `plugin••••••••` and the first 4 characters after `hmac:` of its `APIGroupKey`. The encoded event contains neither `jane` nor `example`. `plugin:renamed:gateway` gives the same. The same API key with `config-inline` keeps `security.MaskSecret`.
+- [ ] **Step 1: Write the failing tests.** `TestGatewayCallerName`: ` Jane@X.com ` gives `jane@x.com`, `subject:AbC` stays `subject:AbC`, and spaces alone give an empty text. `\u212aate@x.com`, which starts with the Kelvin sign, keeps it. Only an email is changed to lower case, because a subject can differ in case. `TestPluginCallerMask`: a payload with the API key `jane.doe@example.com` and the access provider `plugin:gateway-identity:gateway` gives an event whose `APIKeyMask` is `plugin••••••••` and the first 4 characters after `hmac:` of its `APIGroupKey`. The encoded event contains neither `jane` nor `example`. `plugin:renamed:gateway` gives the same. The same API key with `config-inline` keeps `security.MaskSecret`.
 - [ ] **Step 2: Run** `go test -short ./internal/usage -run 'GatewayCaller|PluginCaller'`. Expected: FAIL.
 - [ ] **Step 3: Implement.** Without a fingerprint, the mask is `plugin••••••••`. `security.IsMask` and `boundedMask` accept both forms.
 - [ ] **Step 4: Add a repository test** that stores such an event and reads the same mask back, then run `go test -short ./internal/usage ./internal/repository`. Expected: pass.
