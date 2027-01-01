@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/oh-my-cpa/oh-my-cpa/internal/capability"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/cpa/management"
 )
 
@@ -50,7 +51,7 @@ func (s *Service) SetScalar(ctx context.Context, key string, value any, revision
 		}
 	}
 	if err = client.UpdateConfigScalar(ctx, key, validated); err != nil {
-		return configWriteOutcome(err)
+		return ConfigWriteOutcome(err)
 	}
 	if s.Notify != nil {
 		s.Notify()
@@ -58,17 +59,25 @@ func (s *Service) SetScalar(ctx context.Context, key string, value any, revision
 	return nil
 }
 
-// configWriteOutcome reports a failed configuration write. A write CPA refused,
+// ConfigWriteOutcome reports a failed configuration write. A write CPA refused,
 // or one refused before anything was sent, is known not to have changed the
-// file, so it keeps its own error; anything else may have landed.
-func configWriteOutcome(err error) error {
-	if errors.Is(err, management.ErrConfigBackupUnavailable) ||
-		errors.Is(err, management.ErrManagementV8Required) ||
-		errors.Is(err, management.ErrManagementSecretKeyChange) {
+// file, so it is marked as refused; anything else may have landed.
+func ConfigWriteOutcome(err error) error {
+	if errors.Is(err, management.ErrConfigPartiallyApplied) {
+		return errors.New("operation_outcome_unknown")
+	}
+	// A read that follows a write can fail with this one too, so it does not count as a refusal.
+	if errors.Is(err, management.ErrManagementV8Required) {
 		return err
 	}
+	for _, refusal := range []error{management.ErrConfigBackupUnavailable, management.ErrManagementSecretKeyChange, management.ErrConfigChanged, management.ErrConfigRevisionProofMissing} {
+		if errors.Is(err, refusal) {
+			return &capability.RefusedError{Err: err, Detail: refusal.Error()}
+		}
+	}
 	if _, rejected := management.IsConfigRejected(err); rejected {
-		return err
+		// CPA's reason can quote a secret that was in the write.
+		return &capability.RefusedError{Err: err, Detail: "CPA rejected the configuration, so nothing was changed"}
 	}
 	return errors.New("operation_outcome_unknown")
 }

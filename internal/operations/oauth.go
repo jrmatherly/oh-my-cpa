@@ -170,6 +170,9 @@ func (s *Service) SetCredentialStatus(ctx context.Context, target CredentialTarg
 		return err
 	}
 	if err := s.SetManualCredentialStatusUnderGate(ctx, client, target, isDisabled, revision); err != nil {
+		if IsCredentialStatusRejected(err) {
+			return &capability.RefusedError{Err: err, Detail: "CPA refused the request, so the credential keeps its status"}
+		}
 		return err
 	}
 	if s.Notify != nil {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"slices"
 	"strings"
 
@@ -223,5 +224,44 @@ func mapAgentProviderError(err error) error {
 	if capability.ErrorCode(err) != "operation_failed" {
 		return err
 	}
-	return errors.New("operation_outcome_unknown")
+	// These are raised before the write. After it, a failure is a partial commit or a 5xx.
+	var refusal *providerWriteError
+	if errors.As(err, &refusal) && refusal.status < http.StatusInternalServerError {
+		return &capability.RefusedError{Err: err, Detail: refusal.message}
+	}
+	return operations.ConfigWriteOutcome(err)
+}
+
+// refuseAgentWrite marks a failed write that changed nothing. An error with a code of its own keeps it.
+func refuseAgentWrite(err error, detail string) error {
+	switch capability.ErrorCode(err) {
+	case "operation_failed", "cancelled", "timeout":
+		return &capability.RefusedError{Err: err, Detail: detail}
+	}
+	return err
+}
+
+// mapAgentCooldownError reads a 4xx of CPA as a refusal, because the reset is a single request.
+func mapAgentCooldownError(err error) error {
+	if operations.IsCredentialStatusRejected(err) {
+		return refuseAgentWrite(err, "CPA refused to clear the cooldown")
+	}
+	return mapAgentProviderError(err)
+}
+
+// mapAgentRedemptionError keeps a redemption unknown only when the credit may be spent. Every other
+// failure comes before that, or is a refusal by CPA or upstream.
+func mapAgentRedemptionError(err error) error {
+	detail := "the redemption did not go through, and no credit was spent"
+	var refusal *providerWriteError
+	if errors.As(err, &refusal) {
+		if refusal.code == quotaResetCreditUnconfirmedCode {
+			return errors.New("operation_outcome_unknown")
+		}
+		// The message of a refusal without a code can carry the words of CPA or upstream.
+		if refusal.code != "" || refusal.status < http.StatusInternalServerError {
+			detail = refusal.message
+		}
+	}
+	return refuseAgentWrite(err, detail)
 }

@@ -50,7 +50,7 @@ type Service struct {
 	ListProviders              func(context.Context) ([]Provider, error)
 	SetProviderStatus          func(context.Context, ProviderStatus, string) error
 	Quotas                     func(context.Context) ([]Quota, error)
-	ActOnQuota                 func(context.Context, CredentialTarget, string, string) error
+	ActOnQuota                 func(ctx context.Context, target CredentialTarget, action, revision string) (isCooldownCleared bool, err error)
 	RefreshQuota               func(context.Context, string) (Quota, error)
 	OAuthModelAliases          func(context.Context) (map[string][]OAuthModelAlias, string, error)
 	NormalizeOAuthModelAliases func(string, []OAuthModelAlias) (string, []OAuthModelAlias, error)

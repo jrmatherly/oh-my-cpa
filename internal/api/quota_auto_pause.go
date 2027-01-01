@@ -1526,7 +1526,11 @@ func (h *Handler) isActiveAutoPauseForRedemption(ctx context.Context, file manag
 		return false
 	}
 	rec, err := h.repo.GetQuotaAutoPause(ctx, authIndex)
-	if err != nil || rec == nil || !rec.IsActivePause() {
+	if err != nil {
+		h.logger.Warn("could not read quota pause after credit redemption; the credential stays as it is", "auth_index", authIndex, "error", err)
+		return false
+	}
+	if rec == nil || !rec.IsActivePause() {
 		return false
 	}
 	return matchesAutoPauseIdentity(file, *rec)
@@ -1553,10 +1557,15 @@ func (h *Handler) releaseQuotaAutoPauseOnCreditRedemption(
 	defer h.quotaAutoPause.policyMu.Unlock()
 
 	if err := h.flushPendingManualSyncFor(ctx, authIndex); err != nil {
+		h.logger.Warn("could not save an earlier manual status change after credit redemption; the credential stays as it is", "auth_index", authIndex, "error", err)
 		return false
 	}
 	rec, err := h.repo.GetQuotaAutoPause(ctx, authIndex)
-	if err != nil || rec == nil || rec.ManualDisablePendingAtMS != nil {
+	if err != nil {
+		h.logger.Warn("could not read quota pause after credit redemption; the credential stays as it is", "auth_index", authIndex, "error", err)
+		return false
+	}
+	if rec == nil || rec.ManualDisablePendingAtMS != nil {
 		return false
 	}
 	nowMS := h.now().UnixMilli()

@@ -250,7 +250,7 @@ func (h *Handler) operationsService() *operations.Service {
 		if err == nil {
 			service.Notify()
 		}
-		return err
+		return mapAgentProviderError(err)
 	}
 	service.Quotas = func(ctx context.Context) ([]operations.Quota, error) {
 		client, err := h.capabilityClient(ctx)
@@ -316,31 +316,36 @@ func (h *Handler) operationsService() *operations.Service {
 		}
 		return operations.Quota{}, errors.New("resource_missing")
 	}
-	service.ActOnQuota = func(ctx context.Context, target operations.CredentialTarget, action, revision string) error {
+	service.ActOnQuota = func(ctx context.Context, target operations.CredentialTarget, action, revision string) (bool, error) {
+		const notStarted = "the action did not start, so it changed nothing"
 		if err := h.providerWrites.acquire(ctx); err != nil {
-			return errors.New("write_busy")
+			return false, errors.New("write_busy")
 		}
 		defer h.providerWrites.release()
 		if err := h.flushCoordinatorUnderProviderGate(ctx); err != nil {
-			return mapAgentProviderError(err)
+			return false, refuseAgentWrite(err, notStarted)
 		}
 		if err := service.CheckCredential(ctx, target, revision); err != nil {
-			return err
+			return false, refuseAgentWrite(err, notStarted)
 		}
 		client, err := h.capabilityClient(ctx)
 		if err != nil {
-			return err
+			return false, refuseAgentWrite(err, notStarted)
 		}
 		audited := func(string, string, string, string, map[string]any) error { return nil }
+		isCleared := true
 		if action == "redeem" {
-			_, err = h.redeemQuotaCredit(ctx, client, target.AuthIndex, "", audited)
-		} else {
-			_, err = h.clearQuotaCooldown(ctx, client, target.AuthIndex, "quota.clear_cooldown", audited)
+			var result map[string]any
+			result, err = h.redeemQuotaCredit(ctx, client, target.AuthIndex, "", audited)
+			if err != nil {
+				return false, mapAgentRedemptionError(err)
+			}
+			isCleared, _ = result["cooldown_cleared"].(bool)
+		} else if _, err = h.clearQuotaCooldown(ctx, client, target.AuthIndex, "quota.clear_cooldown", audited); err != nil {
+			return false, mapAgentCooldownError(err)
 		}
-		if err == nil {
-			h.invalidateCoordinator("management-auth-files", "management-quota")
-		}
-		return mapAgentProviderError(err)
+		h.invalidateCoordinator("management-auth-files", "management-quota")
+		return isCleared, nil
 	}
 	service.OAuthModelAliases = func(ctx context.Context) (map[string][]operations.OAuthModelAlias, string, error) {
 		client, err := h.capabilityClient(ctx)
@@ -501,6 +506,9 @@ func (h *Handler) operationsService() *operations.Service {
 		if errors.Is(err, errAuthFileFieldNotApplicable) {
 			return errors.New("invalid_parameters")
 		}
+		if errors.Is(err, errAuthFileIdentityStale) {
+			return errors.New("resource_conflict")
+		}
 		if err == nil {
 			h.invalidateCoordinator("management-auth-files", "management-routing", "management-quota")
 		}
@@ -524,11 +532,7 @@ func (h *Handler) operationsService() *operations.Service {
 		if errors.As(err, &refusal) && refusal.status == http.StatusBadRequest {
 			return outcome, errors.New("invalid_parameters")
 		}
-		// Every other error is a refusal before anything was written.
-		if errors.Is(err, errProviderWriteBusy) {
-			return outcome, errors.New("write_busy")
-		}
-		return outcome, err
+		return outcome, mapAgentProviderError(err)
 	}
 	service.ReleaseSessionAffinity = func(ctx context.Context, selector management.SessionAffinityReleaseSelector) (operations.SessionAffinityReleaseOutcome, error) {
 		client, err := h.capabilityClient(ctx)

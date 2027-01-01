@@ -374,7 +374,8 @@ func (e *Executor) execute(ctx context.Context, p Principal, definition *Definit
 	if err != nil {
 		result.Code = ErrorCode(err)
 		result.Detail = ErrorDetail(err)
-		if definition.Permission != "read" && (result.Code == "operation_failed" || result.Code == "cancelled" || result.Code == "timeout") {
+		var refused *RefusedError
+		if definition.Permission != "read" && !errors.As(err, &refused) && (result.Code == "operation_failed" || result.Code == "cancelled" || result.Code == "timeout") {
 			result.Code = "operation_outcome_unknown"
 		}
 		if result.Code == "provider_commit_partial" {
@@ -452,6 +453,17 @@ type DetailedError interface {
 	error
 	FailureDetail() string
 }
+
+// RefusedError is a failed write that is known to have changed nothing. Any other failed write may
+// have taken effect, so the executor reports it as uncertain. Detail is held to DetailedError's rule.
+type RefusedError struct {
+	Err    error
+	Detail string
+}
+
+func (e *RefusedError) Error() string         { return e.Err.Error() }
+func (e *RefusedError) Unwrap() error         { return e.Err }
+func (e *RefusedError) FailureDetail() string { return e.Detail }
 
 func ErrorDetail(err error) string {
 	var detailed DetailedError

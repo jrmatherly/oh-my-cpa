@@ -3,7 +3,10 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"net/http"
 	"testing"
+	"time"
 
 	"github.com/oh-my-cpa/oh-my-cpa/internal/capability"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/operations"
@@ -173,5 +176,42 @@ func TestAgentVertexAmbiguousAliasRenamesRefuseBeforeWriting(t *testing.T) {
 	rows := anyList((*fixture.state.providerList("vertex"))[0]["models"])
 	if rows[0].(map[string]any)["openapi"] != false || rows[1].(map[string]any)["openapi"] != true {
 		t.Fatalf("ambiguous rename changed policy: %#v", rows)
+	}
+}
+
+// A refusal before the write must not tell the Agent that the change may have landed, and a failed
+// write must not tell it that nothing changed.
+func TestAgentProviderRefusalIsNotAnUnknownOutcome(t *testing.T) {
+	t.Parallel()
+	fixture := newProviderTestFixture(t)
+	service := fixture.handler.operationsService()
+	prefix, baseURL := "codex-line", "https://api.openai.com"
+	input := operations.ProviderMutation{Family: "codex", BaseURL: &baseURL, Prefix: &prefix}
+
+	_, err := service.SaveProvider(t.Context(), input, "", "sk-codex-secret-key-9999")
+	var refused *capability.RefusedError
+	if !errors.As(err, &refused) || refused.Detail != "this provider credential already exists" {
+		t.Fatalf("existing credential: err=%v, want a refusal with its reason", err)
+	}
+
+	provider, err := service.FindProvider(t.Context(), "codex-0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := fixture.handler.providerWrites.acquire(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	fixture.handler.providerWrites.acquireTimeout = 50 * time.Millisecond
+	err = service.SetProviderStatus(t.Context(), operations.ProviderStatus{ID: provider.ID, IsDisabled: true}, provider.Revision)
+	fixture.handler.providerWrites.release()
+	if capability.ErrorCode(err) != "write_busy" {
+		t.Fatalf("status change beside another write: err=%v, want write_busy", err)
+	}
+
+	fixture.state.mu.Lock()
+	fixture.state.patchStatusOverride = http.StatusInternalServerError
+	fixture.state.mu.Unlock()
+	if _, err := service.SaveProvider(t.Context(), input, "", "sk-another-key"); capability.ErrorCode(err) != "operation_outcome_unknown" {
+		t.Fatalf("failed write: err=%v, want an unknown outcome", err)
 	}
 }

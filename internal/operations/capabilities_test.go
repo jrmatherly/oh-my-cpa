@@ -3,10 +3,12 @@ package operations
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -406,5 +408,32 @@ func TestFilteredTimeseriesFollowsTheConsoleZoneAndSaysWhatItLeftOut(t *testing.
 	yesterday := end.AddDate(0, 0, -1)
 	if daily.IsTruncated || last.StartMS != yesterday.UnixMilli() || last.Label != yesterday.Format("2006-01-02") {
 		t.Fatalf("last day = %+v, want %s from local midnight", last, yesterday.Format("2006-01-02"))
+	}
+}
+
+func TestConfigWriteOutcomeTellsARefusalFromAnUnknownOutcome(t *testing.T) {
+	t.Parallel()
+	rejected := &management.HTTPError{StatusCode: http.StatusUnprocessableEntity, Body: `{"error":"invalid_config","message":"bad value sk-secret"}`}
+	for _, tc := range []struct {
+		name      string
+		err       error
+		isRefusal bool
+	}{
+		{"rejected by CPA", rejected, true},
+		{"no backup", fmt.Errorf("%w: disk full", management.ErrConfigBackupUnavailable), true},
+		{"partly applied", fmt.Errorf("%w: %w", management.ErrConfigPartiallyApplied, rejected), false},
+		{"partly applied, then no backup", fmt.Errorf("%w: %w", management.ErrConfigPartiallyApplied, management.ErrConfigBackupUnavailable), false},
+		{"changed by another writer", fmt.Errorf("%w: %w", management.ErrConfigChanged, &management.HTTPError{StatusCode: http.StatusPreconditionFailed}), true},
+		{"no proof of the version", fmt.Errorf("%w: codex", management.ErrConfigRevisionProofMissing), true},
+		{"CPA failed", &management.HTTPError{StatusCode: http.StatusBadGateway}, false},
+	} {
+		got := ConfigWriteOutcome(tc.err)
+		var refused *capability.RefusedError
+		if errors.As(got, &refused) != tc.isRefusal || (capability.ErrorCode(got) == "operation_outcome_unknown") == tc.isRefusal {
+			t.Errorf("%s: got %v, want refusal=%t", tc.name, got, tc.isRefusal)
+		}
+		if detail := capability.ErrorDetail(got); (detail != "") != tc.isRefusal || strings.Contains(detail, "sk-secret") {
+			t.Errorf("%s: detail = %q", tc.name, detail)
+		}
 	}
 }

@@ -5508,6 +5508,13 @@
         },
         "tasks_count": {
           "type": "integer"
+        },
+        "cooldown_cleared": {
+          "type": [
+            "null",
+            "boolean"
+          ],
+          "description": "For clear_cooldown / redeem_credit. False after redeem_credit means the credit is spent and clear_cooldown is still needed; do not redeem again"
         }
       },
       "required": [

@@ -889,6 +889,14 @@ func TestWarmupInFlightRunRefusesConcurrentRunAndDelete(t *testing.T) {
 	if _, err := handler.removeWarmupTask(ctx, taskID); err != errWarmupTaskBusy {
 		t.Fatalf("expected busy conflict on delete, got %v", err)
 	}
+	// The Agent must hear that nothing was sent, or it would call the outcome unknown.
+	var refused *capability.RefusedError
+	if _, err := handler.operationsService().RunWarmupTask(ctx, taskID); !errors.As(err, &refused) {
+		t.Fatalf("busy run through the Agent = %v, want a refusal", err)
+	}
+	if _, err := handler.operationsService().DeleteWarmupTask(ctx, taskID); !errors.As(err, &refused) {
+		t.Fatalf("busy delete through the Agent = %v, want a refusal", err)
+	}
 	close(fixture.release)
 	res := <-done
 	if res.Run.Outcome != "unknown" {

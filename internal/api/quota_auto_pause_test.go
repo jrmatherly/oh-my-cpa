@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/oh-my-cpa/oh-my-cpa/internal/agent"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/auth"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/config"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/cpa/management"
@@ -47,6 +48,8 @@ type autoPauseFixture struct {
 	weeklyResetAtSec map[string]int64
 	onUsageRead      func()
 	onRedeem         func()
+	redeemAnswer     string
+	cooldownErrCode  int
 }
 
 func newAutoPauseTestEnv(t *testing.T, fixture *autoPauseFixture, isDemo bool) (*Handler, *httptest.Server, *http.Client) {
@@ -164,6 +167,9 @@ func newAutoPauseTestEnv(t *testing.T, fixture *autoPauseFixture, isDemo bool) (
 		case "/v8/management/credentials/verify":
 			_, _ = writer.Write([]byte(`{"status":"ok","verified":true}`))
 		case "/v8/management/routing/cooldown/reset":
+			if fixture.cooldownErrCode != 0 {
+				writer.WriteHeader(fixture.cooldownErrCode)
+			}
 			_, _ = writer.Write([]byte(`{}`))
 		case "/v8/management/requests/api-call":
 			var payload struct {
@@ -175,7 +181,11 @@ func newAutoPauseTestEnv(t *testing.T, fixture *autoPauseFixture, isDemo bool) (
 				if fixture.onRedeem != nil {
 					fixture.onRedeem()
 				}
-				_, _ = writer.Write([]byte(`{"status_code": 200, "body": {"code": "reset"}}`))
+				answer := fixture.redeemAnswer
+				if answer == "" {
+					answer = `{"status_code": 200, "body": {"code": "reset"}}`
+				}
+				_, _ = writer.Write([]byte(answer))
 				return
 			}
 			if strings.Contains(payload.URL, "rate-limit-reset-credits") {
@@ -2246,6 +2256,164 @@ func TestUnauditedQuotaReadingIsAFailedAttempt(t *testing.T) {
 			}
 			if got := attempts[index]; reads != 1 || len(snapshots) != 0 || got.Outcome != repository.QuotaRefreshAttemptFailed || got.Error != auditWriteFailedCode {
 				t.Fatalf("reads=%d snapshots=%d attempt=%+v, want one unsaved read and a failed attempt that names the audit", reads, len(snapshots), got)
+			}
+		})
+	}
+}
+
+// The Agent decides from the result whether to try again, and a second try can spend a second
+// credit. So a clear refusal must not look like an unknown outcome, nor the other way around.
+func TestAgentRedemptionSaysWhatHappened(t *testing.T) {
+	t.Parallel()
+	const index = "codex-1"
+	for _, tc := range []struct {
+		name            string
+		redeemAnswer    string
+		cooldownErrCode int
+		authFilesErr    int
+		wantStatus      string
+		wantCode        string
+		wantDetail      string
+		wantCleared     string
+	}{
+		{name: "redeemed", wantStatus: "success", wantCleared: `"cooldown_cleared":true`},
+		{name: "redeemed, cooldown stays", cooldownErrCode: http.StatusInternalServerError, wantStatus: "success", wantCleared: `"cooldown_cleared":false`},
+		{name: "nothing to reset", redeemAnswer: `{"status_code":200,"body":{"code":"nothing_to_reset"}}`, wantStatus: "error", wantCode: "operation_failed", wantDetail: quota.ErrCodexNothingToReset.Error()},
+		{name: "refused upstream", redeemAnswer: `{"status_code":403,"body":{"message":"upstream words"}}`, wantStatus: "error", wantCode: "operation_failed", wantDetail: "no credit was spent"},
+		{name: "never sent", authFilesErr: http.StatusServiceUnavailable, wantStatus: "error", wantCode: "operation_failed", wantDetail: "did not start"},
+		{name: "unconfirmed", redeemAnswer: `{"status_code":200,"body":{}}`, wantStatus: "uncertain", wantCode: "operation_outcome_unknown"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			fixture := &autoPauseFixture{
+				files:           []map[string]any{{"id": "f-1", "name": "codex-1.json", "auth_index": index, "type": "codex", "provider": "codex", "disabled": false}},
+				redeemAnswer:    tc.redeemAnswer,
+				cooldownErrCode: tc.cooldownErrCode,
+			}
+			handler, _, _ := newAutoPauseTestEnv(t, fixture, false)
+			if err := handler.ensureAgent(); err != nil {
+				t.Fatal(err)
+			}
+			prepared, err := handler.agent.executor.Invoke(t.Context(), agent.PRINCIPAL, "quota_mutate", json.RawMessage(`{"action":"redeem_credit","credential":{"name":"codex-1.json","auth_index":"codex-1"}}`), "")
+			if err != nil || prepared.OperationID == "" {
+				t.Fatalf("prepare = %+v err=%v", prepared, err)
+			}
+			fixture.mu.Lock()
+			fixture.authFilesErrCode = tc.authFilesErr
+			fixture.mu.Unlock()
+			operation, err := handler.agent.executor.Decide(t.Context(), agent.PRINCIPAL, prepared.OperationID, true, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := operation.Result
+			if got.Status != tc.wantStatus || got.Code != tc.wantCode || !strings.Contains(got.Detail, tc.wantDetail) || strings.Contains(got.Detail, "upstream words") {
+				t.Fatalf("result = %+v, want status %q, code %q and detail %q", got, tc.wantStatus, tc.wantCode, tc.wantDetail)
+			}
+			if data, _ := json.Marshal(got.Data); !strings.Contains(string(data), tc.wantCleared) {
+				t.Fatalf("data = %s, want %s", data, tc.wantCleared)
+			}
+		})
+	}
+}
+
+// The other writes of the Agent tell a refusal from a failure that may have landed, too.
+func TestAgentWritesTellARefusalFromAnUnknownOutcome(t *testing.T) {
+	t.Parallel()
+	const (
+		target      = `{"name":"codex-1.json","auth_index":"codex-1"}`
+		clear       = `{"action":"clear_cooldown","credential":` + target + `}`
+		disable     = `{"action":"oauth_set_status","name":"codex-1.json","auth_index":"codex-1","is_disabled":true}`
+		unknownCode = "operation_outcome_unknown"
+	)
+	for _, tc := range []struct {
+		name            string
+		capability      string
+		arguments       string
+		cooldownErrCode int
+		statusErrCode   int
+		authFilesErr    int
+		wantStatus      string
+		wantCode        string
+	}{
+		{name: "cooldown refused", capability: "quota_mutate", arguments: clear, cooldownErrCode: http.StatusNotFound, wantStatus: "error", wantCode: "operation_failed"},
+		{name: "cooldown never sent", capability: "quota_mutate", arguments: clear, authFilesErr: http.StatusServiceUnavailable, wantStatus: "error", wantCode: "operation_failed"},
+		{name: "cooldown failed", capability: "quota_mutate", arguments: clear, cooldownErrCode: http.StatusBadGateway, wantStatus: "uncertain", wantCode: unknownCode},
+		{name: "status refused", capability: "credentials_mutate", arguments: disable, statusErrCode: http.StatusForbidden, wantStatus: "error", wantCode: "operation_failed"},
+		{name: "status failed", capability: "credentials_mutate", arguments: disable, statusErrCode: http.StatusBadGateway, wantStatus: "uncertain", wantCode: unknownCode},
+		{name: "alias changed elsewhere", capability: "omc_settings_update", arguments: `{"setting":"client_key_alias","fingerprint":"hmac:1","alias":"Ana","version":7}`, wantStatus: "error", wantCode: "resource_conflict"},
+		{name: "alias invalid", capability: "omc_settings_update", arguments: `{"setting":"client_key_alias","fingerprint":"hmac:1","alias":"a\u0007b"}`, wantStatus: "error", wantCode: "invalid_parameters"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			fixture := &autoPauseFixture{
+				files:              []map[string]any{{"id": "f-1", "name": "codex-1.json", "auth_index": "codex-1", "type": "codex", "provider": "codex", "disabled": false}},
+				cooldownErrCode:    tc.cooldownErrCode,
+				statusPatchErrCode: tc.statusErrCode,
+			}
+			handler, _, _ := newAutoPauseTestEnv(t, fixture, false)
+			if err := handler.ensureAgent(); err != nil {
+				t.Fatal(err)
+			}
+			got, err := handler.agent.executor.Invoke(t.Context(), agent.PRINCIPAL, tc.capability, json.RawMessage(tc.arguments), "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Status == "pending" {
+				fixture.mu.Lock()
+				fixture.authFilesErrCode = tc.authFilesErr
+				fixture.mu.Unlock()
+				operation, err := handler.agent.executor.Decide(t.Context(), agent.PRINCIPAL, got.OperationID, true, "")
+				if err != nil {
+					t.Fatal(err)
+				}
+				got = operation.Result
+			}
+			if got.Status != tc.wantStatus || got.Code != tc.wantCode {
+				t.Fatalf("result = %+v, want status %q and code %q", got, tc.wantStatus, tc.wantCode)
+			}
+		})
+	}
+}
+
+// A redeemed credit whose pause cannot be read leaves the credential off, and the log must say why.
+func TestRedemptionLogsAnUnreadablePause(t *testing.T) {
+	t.Parallel()
+	const index = "codex-1"
+	for _, step := range []string{"before the quota read", "after the quota read"} {
+		t.Run(step, func(t *testing.T) {
+			t.Parallel()
+			fixture := &autoPauseFixture{
+				files: []map[string]any{{"id": "f-1", "name": "codex-1.json", "auth_index": index, "type": "codex", "provider": "codex", "disabled": true}},
+			}
+			handler, server, client := newAutoPauseTestEnv(t, fixture, false)
+			var logs bytes.Buffer
+			handler.logger = slog.New(slog.NewTextHandler(&logs, nil))
+			provider, account := credentialAutoPauseIdentity(managementAuthFileForTest("f-1", "codex-1.json", index, "codex"))
+			pausedAt := handler.now().Add(-time.Minute).UnixMilli()
+			if err := handler.repo.SaveQuotaAutoPause(t.Context(), repository.QuotaAutoPauseRecord{
+				AuthIndex: index, FileName: "codex-1.json", Provider: provider, AccountID: account,
+				ReasonWindow: "weekly", UsedPercent: 100, ThresholdPercent: 90, PausedAtMS: &pausedAt,
+				RecoverAtMS: handler.now().Add(96 * time.Hour).UnixMilli(), UpdatedAtMS: pausedAt,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			breakLookup := func() {
+				if _, err := handler.repo.SQL().Exec(`ALTER TABLE quota_auto_pauses RENAME TO quota_auto_pauses_gone`); err != nil {
+					t.Error(err)
+				}
+			}
+			if step == "before the quota read" {
+				fixture.onRedeem = breakLookup
+			} else {
+				fixture.onUsageRead = breakLookup
+			}
+
+			resp, body := doJSON(t, client, http.MethodPost, server.URL+"/api/v1/management/quota/redeem-credit", `{"auth_index":"codex-1"}`)
+			if resp.StatusCode != http.StatusOK || fixture.files[0]["disabled"] != true {
+				t.Fatalf("redeem status=%d body=%s disabled=%v, want a success that leaves the credential off", resp.StatusCode, body, fixture.files[0]["disabled"])
+			}
+			if !strings.Contains(logs.String(), "after credit redemption") || !strings.Contains(logs.String(), index) {
+				t.Fatalf("log = %q, want the failed lookup and the credential", logs.String())
 			}
 		})
 	}
