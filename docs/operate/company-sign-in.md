@@ -53,7 +53,7 @@ and the page lists up to 20 of the groups that the provider sent.
 | Client keys | Everything, with the raw key | Add, name, delete | Read masks |
 | Error text of requests and credentials | Yes | Yes | No, only the status |
 | Audit trail | Read and export | Read | Read and export |
-| People | Disable, delete, and revoke their keys | No | Read |
+| People | Disable, delete, revoke their keys, and link or move gateway identities | No | Read |
 | Console Settings, which apply to the whole install | Everything | All but updates, plugins, network and data retention | No |
 | Agent, Playground, logs, plugins, Gateway Configuration, backups, updates, joining the usage ranking | Yes | No | No |
 
@@ -70,12 +70,14 @@ in their navigation when they sign in with a company account. It shows the perso
 anybody else. The page reads again once a minute.
 
 - **Usage** covers the last 24 hours, 7 days or 30 days. The cost is an estimate from list
-  prices and not a bill. Only the newest 200 keys that a person ever had count.
+  prices and not a bill. Only the newest 200 keys that a person ever had count. Identities at the
+  Claude apps gateway always count, and they take places among the 200.
 - **Keys:** a person creates and revokes their own. They can create one while fewer than 10 of
   their keys work, and keys that an Admin assigned count too. A new key is shown once. The console keeps its fingerprint. The key itself is in CPA's configuration, and so in
   the encrypted copies of it that the console makes before each change.
-- **Requests through the Claude apps gateway** do not appear there, because the console does not
-  link them to a person.
+- **Requests through the Claude apps gateway** appear there too, with "Claude apps gateway" in
+  the key column, once you have [connected the gateway](claude-apps-gateway.md). The console links them by
+  the person's email at each sign-in.
 
 A key of a person is for that person's own tools. For a server or a shared service, let an
 Operator add a key on the Key Management page. That key has no owner, so it keeps working when
@@ -92,6 +94,10 @@ only at a sign-in, so somebody who loses their groups or their account there kee
 until an Admin disables them. The People page warns about the working keys of somebody without a
 role, and of somebody who has not signed in for 90 days.
 
+**Disabling does not end somebody's use of the Claude apps gateway.** End that
+[at your sign-in provider](claude-apps-gateway.md#when-somebody-leaves). If their email may be used
+again, disable them and do not delete them.
+
 CPA refuses a revoked key from the next request on, also on an open WebSocket. An answer that is
 already on its way finishes.
 
@@ -104,6 +110,8 @@ already on its way finishes.
   was created later still works and has no owner.
 - After going back to v1.13.1 or older, a person loses the ownership of their keys as soon as they sign
   in or out, or an Admin disables or enables them. The keys keep working.
+- Before you go back to v1.14.0 or older, turn off the plugin for the Claude apps gateway
+  ([why](claude-apps-gateway.md#before-you-go-back-to-an-older-console)).
 
 ## Sessions
 
@@ -132,11 +140,15 @@ own session. While that is open, the button can sign the same person in again wi
 
 The console stores the provider's address, the account's ID there, the name, the email, the role
 and the time of the last sign-in. For each client key of the person it stores a fingerprint,
-its name and the time from which the key was theirs, also after the key is revoked. It does not store groups or
-tokens. The keys themselves are only in the encrypted copies of the CPA configuration. The email appears only on the People page.
+its name and the time from which the key was theirs, also after the key is revoked. For each identity of the person at the
+Claude apps gateway it stores a fingerprint and the time of the link. It does not store groups or
+tokens. The keys themselves are only in the encrypted copies of the CPA configuration.
+
+The full email appears on the People page. For a person without a name, Admins and Auditors also see it on the
+Key Management page as the owner of a key, and in a masked form on the usage pages. Requests through the gateway [leave the email in more places](claude-apps-gateway.md#what-is-stored-where).
 
 Disabling or deleting a person revokes their client keys for good. Deleting also removes
-the person and the record of which keys were theirs. The names of the keys and the usage of those keys
+the person and the record of which keys and gateway identities were theirs. The names of the keys and the usage of those keys
 stay, and the audit trail keeps the person's name on past entries. Older backups still contain the
 person. Restoring one also restores its people, so somebody you disabled since then is enabled again.
 

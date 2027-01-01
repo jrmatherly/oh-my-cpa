@@ -23,6 +23,10 @@ is a user-facing label, not necessarily the driver's or OAuth provider's identif
 **Client Key**: A key clients use to call CPA. A **Client Key Alias** is OMC's durable
 label for that key; its display mask is not a join key.
 
+**Gateway Caller**: A caller that reaches CPA through the Claude apps gateway, named by a plugin
+and not by a Client Key. Its fingerprint is of another kind than that of a key. The identity
+behind it is an email or a subject, which the console links to a person.
+
 **Call Point**: A model name a client may request from CPA. Aliases can make several
 call points resolve to the same upstream model.
 

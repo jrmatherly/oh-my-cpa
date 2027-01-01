@@ -10,7 +10,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-25-company-access-design.md`, phase 6 (section "People who come through the gateway").
 
-**Status:** proposed on 2026-12-31 and reviewed against the code three times the same day, twice with a fresh reviewer. The confirmed findings are in the text. The owner approved it the same day, with F1 to F3 as below and a fresh subagent for each task. The owner lifted the hold for Tasks 1 to 3 first, and all three are done. The plugin is in the public repository of F1, [cpa-gateway-identity](https://github.com/jrmatherly/cpa-gateway-identity), and has no release yet. Task 3 found a privacy gap beside the billing plugin, so its answer, F5, comes before a release. F4 and F5 are settled. The fix for F5 is merged. On 2027-01-01 the owner also lifted the hold for Tasks 4 to 7. They are built, reviewed twice, and in [pull request 111](https://github.com/jrmatherly/oh-my-cpa/pull/111). Tasks 8 and 9 wait for the owner. The upstream merge is on `main` as `7fa4eda7`, and the plan was compared with it on 2026-12-31 ("Before the build").
+**Status:** proposed on 2026-12-31 and reviewed against the code three times the same day, twice with a fresh reviewer. The confirmed findings are in the text. The owner approved it the same day, with F1 to F3 as below and a fresh subagent for each task. The owner lifted the hold for Tasks 1 to 3 first, and all three are done. The plugin is in the public repository of F1, [cpa-gateway-identity](https://github.com/jrmatherly/cpa-gateway-identity), and has no release yet. Task 3 found a privacy gap beside the billing plugin, so its answer, F5, comes before a release. F4 and F5 are settled. The fix for F5 is merged. On 2027-01-01 the owner also lifted the hold for Tasks 4 to 7. They are built, reviewed twice, and in [pull request 111](https://github.com/jrmatherly/oh-my-cpa/pull/111). Task 8, the guide, is written. Task 9 waits for the owner. The upstream merge is on `main` as `7fa4eda7`, and the plan was compared with it on 2026-12-31 ("Before the build").
 
 ## The owner's decisions
 
@@ -120,7 +120,8 @@ Compared on 2026-12-31 with `main` at `7fa4eda7`, which holds upstream's window 
 - **Give this plugin no page.** Upstream's new handling of plugin pages has two known gaps, which `deviations.md` lists.
 
 - [x] Ask the owner to lift the hold for Tasks 4 to 7. Lifted on 2027-01-01. The plan of F5 is done.
-- [ ] Ask the owner to lift the hold for Tasks 8 and 9.
+- [x] Ask the owner to lift the hold for Task 8. Lifted on 2027-01-01.
+- [ ] Ask the owner to lift the hold for Task 9.
 
 ---
 
@@ -278,7 +279,7 @@ An Admin needs this for a provider that sends no email, for somebody who never s
 - Create: `docs/operate/claude-apps-gateway.md`, with its entry in `DOCS_SECTIONS` in `scripts/build/sync-docs-site.mjs`
 - Modify: `docs/operate/company-sign-in.md` (My Usage shows gateway requests now, what is stored, when somebody leaves, after a downgrade), `docs/dev/architecture.md`
 
-- [ ] **Step 1: Write the guide.** In this order:
+- [x] **Step 1: Write the guide.** In this order:
   1. What it does, and the versions: the gateway from v2.1.277, CPA from v8.1.29, and the console version that has pull request A. Update the console first.
   2. Make a secret with `openssl rand -hex 32`. The plugin refuses one under 32 characters. Every plugin in CPA can read the headers of a request, and so this secret: install only plugins that you trust with it. After a leak, change the secret and delete the old records in `cpa-key-billing`, because the old secret still opens them. Install the plugin from its source in CPA's store and set the secret.
   3. The gateway's upstream: `forward_user_identity: true`, `headers: {x-gateway-token: ${...}}`, and an `auth.api_key` that is **not** one of CPA's client keys. Keep at least one client key in CPA all the same: without one, CPA lets everybody in while the plugin is off.
@@ -295,8 +296,8 @@ An Admin needs this for a provider that sends no email, for somebody who never s
       - Its database holds no full email. CPA writes an error log with the full email when billing refuses a request.
       - After a change of the secret, it knows each person as somebody new, without the plan and the used quota they had. The console still counts them as one person. Sessions and prompt caches in CPA start again once.
       - Nobody can open the billing plugin's own usage page with a gateway identity. My Usage is the page for that.
-- [ ] **Step 2: Run** `pnpm verify:docs` and `pnpm check:english`. Expected: pass.
-- [ ] **Step 3: Commit** when approved: `docs: explain the Claude apps gateway`
+- [x] **Step 2: Run** `pnpm verify:docs` and `pnpm check:english`. Expected: pass.
+- [x] **Step 3: Commit** when approved: `docs: explain the Claude apps gateway`
 
 ### Task 9: One real request
 
