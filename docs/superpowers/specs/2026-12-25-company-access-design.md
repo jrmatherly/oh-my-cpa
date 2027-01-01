@@ -221,7 +221,7 @@ Three parts are needed:
 
 1. **The gateway sends the identity.** `forward_user_identity: true` on its CPA upstream adds `x-claude-gateway-user-id` and `x-claude-gateway-user-email` to each request ([documentation](https://code.claude.com/docs/en/claude-apps-gateway-config)). Lockkeep's configuration check accepts the setting today. Its guides do not mention it.
 2. **A small CPA plugin reads it.** CPA ignores these headers today. A plugin with the `FrontendAuthProvider` capability can return the caller's name, and CPA writes that name into the usage record as the caller. It runs beside CPA's own keys, so other clients keep working.
-3. **The console links it.** The caller's name is the email with A to Z in lower case, and the console computes the same fingerprint from the email of a person. The console stores only the fingerprint, so it cannot name a caller it has never met. Such a caller appears as unlinked, until the person signs in or an Admin adds their email.
+3. **The console links it.** The caller's name is the email with A to Z in lower case, and, if the owner agrees to F5 of the plan, an ending that nobody can guess, which the console cuts off. The console computes the same fingerprint from the email of a person. The console stores only the fingerprint, so it cannot name a caller it has never met. Such a caller appears as unlinked, until the person signs in or an Admin adds their email.
 
 **The plugin must check who is speaking.** It trusts the headers only on a request that carries the gateway's own secret. That secret is set in the plugin and is not one of CPA's client keys. Otherwise anybody with a CPA key could send a colleague's email. The gateway sends it as a static header on its CPA upstream. The header's name contains `token`, so CPA shortens the value in its logs.
 
@@ -245,6 +245,8 @@ It also showed what phase 6 must handle:
 - **A token count leaves no usage record.**
 
 The trial did not cover a real Claude Code or Claude Desktop, a real provider, a CPA with other plugins, or load. A billing plugin such as `cpa-key-billing` also acts on the caller's name, so phase 6 must test the two together.
+
+**The two together, 2027-01-01.** The real plugin and `cpa-key-billing` 1.5.6 work side by side on CPA v8.1.43 and v8.2.0. Each request counts for the right person in both, and a quota for one person leaves the others alone. Two gaps came up. The account view of the billing plugin takes a caller's name as the key, so whoever knows an email could read that person's usage there. And a quota of the billing plugin does not hold for somebody without an email when the gateway has a second upstream. The plan `docs/superpowers/plans/2027-01-01-gateway-caller-privacy.md` proposes an answer to both: the name gets an ending that nobody can guess, and limits belong in the gateway.
 
 ## Design: provider terms
 

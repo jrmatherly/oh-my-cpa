@@ -4,13 +4,13 @@
 
 **Goal:** A request that somebody sends through the Claude apps gateway counts as theirs in this console, on their own page and in everybody's usage.
 
-**Architecture:** A small CPA plugin reads the identity that the gateway sends, checks the gateway's own secret, and gives CPA the person's email as the caller. The console already stores a fingerprint of every caller. At a sign-in it computes the same fingerprint from the person's email and adds it to the callers of that person, where their keys are too. So My Usage needs no new query.
+**Architecture:** A small CPA plugin reads the identity that the gateway sends, checks the gateway's own secret, and gives CPA the person's email as the caller, with an ending that nobody can guess (F5). The console cuts the ending off. It already stores a fingerprint of every caller. At a sign-in it computes the same fingerprint from the person's email and adds it to the callers of that person, where their keys are too. So My Usage needs no new query.
 
 **Tech Stack:** Go. The plugin is a C shared library with CPA's ABI 1 and schema 7, and `go.yaml.in/yaml/v3`. The console gets no migration, no environment variable and no dependency.
 
 **Spec:** `docs/superpowers/specs/2026-12-25-company-access-design.md`, phase 6 (section "People who come through the gateway").
 
-**Status:** proposed on 2026-12-31 and reviewed against the code three times the same day, twice with a fresh reviewer. The confirmed findings are in the text. The owner approved it the same day, with F1 to F3 as below and a fresh subagent for each task. **The owner lifted the hold for Tasks 1 and 2 alone.** Both are done, reviewed and in the public repository of F1, [cpa-gateway-identity](https://github.com/jrmatherly/cpa-gateway-identity), except for the newest CPA in Task 2, step 4. It has no release yet. The rest waits for the owner. The upstream merge is on `main` as `7fa4eda7`, and the plan was compared with it on 2026-12-31 ("Before the build"). F4 is open.
+**Status:** proposed on 2026-12-31 and reviewed against the code three times the same day, twice with a fresh reviewer. The confirmed findings are in the text. The owner approved it the same day, with F1 to F3 as below and a fresh subagent for each task. **The owner lifted the hold for Tasks 1 to 3 alone.** All three are done. The plugin is in the public repository of F1, [cpa-gateway-identity](https://github.com/jrmatherly/cpa-gateway-identity), and has no release yet. Task 3 found a privacy gap beside the billing plugin, so F5 comes before a release. The rest waits for the owner. The upstream merge is on `main` as `7fa4eda7`, and the plan was compared with it on 2026-12-31 ("Before the build"). F4 is open.
 
 ## The owner's decisions
 
@@ -22,6 +22,7 @@ O1 to O9, D1 to D6 and E1 to E6 stand. The spec left these open. Settled 2026-12
 | F2 | Who sees the name of a gateway caller in the usage pages? | **Admins and Auditors**, as for the owner of a key (E2). An Operator sees `plugin••••••••1a2b`, which tells two callers apart. **This hides the name and is no barrier.** The usage filters turn any text into a fingerprint, so an Operator who types a colleague's email sees that person's usage, as they see everybody's |
 | F3 | Somebody is deleted, and a new employee gets their email. Whose are the past requests? | **The new employee's, and the delete dialog says so** and offers to disable instead. The spec has two rules that cannot both hold: an Admin confirms before an email links to somebody new, and deleting removes the links. Keeping a mark of each deleted email would hold the first rule and break the second |
 | F4, open | Who sees a person's name on a receipt image? The Dashboard makes an image to download and share, which names each client key beside its cost | Recommended: **nobody.** The receipt prints the mask of a gateway caller, and the alias of a key as today. The other exports keep the name, for Admins and Auditors alone: the request export, which can redact the key column, the CSV file of Insights, and the copied log of one request |
+| F5, open | The account view of `cpa-key-billing` takes a caller's name as the key. For a gateway caller that is the email, so whoever can reach CPA and knows the email reads that person's requests, models and cost (Task 3). What closes this? | Recommended: **the plugin adds an ending to the name that only a holder of its secret can compute**, and the console cuts it off. A prototype of both halves closes the gap and keeps each fingerprint. The plan is `docs/superpowers/plans/2027-01-01-gateway-caller-privacy.md`. Blocking the page in the proxy would depend on each install, and holders of a client key would lose it |
 
 ## What was checked
 
@@ -59,7 +60,7 @@ Read in the code and the documentation:
 
 - Commit, push, publish, create a repository or open a pull request only when the owner says so.
 - An install without the plugin behaves as before.
-- The plugin and the console agree on one caller name: the email, trimmed and with A to Z in lower case, or `subject:` and the trimmed subject. Other letters stay as they are: `strings.ToLower` turns the Kelvin sign into a plain `k`, and two people would share a name.
+- The plugin and the console agree on one caller name: the email, trimmed and with A to Z in lower case, or `subject:` and the trimmed subject. CPA gets it with an ending, `#` and 32 hex digits, which the console cuts off (F5). Other letters stay as they are: `strings.ToLower` turns the Kelvin sign into a plain `k`, and two people would share a name.
 - The plugin trusts the identity headers only on a request with its secret, compared in constant time. Without a secret it declines everything.
 - The plugin never answers with an error, because CPA reads one as "declined". It logs neither the secret nor an identity.
 - The console stores the fingerprint of a gateway caller and never its email in a mask, a log, a metric or an audit event.
@@ -84,7 +85,7 @@ Read in the code and the documentation:
 | --- | --- |
 | `cpa-gateway-identity`: `decide.go`, `main.go` | The decision, and CPA's C interface around it |
 | `cpa-gateway-identity`: `registry.json`, `.github/workflows/release.yml` | What CPA's store reads |
-| `internal/usage/gateway_caller.go` (new) | The caller name, and the mask of a plugin's caller |
+| `internal/usage/gateway_caller.go` (new) | The caller name, the cut of its ending, and the mask of a plugin's caller |
 | `internal/access/people.go` | Which callers are keys and which come from the gateway |
 | `internal/api/caller_names.go` (new) | One place that names a caller on usage pages |
 | `internal/api/management_people_gateway.go` (new) | Linking by hand |
@@ -95,12 +96,13 @@ Read in the code and the documentation:
 
 | Step | Tasks | Title and labels |
 | --- | --- | --- |
-| Plugin repository | 1 to 3 | Its first release is `v0.1.0`, after Task 3 |
+| Plugin repository | 1 to 3 | Done |
+| Plugin repository | The plan `2027-01-01-gateway-caller-privacy.md` | `fix: keep a caller's usage private from whoever knows the email` |
 | Pull request A | 4 to 7 | `feat(usage): show whose requests come through the gateway`, `feat`, `full-ci` |
 | Pull request B | 8 | `docs: explain the Claude apps gateway`, `docs` |
-| After a release of the console | 9 | The owner's install |
+| After a release of the console with A and B | The plugin's first release, `v0.1.0`, then 9 | The owner's install |
 
-The plugin repository does not depend on pull request A, but it waits for the hold like the rest. Pull request B goes into the same release as A, because the sign-in guide is wrong once A is released. **The console must be released before anybody turns the plugin on**, because an older console stores most of the email as the mask.
+The fix of the plugin and pull request A can be built in any order. The plugin's release waits for the console's. Pull request B goes into the same release as A, because the sign-in guide is wrong once A is released. **The console must be released before anybody turns the plugin on**, because an older console stores most of the email as the mask.
 
 ## Before the build
 
@@ -113,13 +115,15 @@ Compared on 2026-12-31 with `main` at `7fa4eda7`, which holds upstream's window 
 - **A refresh of plugin models does no harm.** On CPA v8.1.43, the trial's plugin answered `registered_models: 0` and status 200, and gateway requests worked after it.
 - **Give this plugin no page.** Upstream's new handling of plugin pages has two known gaps, which `deviations.md` lists.
 
-- [ ] Ask the owner to lift the hold for Tasks 3 to 9.
+- [ ] Ask the owner for F4 and F5, and to lift the hold for Tasks 4 to 9.
 
 ---
 
 ### Task 1: The plugin's decision
 
 **Files, in the new repository:** create `go.mod`, `decide.go`, `decide_test.go`, `main.go`, `LICENSE` (MIT, with CPA's notice for the code from its example) and `README.md`. Start from `private/gateway-trial/plugin/`, which ran.
+
+The table below is what was built first. The plan for F5 adds the ending to each accepted name.
 
 **Interfaces:**
 - Produces: `func secretFrom(configYAML []byte) string`, `func decide(secret string, headers http.Header) decision`, the plugin ID `gateway-identity` and the identifier `gateway`. CPA then writes `plugin:gateway-identity:gateway` as `access_provider`.
@@ -152,7 +156,7 @@ Compared on 2026-12-31 with `main` at `7fa4eda7`, which holds upstream's window 
 - [x] **Step 1: Write `loadtest.sh <zip> <CPA version>`.** It starts `eceasy/cli-proxy-api:<version>` on a loopback port with one client key and the plugin's settings **on one line**, and expects these answers of `GET /v1/models`: client key 200, nothing 401, secret and email 200, wrong secret and email 401, secret alone 401. On v8.1.42 and later it also posts to `/v8/management/plugins/gateway-identity/models/refresh` and expects 200, and the secret and email still give 200. It removes its container when it fails too.
 - [x] **Step 2: Run it with the trial's library.** Expected: "secret and email" fails with 401.
 - [x] **Step 3: Write `build.sh <version>`.** It uses `CGO_ENABLED=1 GOOS=linux`, `-buildmode=c-shared -trimpath` and `zig cc -target <x86_64|aarch64>-linux-gnu.2.36`, the C library of CPA's image.
-- [ ] **Step 4: Run** `loadtest.sh` with v8.1.29, v8.1.38, v8.1.43 and the newest CPA. Expected: pass. Use `--platform` for the image. Each image that is not on the machine is a download, which needs the owner's yes. Passed on v8.1.29 (amd64, emulated), v8.1.38, v8.1.41 and v8.1.43 (arm64). Left: the newest CPA.
+- [x] **Step 4: Run** `loadtest.sh` with v8.1.29, v8.1.38, v8.1.43 and the newest CPA. Expected: pass. Use `--platform` for the image. Each image that is not on the machine is a download, which needs the owner's yes. Passed on v8.1.29 (amd64, emulated), v8.1.38, v8.1.41, v8.1.43 and v8.2.0 (arm64).
 - [x] **Step 5: Write `registry.json`** with `schema_version` 2 and one entry under `plugins`: `id` `gateway-identity`, `name`, `description`, `author`, `repository` as a full `https://github.com/` address, `license`, and `"install": {"type": "github-release"}`. CPA refuses an entry without an `id`, `name`, `description`, `author` or `repository`. Leave `version` out: CPA reads it from the newest release, and a second place for it can only be wrong.
 - [x] **Step 6: Write the workflows.** `check.yml` runs the tests and the load test on each push. `release.yml` runs on a tag such as `v0.1.0` and not on `v0.1.0-rc.1`, because CPA's store offers the newest release to everybody. It takes the version from the tag, builds, runs the load test on the built files, and publishes them. Actions are pinned by commit.
 - [x] **Step 7: Commit**: `ci: build, load and release the plugin`
@@ -161,11 +165,21 @@ Compared on 2026-12-31 with `main` at `7fa4eda7`, which holds upstream's window 
 
 **Question:** does everything the trial found still hold with the real plugin, and does `cpa-key-billing` get along with it?
 
-- [ ] **Step 1: Run the trial's nine cases again** in a copy of `private/gateway-trial/`, because `run.sh` deletes its `data/`. Use the new library, and CPA v8.1.43 in place of the v8.1.38 that `run.sh` names. Expected: the values in its `RESULT.md`. Add a tenth case: somebody without an email sends both identity headers with a colleague's values. Expected: the record has the fingerprint of `subject:person-1`. Add an eleventh: `José@Example.com` is stored under the fingerprint of `josé@example.com`.
-- [ ] **Step 2: Add `cpa-key-billing`** with the settings that the owner's install uses. Downloading it needs the owner's yes. Write down for a gateway request and a client key request: the status, what the plugin counts and for whom, and what its page shows of the email.
-- [ ] **Step 3: Give one gateway caller a plan** after its first request, and exceed the quota. Expected: that caller is refused, another is not, and both stay after the plugin reads CPA's keys again. If a plan cannot be given, the guide says so, and nothing else changes.
-- [ ] **Step 4: Ask for 50 streamed answers at once** as 10 people. Expected: each person has 5 records, and none has another person's fingerprint.
-- [ ] **Step 5: Record the results in the spec**, and in the guide what an operator must know. If the billing plugin refuses or mixes up gateway callers, stop and show the owner before a release.
+- [x] **Step 1: Run the trial's nine cases again** in a copy of `private/gateway-trial/`, because `run.sh` deletes its `data/`. Use the new library, and CPA v8.1.43 in place of the v8.1.38 that `run.sh` names. Expected: the values in its `RESULT.md`. Add a tenth case: somebody without an email sends both identity headers with a colleague's values. Expected: the record has the fingerprint of `subject:person-1`. Add an eleventh: `José@Example.com` is stored under the fingerprint of `josé@example.com`.
+- [x] **Step 2: Add `cpa-key-billing`** with the settings that the owner's install uses. Downloading it needs the owner's yes. Write down for a gateway request and a client key request: the status, what the plugin counts and for whom, and what its page shows of the email.
+- [x] **Step 3: Give one gateway caller a plan** after its first request, and exceed the quota. Expected: that caller is refused, another is not, and both stay after the plugin reads CPA's keys again. If a plan cannot be given, the guide says so, and nothing else changes.
+- [x] **Step 4: Ask for 50 streamed answers at once** as 10 people. Expected: each person has 5 records, and none has another person's fingerprint.
+- [x] **Step 5: Record the results in the spec**, and in the guide what an operator must know. If the billing plugin refuses or mixes up gateway callers, stop and show the owner before a release.
+
+**Result, 2027-01-01: yes, with two gaps.** On CPA v8.1.43 and v8.2.0, with `cpa-key-billing` 1.5.6 and the gateway of Claude Code 2.1.358:
+
+- Each of the eleven cases was as expected, also beside the billing plugin. Of 50 streams at once by 10 people, each person has 5 records in the console and in billing, and none is mixed up.
+- A plan holds for one gateway caller and leaves the others alone, also after a key sync, a changed key list and a restart of CPA. The refusal reaches the person unchanged.
+- **Gap 1:** the account view, F5.
+- **Gap 2:** a quota of the billing plugin does not hold for somebody without an email when the gateway has a second upstream. The gateway's own spend limits hold there, also before a first request.
+- **The missing prices came from the test**, which had no internet. With it, the billing plugin loads the prices of Claude's models by itself.
+- The console signs in to CPA v8.2.0, shows it as connected and collects its usage.
+- Not run: amd64 beside billing, a real Claude Code, a real provider, shared and money quotas, and whether requests at once can go past a quota.
 
 ### Task 4: The caller's name and mask
 
@@ -174,11 +188,11 @@ Compared on 2026-12-31 with `main` at `7fa4eda7`, which holds upstream's window 
 - Modify: `internal/usage/decode.go` (`DecodeEventWithFingerprinter`)
 
 **Interfaces:**
-- Produces: `func GatewayCallerName(identity string) string` and `func callerMask(payload Payload, groupKey string) string`. The mask goes by the prefix `plugin:` of the access provider and not by this plugin's ID, because a library that somebody renames gets another ID.
+- Produces: `func GatewayCallerName(identity string) string`, `func withoutEnding(payload Payload) string` and `func callerMask(payload Payload, groupKey string) string`. `withoutEnding` gives the API key without `#` and 32 lower-case hex digits at its end, and only for an access provider that starts with `plugin:` and ends with `:gateway`. `DecodeEventWithFingerprinter` uses it before the fingerprint. The mask goes by the prefix `plugin:` of the access provider and not by this plugin's ID, because a library that somebody renames gets another ID.
 
-- [ ] **Step 1: Write the failing tests.** `TestGatewayCallerName`: ` Jane@X.com ` gives `jane@x.com`, `subject:AbC` stays `subject:AbC`, and spaces alone give an empty text. `\u212aate@x.com`, which starts with the Kelvin sign, keeps it. Only an email is changed to lower case, because a subject can differ in case. `TestPluginCallerMask`: a payload with the API key `jane.doe@example.com` and the access provider `plugin:gateway-identity:gateway` gives an event whose `APIKeyMask` is `plugin••••••••` and the first 4 characters after `hmac:` of its `APIGroupKey`. The encoded event contains neither `jane` nor `example`. `plugin:renamed:gateway` gives the same. The same API key with `config-inline` keeps `security.MaskSecret`.
-- [ ] **Step 2: Run** `go test -short ./internal/usage -run 'GatewayCaller|PluginCaller'`. Expected: FAIL.
-- [ ] **Step 3: Implement.** Without a fingerprint, the mask is `plugin••••••••`. `security.IsMask` and `boundedMask` accept both forms.
+- [ ] **Step 1: Write the failing tests.** `TestWithoutEnding`: `jane@x.com#` and 32 hex digits give the same fingerprint as `jane@x.com`, also with other digits, because the secret can change. `a#b@x.com` and its ending give `a#b@x.com`. A caller without an ending, one with 31 digits, one whose 32 characters are not all lower-case hex, and a client key that looks like a name with an ending (`config-inline`) stay as they are. `TestGatewayCallerName`: ` Jane@X.com ` gives `jane@x.com`, `subject:AbC` stays `subject:AbC`, and spaces alone give an empty text. `\u212aate@x.com`, which starts with the Kelvin sign, keeps it. Only an email is changed to lower case, because a subject can differ in case. `TestPluginCallerMask`: a payload with the API key `jane.doe@example.com` and the access provider `plugin:gateway-identity:gateway` gives an event whose `APIKeyMask` is `plugin••••••••` and the first 4 characters after `hmac:` of its `APIGroupKey`. The encoded event contains neither `jane` nor `example`, and with an ending none of its digits. `plugin:renamed:gateway` gives the same. The same API key with `config-inline` keeps `security.MaskSecret`.
+- [ ] **Step 2: Run** `go test -short ./internal/usage -run 'WithoutEnding|GatewayCaller|PluginCaller'`. Expected: FAIL.
+- [ ] **Step 3: Implement.** Without a fingerprint, the mask is `plugin••••••••`. `security.IsMask` and `boundedMask` already accept both forms.
 - [ ] **Step 4: Add a repository test** that stores such an event and reads the same mask back, then run `go test -short ./internal/usage ./internal/repository`. Expected: pass.
 - [ ] **Step 5: Commit** when approved: `feat(usage): keep emails out of the mask of a gateway caller`
 
@@ -268,7 +282,12 @@ An Admin needs this for a provider that sends no email, for somebody who never s
   7. Disabling a person ends their sessions and keys here, and not their use of the gateway.
   8. An email that moves to a new employee. If the earlier holder left, disable them and do not delete them: after a delete the new employee sees the past requests. This has a price: the new employee's own gateway requests count for the disabled person, until an Admin moves the identity, and a move hands over the past requests too. If the earlier holder is still here under a new email, move the identity **before** the new employee uses the gateway, because until then their requests show on the earlier holder's page. The past requests go with a move. After a restore of the database, check the moved identities again.
   9. Before you go back to v1.14.0 or older, turn the plugin off. An older console stores most of each email as the mask, and the masks stay after the next upgrade.
-  10. Limits: a token count leaves no record, the gateway does not try another upstream after a 429, and what Task 3 found about the billing plugin.
+  10. Limits: a token count leaves no record. After a 429, the gateway does not try another upstream for somebody with an email. For somebody without one it does, so a quota does not hold there when the gateway has a second upstream.
+  11. Beside `cpa-key-billing`:
+      - Limit people with the gateway's own spend limits, and set a default for the organization first. They hold from the first request, without an email too. They cap estimated dollars for a day, a week or a month. Requests at the same moment can together go over one, and without its database the gateway lets requests through unless `enforcement.fail_closed_on_error` is set.
+      - CPA must reach models.dev, where the billing plugin gets its prices. A model that is not there needs a price by hand, or the person sees only 502 "all upstreams failed". With a second upstream the person is served there, and CPA counts nothing.
+      - Its database holds no full email. CPA writes an error log with the full email when billing refuses a request.
+      - After a change of the secret, it knows each person as somebody new, without the plan and the used quota they had. The console still counts them as one person.
 - [ ] **Step 2: Run** `pnpm verify:docs` and `pnpm check:english`. Expected: pass.
 - [ ] **Step 3: Commit** when approved: `docs: explain the Claude apps gateway`
 
@@ -276,7 +295,7 @@ An Admin needs this for a provider that sends no email, for somebody who never s
 
 The spec's test for this phase is one real request through the gateway that shows the right person. The trial used made-up requests.
 
-- [ ] **Step 1: Release the console and the plugin**, each when the owner says so.
+- [ ] **Step 1: Release the console first and the plugin after it**, each when the owner says so.
 - [ ] **Step 2: Ask the home-cluster session** to turn on company sign-in first, which that install does not have on 2026-12-31. Without it nobody is linked. Then it installs the plugin and sets the gateway's upstream, by the guide. The owner approves it there. CPA's pod must have a place for the plugin that it can write to, which it has for the store.
 - [ ] **Step 3: The owner sends one request from Claude Code and one from Claude Desktop** through the gateway, and signs in to the console.
 - [ ] **Step 4: Check** that both requests are on My Usage, that an Admin sees the owner's name in the request list, and that the access path is the plugin's. Check that `cpa-key-billing` still counts client keys.
