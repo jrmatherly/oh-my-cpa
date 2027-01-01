@@ -12,7 +12,7 @@
 
 **Where:** one branch, `fix/private-caller-name`, and one pull request in `jrmatherly/cpa-gateway-identity`. The console's half is not built yet. It is in Task 4 of the phase plan and cannot share a pull request with another repository.
 
-**Status:** the owner settled the design (F5) on 2027-01-01, after tests and a review that attacked it. Both tasks are built and pushed as a pull request, which a fresh reviewer checked. The merge waits for the owner.
+**Status:** the owner settled the design (F5) on 2027-01-01, after tests and a review that attacked it. Both tasks are done and merged as [pull request 1](https://github.com/jrmatherly/cpa-gateway-identity/pull/1) of the plugin's repository the same day. What is left is under "After the merge".
 
 ## What was found, and what answers it
 
@@ -39,7 +39,7 @@ Measured on 2027-01-01 with CPA v8.1.43, `cpa-key-billing` 1.5.6 (the newest) an
 - **A plugin that refuses people without an email.** The gateway tries the next upstream after a 401 and a 403 too.
 - **A change in the billing plugin.** It is not ours, and for client keys it is right.
 
-**What stays open:** every plugin in CPA can read the headers of a request, and with them the secret and the email (`adapters_interceptors.go:173`). Plugins that record usage get the full name. An operator must trust each plugin with that. The billing plugin keeps the rows of earlier names, so after a leak of the secret its old usage stays readable to whoever has the old one, until its records are deleted.
+**What stays open:** every plugin in CPA can read the headers of a request, and with them the secret and the email (`adapters_interceptors.go:173`). Plugins that record usage get the full name. An operator must trust each plugin with that. The billing plugin keeps the rows of earlier names, so after a leak of the secret its old usage stays readable to whoever has the old one, until its records are deleted. `leak.sh` shows it on v8.2.0, and the README says what to do.
 
 The gateway checks a cap before a request and counts after it. Eight requests at once by one person all passed, and the next one was refused. Without its database the gateway lets requests through, unless `enforcement.fail_closed_on_error` is set.
 
@@ -108,6 +108,10 @@ them as one person. `cpa-key-billing` does not: it starts again without their pl
 and without the quota they had used. Sessions and prompt caches in CPA start again
 once.
 
+If the secret leaked, change it and also delete the old records in `cpa-key-billing`.
+Whoever has the old secret and knows an email can still read that person's earlier
+usage there.
+
 Nobody can open their own page in `cpa-key-billing` through the gateway, because
 nobody is told their full name. Oh My CPA shows people their own usage.
 ```
@@ -127,10 +131,11 @@ nobody is told their full name. Oh My CPA shows people their own usage.
 **Limit people in the gateway, not in `cpa-key-billing`.** The gateway has its own
 [spend limits](https://code.claude.com/docs/en/claude-apps-gateway-spend-limits).
 Set a default for the whole organization first. It is a limit for each person and not
-a shared budget, and a limit for a group or for one person replaces it. It holds from
-the first request, also for somebody whose sign-in provider sends no email, and the
-gateway does not try another upstream after it. A limit caps the estimated cost in dollars
-for a day, a week or a month. Requests that somebody sends at the same moment can
+a shared budget. A limit for a group or for one person replaces it only for the same
+period: a weekly limit does not lift a monthly default. The default holds from the
+first request, also for somebody whose sign-in provider sends no email, and the gateway
+does not try another upstream after it. A limit caps the estimated cost in dollars for
+a day, a week or a month. Requests that somebody sends at the same moment can
 together go over it. Without its database the gateway lets requests through, unless
 you set `enforcement.fail_closed_on_error`.
 
@@ -148,13 +153,13 @@ request to each model of your gateway before people use it.
 
 In "The setting", add that the secret comes from `openssl rand -hex 32`, that the plugin refuses one under 32 characters, and what that looks like. Ask for a version of Oh My CPA whose release notes name the Claude apps gateway, because an older one stores the first 8 characters of the email and cannot match the person. The description of the setting in `main.go` names the 32 characters too.
 
-In "What it trusts", replace "Give it to your gateway and CPA alone." with: "Give it to your gateway and CPA alone. Every other plugin in CPA can read the headers of a request, and so this secret and the email. Install only plugins that you trust with both."
+In "What it trusts", replace "Give it to your gateway and CPA alone." with: "Give it to your gateway and CPA alone. Every other plugin in CPA can read the headers of a request, and so this secret and the email. Install only plugins that you trust with both." A new point after it says that CPA's operators can read the secret in its configuration, and the email in its logs.
 
 - [x] **Step 2: Build and load-test.** Run `./build.sh 0.1.0`, and `./loadtest.sh` with the amd64 file on v8.1.29 and the arm64 file on v8.1.43 and v8.2.0. Expected: 6, 8 and 8 checks pass.
 - [x] **Step 3: Repeat the two proofs with the built file**, in `private/gateway-plugin-fix/` of oh-my-cpa: `PLUGIN_ZIP=<the arm64 zip> bash run.sh up`, `bash name.sh`, `bash limits.sh`, `bash step4.sh`, `bash secret.sh`, `bash leaves.sh`, `bash short.sh` and `bash run.sh down`. Expected: "all as expected" each time. `leaves.sh` first wipes the billing data, because `secret.sh` leaves a used-up plan behind. Then `bash prices.sh`, which needs the internet and not the stack. Expected: `has a price` for the five Claude models and `no price` for `made-up-model`. `step4.sh` sends 50 streams as 10 people. The console there is built with the prototype of Task 4 (`decode.go`), which does not check that the ending is hex. Task 4 does.
 - [x] **Step 4: Commit** when approved: `docs: say where limits hold and how models get a price`
 - [x] **Step 5: Push and open the pull request** when approved: `fix: keep a caller's usage private from whoever knows the email`. Its text names the five findings and the answer to each.
-- [ ] **Step 6: Merge** when approved and its checks have passed. Create no tag: the first release belongs to Task 9 of the phase plan.
+- [x] **Step 6: Merge** when approved and its checks have passed. Create no tag: the first release belongs to Task 9 of the phase plan.
 
 ## After the merge
 
