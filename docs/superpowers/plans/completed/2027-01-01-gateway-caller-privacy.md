@@ -8,11 +8,11 @@
 
 **Tech Stack:** Go, standard library only (`crypto/hmac`, `crypto/sha256`).
 
-**Spec:** `docs/superpowers/specs/2026-12-25-company-access-design.md`, section "People who come through the gateway". The phase plan is `docs/superpowers/plans/2026-12-31-gateway-plugin.md`.
+**Spec:** `docs/superpowers/specs/2026-12-25-company-access-design.md`, section "People who come through the gateway". The phase plan is `docs/superpowers/plans/completed/2026-12-31-gateway-plugin.md`.
 
 **Where:** one branch, `fix/private-caller-name`, and one pull request in `jrmatherly/cpa-gateway-identity`. The console's half is not built yet. It is in Task 4 of the phase plan and cannot share a pull request with another repository.
 
-**Status:** the owner settled the design (F5) on 2027-01-01, after tests and a review that attacked it. Both tasks are done and merged as [pull request 1](https://github.com/jrmatherly/cpa-gateway-identity/pull/1) of the plugin's repository the same day. What is left is under "After the merge".
+**Status:** the owner settled the design (F5) on 2027-01-01, after tests and a review that attacked it. Both tasks are done and merged as [pull request 1](https://github.com/jrmatherly/cpa-gateway-identity/pull/1) of the plugin's repository the same day. The console's half and the install are done too. Only the default spend limit is left, under "After the merge".
 
 ## What was found, and what answers it
 
