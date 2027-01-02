@@ -32,14 +32,24 @@ func (h *Handler) clearQuotaCooldown(ctx context.Context, client *management.Cli
 		return nil, newProviderWriteError(http.StatusInternalServerError, "audit failure; clear cooldown aborted")
 	}
 
+	// CPA can reset the cooldown after the browser leaves, and the local evidence must follow it.
+	ctx = context.WithoutCancel(ctx)
 	if err := client.ResetQuota(ctx, authIndex); err != nil {
 		_ = audit(action, "quota", authIndex, "failure", map[string]any{"error": err.Error()})
 		return nil, err
 	}
 
-	// Durably clear local cooldown evidence from database
+	// The console shows a model's cooldown from this evidence until its recovery time, so a failed
+	// wipe is a failed clear. Clearing again is safe.
 	if h.repo != nil {
-		_ = h.repo.ClearCooldownEvidence(ctx, authIndex)
+		wipeCtx, cancel := context.WithTimeout(ctx, providerMetadataWriteTimeout)
+		defer cancel()
+		if err := h.repo.ClearCooldownEvidence(wipeCtx, authIndex); err != nil {
+			h.logCooldownClearFailure("CPA cooldown cleared but its local evidence was kept", authIndex, 0, nil, err)
+			_ = audit(action, "quota", authIndex, "failure", map[string]any{"step": "evidence_wipe"})
+			h.invalidateCoordinator("management-auth-files", "management-quota")
+			return nil, &providerPartialCommitError{err: newProviderWriteError(http.StatusInternalServerError, "CPA cleared the cooldown, but the console could not update its own record; clear the cooldown again")}
+		}
 	}
 
 	_ = audit(action, "quota", authIndex, "success", nil)
@@ -130,21 +140,14 @@ func (h *Handler) redeemQuotaCredit(ctx context.Context, client *management.Clie
 	// click would spend another credit. A failed clear must never read as a
 	// failed redemption, or the retry spends again; it reads as a redemption
 	// that still needs the credential page's Clear cooldown action.
-	cooldownCleared := true
-	cooldownError := ""
-	if err := client.ResetQuota(ctx, authIndex); err != nil {
-		cooldownCleared = false
-		cooldownError = "cooldown_clear_failed"
-		// CPA errors can contain upstream bodies. Retain only the status in the
-		// service diagnostic; the console localizes the stable error code.
-		var httpError *management.HTTPError
-		statusCode := 0
-		if errors.As(err, &httpError) {
-			statusCode = httpError.StatusCode
-		}
-		h.logger.Warn("redeemed quota credit but gateway cooldown clear failed", "status_code", statusCode)
-	} else if h.repo != nil {
-		_ = h.repo.ClearCooldownEvidence(ctx, authIndex)
+	clearErr := client.ResetQuota(ctx, authIndex)
+	var evidenceErr error
+	if clearErr == nil && h.repo != nil {
+		evidenceErr = h.repo.ClearCooldownEvidence(ctx, authIndex)
+	}
+	cooldownCleared := clearErr == nil && evidenceErr == nil
+	if !cooldownCleared {
+		h.logCooldownClearFailure("redeemed quota credit but cooldown clear failed", authIndex, 0, clearErr, evidenceErr)
 	}
 
 	// Only an OMC-owned pause allows an explicit post-redemption read of a disabled
@@ -181,7 +184,7 @@ func (h *Handler) redeemQuotaCredit(ctx context.Context, client *management.Clie
 		"cooldown_cleared": cooldownCleared,
 	}
 	if !cooldownCleared {
-		result["cooldown_error"] = cooldownError
+		result["cooldown_error"] = "cooldown_clear_failed"
 	}
 	return result, nil
 }

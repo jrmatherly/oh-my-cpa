@@ -41,7 +41,7 @@ var (
 	ErrRoutingConflict = errors.New("resource_conflict")
 	// ErrRoutingNoChanges reports a plan that matches the current board: a call
 	// the caller can correct, not a failure.
-	ErrRoutingNoChanges = errors.New("invalid_parameters")
+	ErrRoutingNoChanges error = invalidParameters{"the plan matches the current routing"}
 )
 
 type RoutingWeight struct {

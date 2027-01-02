@@ -49,6 +49,7 @@ type autoPauseFixture struct {
 	weeklyResetAtSec map[string]int64
 	onUsageRead      func()
 	onRedeem         func()
+	onCooldownReset  func()
 	redeemAnswer     string
 	cooldownErrCode  int
 }
@@ -168,6 +169,9 @@ func newAutoPauseTestEnv(t *testing.T, fixture *autoPauseFixture, isDemo bool) (
 		case "/v8/management/credentials/verify":
 			_, _ = writer.Write([]byte(`{"status":"ok","verified":true}`))
 		case "/v8/management/routing/cooldown/reset":
+			if fixture.onCooldownReset != nil {
+				fixture.onCooldownReset()
+			}
 			if fixture.cooldownErrCode != 0 {
 				writer.WriteHeader(fixture.cooldownErrCode)
 			}
@@ -2394,6 +2398,93 @@ func TestAgentWritesTellARefusalFromAnUnknownOutcome(t *testing.T) {
 				t.Fatalf("data = %s, want %s", data, tc.wantData)
 			}
 		})
+	}
+}
+
+// The console shows a model's cooldown from its own record until the recovery time, so a record that
+// outlives the reset in CPA must not pass as a cleared cooldown.
+func TestCooldownClearReportsAKeptRecord(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, path, wantBody, auditAction, wantAudit string
+		wantStatus                                   int
+	}{
+		{name: "clear", path: "clear-cooldown", wantStatus: http.StatusInternalServerError, wantBody: "clear the cooldown again", auditAction: "quota.clear_cooldown", wantAudit: "failure"},
+		{name: "redeem", path: "redeem-credit", wantStatus: http.StatusOK, wantBody: `"cooldown_cleared":false`, auditAction: "quota.redeem_credit", wantAudit: "success"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			fixture := &autoPauseFixture{
+				files: []map[string]any{{"id": "f-1", "name": "codex-1.json", "auth_index": "codex-1", "type": "codex", "provider": "codex", "disabled": false}},
+			}
+			handler, server, client := newAutoPauseTestEnv(t, fixture, false)
+			var logs bytes.Buffer
+			handler.logger = slog.New(slog.NewTextHandler(&logs, nil))
+			nowMS := time.Now().UnixMilli()
+			for _, statement := range []string{
+				fmt.Sprintf(`INSERT INTO error_events (instance_id,event_key,auth_index,cooldown_model,model_quota_exceeded,model_next_recover_at_ms,timestamp_ms,created_at_ms) VALUES ('default','model','codex-1','gpt-5',1,%d,%d,%d)`, nowMS+3600000, nowMS, nowMS),
+				`CREATE TRIGGER reject_wipe BEFORE UPDATE ON error_events BEGIN SELECT RAISE(ABORT, 'disk full'); END`,
+			} {
+				if _, err := handler.repo.SQL().Exec(statement); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			resp, body := doJSON(t, client, http.MethodPost, server.URL+"/api/v1/management/quota/"+tc.path, `{"auth_index":"codex-1"}`)
+			if resp.StatusCode != tc.wantStatus || !strings.Contains(string(body), tc.wantBody) {
+				t.Fatalf("reply = %d %s, want %d with %s", resp.StatusCode, body, tc.wantStatus, tc.wantBody)
+			}
+			if !strings.Contains(logs.String(), "step=evidence_wipe") || !strings.Contains(logs.String(), "codex-1") || !strings.Contains(logs.String(), "disk full") {
+				t.Fatalf("log = %q, want the failed step, its cause and the credential", logs.String())
+			}
+			events, err := handler.repo.ListAuditEvents(t.Context(), 20)
+			if err != nil {
+				t.Fatal(err)
+			}
+			outcomes := slices.DeleteFunc(events, func(event repository.AuditEvent) bool {
+				return event.Action != tc.auditAction || event.Result == "attempt"
+			})
+			if len(outcomes) != 1 || outcomes[0].Result != tc.wantAudit || outcomes[0].TargetID != "codex-1" ||
+				(outcomes[0].Details["step"] != "evidence_wipe" && outcomes[0].Details["cooldown_cleared"] != false) {
+				t.Fatalf("audit outcomes = %+v, want one %s that names the kept record", outcomes, tc.wantAudit)
+			}
+			if tc.name != "clear" {
+				return
+			}
+
+			// The Agent does not repeat an uncertain write, and this one is safe to repeat.
+			if err := handler.ensureAgent(); err != nil {
+				t.Fatal(err)
+			}
+			prepared, err := handler.agent.executor.Invoke(t.Context(), agent.PRINCIPAL, "quota_mutate", json.RawMessage(`{"action":"clear_cooldown","credential":{"name":"codex-1.json","auth_index":"codex-1"}}`), "")
+			if err != nil || prepared.OperationID == "" {
+				t.Fatalf("prepare = %+v err=%v", prepared, err)
+			}
+			operation, err := handler.agent.executor.Decide(t.Context(), agent.PRINCIPAL, prepared.OperationID, true, "")
+			if got := operation.Result; err != nil || got.Status != "partial" || !strings.Contains(got.Detail, tc.wantBody) {
+				t.Fatalf("agent result = %+v err=%v, want a partial result that asks to %s", got, err, tc.wantBody)
+			}
+		})
+	}
+}
+
+// The browser can leave while CPA resets the cooldown, and the console's record must still follow.
+func TestCooldownClearOutlivesTheBrowser(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(t.Context())
+	fixture := &autoPauseFixture{
+		files: []map[string]any{{"id": "f-1", "name": "codex-1.json", "auth_index": "codex-1", "type": "codex", "provider": "codex", "disabled": false}},
+	}
+	handler, _, _ := newAutoPauseTestEnv(t, fixture, false)
+	insertAutoRefreshCooldown(t, handler, "cooled", "codex-1", time.Now().Add(time.Hour).UnixMilli(), time.Now().UnixMilli())
+	client, err := handler.capabilityClient(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixture.onCooldownReset = cancel
+	_, err = handler.clearQuotaCooldown(ctx, client, "codex-1", "quota.clear_cooldown", func(string, string, string, string, map[string]any) error { return nil })
+	if rows := cooldownEvidenceRows(t, handler, "codex-1"); err != nil || rows != 0 {
+		t.Fatalf("clear error = %v with %d rows left, want none", err, rows)
 	}
 }
 

@@ -541,8 +541,8 @@ func (h *Handler) logExpiredCooldownClear(authIndex string, recoverAtMS int64, c
 	}
 }
 
-// logCooldownClearFailure names which step of an automatic release failed. CPA errors can carry
-// upstream bodies, so only their status is kept, as the redemption path does.
+// logCooldownClearFailure names which step of a cooldown clear failed. CPA errors can carry
+// upstream bodies, so only their status is kept.
 func (h *Handler) logCooldownClearFailure(message, authIndex string, recoverAtMS int64, clearErr, evidenceErr error) {
 	if h.logger == nil {
 		return
