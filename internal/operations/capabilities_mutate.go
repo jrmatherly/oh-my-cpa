@@ -93,6 +93,12 @@ func (s *Service) registerSettingsUpdate(registry *capability.Registry) error {
 				return SettingsUpdateOutput{}, invalidParameters{"fingerprint is required"}
 			}
 			updated, err := s.Repo.SetClientKeyAlias(ctx, "default", input.Fingerprint, input.Alias, input.Version)
+			if errors.Is(err, repository.ErrClientKeyAliasVersionConflict) {
+				return SettingsUpdateOutput{}, errors.New("resource_conflict")
+			}
+			if errors.Is(err, repository.ErrClientKeyAliasInvalid) {
+				return SettingsUpdateOutput{}, invalidParameters{err.Error()}
+			}
 			return SettingsUpdateOutput{Setting: "client_key_alias", IsUpdated: err == nil, ClientKeyAlias: &updated}, err
 
 		case "provider_display_name":
@@ -641,10 +647,11 @@ type QuotaMutateInput struct {
 }
 
 type QuotaMutateOutput struct {
-	Action     string              `json:"action"`
-	IsUpdated  bool                `json:"is_updated"`
-	WarmupRun  *warmup.RunResponse `json:"warmup_run,omitempty"`
-	TasksCount int                 `json:"tasks_count,omitempty"`
+	Action          string              `json:"action"`
+	IsUpdated       bool                `json:"is_updated"`
+	WarmupRun       *warmup.RunResponse `json:"warmup_run,omitempty"`
+	TasksCount      int                 `json:"tasks_count,omitempty"`
+	CooldownCleared *bool               `json:"cooldown_cleared,omitempty" jsonschema:"For clear_cooldown / redeem_credit. False after redeem_credit means the credit is spent and clear_cooldown is still needed; do not redeem again"`
 }
 
 func (s *Service) warmupTaskRevision(ctx context.Context, id string) (string, error) {
@@ -742,15 +749,15 @@ func (s *Service) registerQuotaMutate(registry *capability.Registry) error {
 			if s.ActOnQuota == nil || input.Credential == nil {
 				return QuotaMutateOutput{}, errors.New("capability_unavailable")
 			}
-			err := s.ActOnQuota(ctx, *input.Credential, "clear", revision)
-			return QuotaMutateOutput{Action: "clear_cooldown", IsUpdated: err == nil}, err
+			isCleared, err := s.ActOnQuota(ctx, *input.Credential, "clear", revision)
+			return QuotaMutateOutput{Action: "clear_cooldown", IsUpdated: err == nil, CooldownCleared: &isCleared}, err
 
 		case "redeem_credit":
 			if s.ActOnQuota == nil || input.Credential == nil {
 				return QuotaMutateOutput{}, errors.New("capability_unavailable")
 			}
-			err := s.ActOnQuota(ctx, *input.Credential, "redeem", revision)
-			return QuotaMutateOutput{Action: "redeem_credit", IsUpdated: err == nil}, err
+			isCleared, err := s.ActOnQuota(ctx, *input.Credential, "redeem", revision)
+			return QuotaMutateOutput{Action: "redeem_credit", IsUpdated: err == nil, CooldownCleared: &isCleared}, err
 
 		case "warmup_save":
 			if s.SaveWarmupTask == nil || input.WarmupTask == nil {

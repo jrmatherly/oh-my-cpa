@@ -145,6 +145,8 @@ function Outcome({ operation }: { operation: Operation }) {
   // "May have been applied" leads an uncertain outcome even when it carries its own detail, so
   // the operator checks the target before asking for the change again.
   const isUncertain = result.status === 'uncertain';
+  // The credit is spent, but clearing the gateway cooldown failed.
+  const hasKeptCooldown = result.status === 'success' && (result.data as { cooldown_cleared?: boolean } | undefined)?.cooldown_cleared === false;
   return (
     <footer className={styles['outcome']} data-testid="agent-authorize-outcome" data-status={result.status}>
       <StatusLabel tone={workspaceStatusTone(tone)}>{t(callStatusKey({ name: operation.capability, result }))}</StatusLabel>
@@ -154,6 +156,9 @@ function Outcome({ operation }: { operation: Operation }) {
           {isUncertain && result.detail && <span>{result.detail}</span>}
           <code>{formatErrorCode({ code: result.code })}</code>
         </div>
+      )}
+      {hasKeptCooldown && (
+        <div className={agentStyles['failure']} data-tone="warning"><span>{t('quota.redeem_cooldown_warning')}</span></div>
       )}
     </footer>
   );

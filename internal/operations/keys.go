@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/oh-my-cpa/oh-my-cpa/internal/capability"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/security"
 )
 
@@ -72,11 +73,11 @@ func (s *Service) CreateKey(ctx context.Context, secret, revision string) (int, 
 	}
 	for _, key := range keys {
 		if key == secret {
-			return 0, errors.New("resource_conflict")
+			return 0, &capability.RefusedError{Err: errors.New("resource_conflict"), Detail: "this client key already exists"}
 		}
 	}
 	if err = client.UpdateClientAPIKeys(ctx, append(keys, secret)); err != nil {
-		return 0, configWriteOutcome(err)
+		return 0, ConfigWriteOutcome(err)
 	}
 	return len(keys), nil
 }
@@ -158,7 +159,7 @@ func (s *Service) DeleteKey(ctx context.Context, index int, fingerprint, revisio
 	kept, placeholder := KeepGatewayClosed(append(keys[:index:index], keys[index+1:]...))
 	s.NamePlaceholder(ctx, placeholder)
 	if err = client.UpdateClientAPIKeys(ctx, kept); err != nil {
-		return configWriteOutcome(err)
+		return ConfigWriteOutcome(err)
 	}
 	return nil
 }
