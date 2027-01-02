@@ -192,6 +192,14 @@ export const DOCS_SECTIONS = [
         },
       },
       {
+        slug: 'provider-terms',
+        source: { en: 'docs/operate/provider-terms.md' },
+        title: { en: 'Provider terms' },
+        description: {
+          en: 'The provider rules to check before other people use your accounts and API keys.',
+        },
+      },
+      {
         slug: 'time-zone',
         source: { en: 'docs/operate/time-zone.md' },
         title: { en: 'Time zone' },

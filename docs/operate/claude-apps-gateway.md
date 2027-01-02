@@ -31,6 +31,8 @@ reads the identity that the gateway sends. The console links it to the person at
 - **Keep CPA's plugin folder on a volume.** In CPA's container it is `/CLIProxyAPI/plugins`, and the
   full Compose file of Oh My CPA mounts it. Without a volume, the plugin is gone after the next update
   of CPA, and CPA refuses every request from the gateway.
+- **Check the [terms of each provider](provider-terms.md)** whose account or key will serve the
+  gateway's people. An account sign-in is usually for one person.
 - **Check that CPA has at least one client key**, on the **Key Management** page. Without one, CPA
   lets everybody in whenever the plugin is off.
 
