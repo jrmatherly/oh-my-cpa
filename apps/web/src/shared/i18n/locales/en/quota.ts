@@ -47,7 +47,7 @@ export default {
   'quota.redeem_error_selected_unavailable': 'The selected reset credit is expired or already spent; no credit was spent',
   'quota.redeem_error_nothing_to_reset': 'No quota window can be reset right now; no credit was spent',
   'quota.redeem_unconfirmed_warning': 'The reset was not confirmed, so the credit may be spent. Refresh the quota and check the remaining credits before you try again.',
-  'quota.redeem_cooldown_warning': 'Quota reset, but the gateway cooldown could not be cleared. Use Clear cooldown on this credential; do not redeem another reset credit.',
+  'quota.redeem_cooldown_warning': 'Quota reset, but clearing the cooldown did not finish. Use Clear cooldown on this credential; do not redeem another reset credit.',
   'quota.credential_disabled': 'Credential disabled in CPA',
   'quota.reading_failed': 'The reading could not be fetched',
   'quota.low_quota_hint': 'Quota is running low',

@@ -467,12 +467,12 @@ func (h *Handler) patchRouting(writer http.ResponseWriter, request *http.Request
 func writeRoutingError(writer http.ResponseWriter, err error) {
 	var detailed interface{ FailureDetail() string }
 	switch {
+	case errors.Is(err, operations.ErrRoutingNoChanges):
+		writeJSON(writer, http.StatusBadRequest, map[string]string{"error": "the plan matches the current routing", "code": "routing_no_changes"})
 	case errors.As(err, &detailed):
 		writeJSON(writer, http.StatusBadRequest, map[string]string{"error": detailed.FailureDetail(), "code": "invalid_parameters"})
 	case errors.Is(err, operations.ErrRoutingConflict):
 		writeJSON(writer, http.StatusConflict, map[string]string{"error": "the routing board changed; reload and arrange again", "code": "routing_conflict"})
-	case errors.Is(err, operations.ErrRoutingNoChanges):
-		writeJSON(writer, http.StatusBadRequest, map[string]string{"error": "the plan matches the current routing", "code": "routing_no_changes"})
 	case errors.Is(err, management.ErrInvalidConfigChange):
 		writeJSON(writer, http.StatusBadRequest, map[string]string{"error": err.Error(), "code": "config_invalid_change"})
 	default:

@@ -62,8 +62,8 @@ func TestRoutingApplyPreviewsAndAppliesThePreparedPlan(t *testing.T) {
 	if _, err := executor.Invoke(ctx, principal, "routing_mutate", plan("stale", 10), ""); capability.ErrorCode(err) != "resource_conflict" {
 		t.Fatalf("stale plan: %v", err)
 	}
-	if _, err := executor.Invoke(ctx, principal, "routing_mutate", plan(board.Revision, 0), ""); capability.ErrorCode(err) != "invalid_parameters" {
-		t.Fatalf("no-op plan: %v", err)
+	if result, err := executor.Invoke(ctx, principal, "routing_mutate", plan(board.Revision, 0), ""); err != nil || result.Code != "invalid_parameters" || !strings.Contains(result.Detail, "matches the current routing") {
+		t.Fatalf("no-op plan: %+v %v", result, err)
 	}
 
 	// Effective runtime-only edits must be refused before asking for approval.

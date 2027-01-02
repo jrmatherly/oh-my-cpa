@@ -241,10 +241,20 @@ func refuseAgentWrite(err error, detail string) error {
 	return err
 }
 
+// partialCooldownError keeps the advice of a clear that reached CPA but not the console's own record.
+type partialCooldownError struct{ detail string }
+
+func (e partialCooldownError) Error() string         { return "provider_commit_partial" }
+func (e partialCooldownError) FailureDetail() string { return e.detail }
+
 // mapAgentCooldownError can read a 4xx of CPA as a refusal, because the reset is a single request.
 func mapAgentCooldownError(err error) error {
 	if operations.IsCredentialStatusRejected(err) {
 		return refuseAgentWrite(err, operations.RefusalReason(err)+", so the cooldown was not cleared")
+	}
+	var partial *providerPartialCommitError
+	if errors.As(err, &partial) {
+		return partialCooldownError{detail: partial.err.Error()}
 	}
 	return mapAgentProviderError(err)
 }
