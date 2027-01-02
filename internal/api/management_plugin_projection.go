@@ -639,8 +639,9 @@ func isTrustedPluginPublisher(sourceURL, repositoryURL string) bool {
 }
 
 // trustedPluginRegistry accepts the main branch alone: GitHub also serves the files of
-// anybody's pull request and the commits of any fork under the publisher's address.
-var trustedPluginRegistry = regexp.MustCompile(`^https://raw\.githubusercontent\.com/` + trustedPluginOwner + `/[\w.-]+/(refs/heads/)?main/registry\.json$`)
+// anybody's pull request and the commits of any fork under the publisher's address. The
+// repository cannot start with a dot, because `..` leads to another account.
+var trustedPluginRegistry = regexp.MustCompile(`^https://raw\.githubusercontent\.com/` + trustedPluginOwner + `/[\w-][\w.-]*/(refs/heads/)?main/registry\.json$`)
 
 // isGitHubRepositoryOf reports whether a repository URL names a repository of owner on
 // GitHub, read from the parsed path rather than as a prefix.
