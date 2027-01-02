@@ -52,8 +52,8 @@ You need the Admin role in the console.
    https://raw.githubusercontent.com/jrmatherly/cpa-gateway-identity/main/registry.json
    ```
 
-3. Install **Gateway identity** from the **Plugin Store**. The console asks you to type
-   `gateway-identity`, because the plugin comes from a third-party source.
+3. Install **Gateway identity** from the **Plugin Store**, where it shows as **Trusted**. Console
+   v1.16.0 and older call it a third-party plugin and ask you to type `gateway-identity`.
 4. In **Plugin Management**, press **Configure** on the plugin, enter the secret under `secret`, and
    save. The plugin is already on after the install.
 5. Give the gateway the same secret in its environment, here as `CPA_GATEWAY_TOKEN`, and add CPA as

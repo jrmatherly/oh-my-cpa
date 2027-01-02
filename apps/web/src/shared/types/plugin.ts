@@ -173,6 +173,8 @@ export interface StorePluginItem {
   is_omc: boolean;
   /** The entry's repository is in Oh My CPA's own organization; decided by the server. */
   is_omc_repository: boolean;
+  /** This console's own publisher both lists the entry and holds its code. */
+  is_trusted_publisher: boolean;
   auth_required: boolean;
   auth_configured: boolean;
   installed: boolean;

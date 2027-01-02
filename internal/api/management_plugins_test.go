@@ -515,7 +515,7 @@ func TestPluginsLifecycle(t *testing.T) {
 	assertDeclaredKeys(t, "store plugin", official, []string{
 		"store_id", "source_id", "source_name", "id", "name", "description", "author", "version",
 		"repository_url", "homepage", "license", "tags", "locales", "logo", "install_type", "platforms",
-		"is_official", "is_official_repository", "is_omc", "is_omc_repository", "auth_required", "auth_configured", "installed", "installed_version",
+		"is_official", "is_official_repository", "is_omc", "is_omc_repository", "is_trusted_publisher", "auth_required", "auth_configured", "installed", "installed_version",
 		"install_source_status", "effective_enabled", "update_available",
 	})
 	locales, _ := official["locales"].(map[string]any)
@@ -963,6 +963,34 @@ func TestOfficialPluginRepositoryIsReadFromTheParsedPath(t *testing.T) {
 	} {
 		if got := isOfficialPluginRepository(scenario.repository); got != scenario.want {
 			t.Errorf("isOfficialPluginRepository(%q) = %v, want %v", scenario.repository, got, scenario.want)
+		}
+	}
+	// This console's publisher is trusted only where it is both the registry and the repository.
+	const registry, repository = "https://raw.githubusercontent.com/jrmatherly/cpa-gateway-identity/main/registry.json", "https://github.com/jrmatherly/cpa-gateway-identity"
+	for _, scenario := range []struct {
+		source, repository string
+		want               bool
+	}{
+		{registry, repository, true},
+		{"https://raw.githubusercontent.com/jrmatherly/cpa-gateway-identity/refs/heads/main/registry.json", repository, true},
+		{"https://raw.githubusercontent.com/jrmatherly/cpa-gateway-identity/refs/pull/1/head/registry.json", repository, false},
+		{"https://raw.githubusercontent.com/jrmatherly/cpa-gateway-identity/55dd08a0000000000000000000000000000000aa/registry.json", repository, false},
+		{"https://raw.githubusercontent.com/jrmatherly/cpa-gateway-identity/main/other/registry.json", repository, false},
+		{"https://raw.githubusercontent.com/jrmatherly/../refs/heads/main/registry.json", repository, false},
+		{"https://raw.githubusercontent.com/jrmatherly/../main/registry.json", repository, false},
+		{"https://raw.githubusercontent.com/jrmatherly/cpa-gateway-identity/refs/heads/dev/registry.json", repository, false},
+		{registry + "/../../../../someone-else/plugins/main/registry.json", repository, false},
+		{"https://mirror.example/?u=" + registry, repository, false},
+		{"https://mirror.example/registry.json", repository, false},
+		{"https://raw.githubusercontent.com/someone-else/plugins/main/registry.json", repository, false},
+		{"https://raw.githubusercontent.com/jrmatherly/../someone-else/main/registry.json", repository, false},
+		{"", repository, false},
+		{registry, "jrmatherly/cpa-gateway-identity", true},
+		{registry, "https://github.com/someone-else/plugin", false},
+	} {
+		entry := projectStorePlugin(management.StorePluginItem{SourceURL: scenario.source, Repository: scenario.repository})
+		if entry.IsTrustedPublisher != scenario.want {
+			t.Errorf("source %q, repository %q: trusted = %v, want %v", scenario.source, scenario.repository, entry.IsTrustedPublisher, scenario.want)
 		}
 	}
 	// Oh My CPA's own plugins are read by the same rule against its own organization.

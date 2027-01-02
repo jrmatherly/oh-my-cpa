@@ -152,14 +152,16 @@ export function isStoreInstallBlocked(entry: StorePluginItem): 'auth' | undefine
  *
  * Both default registries are catalogues as well as publishers: OMC-Community's lists
  * the plugins maintained under its GitHub organization beside external community plugins it
- * curates, and CPA's lists community authors' repositories beside the vendor's. Only a
- * default registry naming its own publisher's code reads as that publisher's plugin.
+ * curates, and CPA's lists community authors' repositories beside the vendor's.
+ * Of their entries, only those holding the registry's own publisher's code read as that
+ * publisher's plugin. `trusted` is this console's own publisher, from a registry the operator
+ * added; the server has already checked both facts for it.
  */
-export type StorePluginOrigin = 'omc' | 'omc-community' | 'official' | 'official-source' | 'third-party';
+export type StorePluginOrigin = 'omc' | 'omc-community' | 'official' | 'official-source' | 'trusted' | 'third-party';
 
 export function storePluginOrigin(entry: StorePluginItem): StorePluginOrigin {
   if (entry.is_omc) return entry.is_omc_repository ? 'omc' : 'omc-community';
-  if (!entry.is_official) return 'third-party';
+  if (!entry.is_official) return entry.is_trusted_publisher ? 'trusted' : 'third-party';
   return entry.is_official_repository ? 'official' : 'official-source';
 }
 
@@ -195,6 +197,7 @@ export const STORE_INSTALL_WARNINGS: Record<StorePluginOrigin, StoreInstallWarni
   'omc-community': { title: 'plugin.omc_community_plugin_title', description: 'plugin.omc_community_plugin_desc' },
   official: undefined,
   'official-source': { title: 'plugin.official_source_plugin_title', description: 'plugin.official_source_plugin_desc' },
+  trusted: undefined,
   'third-party': { title: 'plugin.third_party_title', description: 'plugin.third_party_desc' },
 };
 

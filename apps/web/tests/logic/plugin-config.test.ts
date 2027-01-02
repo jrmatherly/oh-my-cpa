@@ -175,7 +175,7 @@ test('plugin config', () => {
   function entry(overrides: Partial<StorePluginItem>): StorePluginItem {
     return {
       store_id: 'official/x', source_id: 'official', source_name: 'official', id: 'x', name: 'X', tags: [], platforms: [],
-      is_official: true, is_official_repository: true, is_omc: false, is_omc_repository: false, auth_required: false, auth_configured: false, installed: false, effective_enabled: false,
+      is_official: true, is_official_repository: true, is_omc: false, is_omc_repository: false, is_trusted_publisher: false, auth_required: false, auth_configured: false, installed: false, effective_enabled: false,
       update_available: false, ...overrides,
     };
   }
@@ -272,18 +272,20 @@ test('plugin config', () => {
       entry({ is_official: false, is_official_repository: false }),
       entry({ is_official: false, is_omc: true, is_omc_repository: true }),
       entry({ is_official: false, is_omc: true }),
+      entry({ is_official: false, is_official_repository: false, is_trusted_publisher: true }),
     ].map(storePluginOrigin),
-    ['official', 'official-source', 'third-party', 'third-party', 'omc', 'omc-community'],
+    ['official', 'official-source', 'third-party', 'third-party', 'omc', 'omc-community', 'trusted'],
   );
-  // Only a first-party registry's own publisher's code installs without an acknowledgement;
+  // Only a first-party or trusted publisher's own code installs without an acknowledgement;
   // every other origin's warning block is what the operator types into.
   assert.deepEqual(
-    (['omc', 'omc-community', 'official', 'official-source', 'third-party'] as const).map((origin) => STORE_INSTALL_WARNINGS[origin]?.title ?? null),
+    (['omc', 'omc-community', 'official', 'official-source', 'trusted', 'third-party'] as const).map((origin) => STORE_INSTALL_WARNINGS[origin]?.title ?? null),
     [
       null,
       'plugin.omc_community_plugin_title',
       null,
       'plugin.official_source_plugin_title',
+      null,
       'plugin.third_party_title',
     ],
   );

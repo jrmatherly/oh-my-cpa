@@ -20,7 +20,7 @@ const entry: StorePluginItem = {
   id: 'stable-plugin', name: 'Base name', description: 'Base description', author: 'Base author',
   homepage: 'https://publisher.example', repository_url: 'https://github.com/publisher/stable-plugin',
   license: 'MIT', tags: ['base-tag'], platforms: ['linux/arm64'], version: '1.2.3',
-  is_official: false, is_official_repository: false, is_omc: false, is_omc_repository: false,
+  is_official: false, is_official_repository: false, is_omc: false, is_omc_repository: false, is_trusted_publisher: false,
   auth_required: false, auth_configured: false, installed: false, effective_enabled: false, update_available: false,
 };
 const store: PluginStoreResponse = { plugins_enabled: true, plugins_dir: 'plugins', sources: [], source_errors: [], plugins: [entry], total: 1 };

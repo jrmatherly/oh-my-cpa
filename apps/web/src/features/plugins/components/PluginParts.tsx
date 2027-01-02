@@ -79,7 +79,7 @@ export function formatPluginVersion(version: string | undefined): string {
 }
 
 /**
- * Where a listed plugin comes from, as one mark. Its five states keep two facts apart that
+ * Where a listed plugin comes from, as one mark. Its six states keep two facts apart that
  * the operator would otherwise have to infer: which registry listed the entry, and whether
  * that registry's publisher maintains the code. `official-source` and `omc-community` are
  * the cases that otherwise read as first-party - a first-party catalogue, a community
@@ -119,6 +119,8 @@ export function PluginOriginBadge({ origin, isCompact = false }: { origin: Store
       return <Tag size="small" tone="success" icon={<SafetyCertificateOutlined />} data-plugin-origin={origin}>{t('plugin.badge_official')}</Tag>;
     case 'official-source':
       return <Tag size="small" icon={<InfoCircleOutlined />} data-plugin-origin={origin}>{t('plugin.badge_official_source')}</Tag>;
+    case 'trusted':
+      return <Tag size="small" tone="success" icon={<SafetyCertificateOutlined />} data-plugin-origin={origin}>{t('plugin.badge_trusted')}</Tag>;
     default:
       return <Tag size="small" tone="warn" icon={<WarningOutlined />} data-plugin-origin={origin}>{t('plugin.badge_third_party')}</Tag>;
   }
