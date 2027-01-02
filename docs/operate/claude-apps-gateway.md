@@ -94,16 +94,22 @@ under **Raw fields**:
 ### If the gateway already uses one of CPA's client keys
 
 While the gateway sends both, the client key wins. So a wrong secret shows only after the key is gone,
-unless you test it first. In this order no request is refused on the way:
+unless you test it first. If both sides have the same secret, no request is refused in this order:
 
 1. Follow steps 1 to 4 above. Requests still count for the key.
 2. Give the gateway the secret, and add `forward_user_identity` and `headers` from step 5 to **CPA's
    upstream only**. Another provider would get the secret and the emails. **Leave `api_key` as it
-   is**, and restart the gateway. Send a message: it works, and its access path is still
-   `config-inline`.
-3. Test the secret without the key, from a machine that reaches CPA, with the value that the gateway
-   has. The answer must be `200`. With `401`, the plugin is off, or the secret is wrong or too short:
-   do not go on.
+   is**, and restart the gateway. Send a message with a model for which CPA is the first upstream: it
+   works, and its access path is still `config-inline`.
+3. Test the secret without the key, from a machine that reaches CPA. First run this, paste the value
+   that the gateway has, and press Enter. Nothing shows while you paste:
+
+   ```bash
+   read -rs CPA_GATEWAY_TOKEN
+   ```
+
+   Then run this. The answer must be `200`. With `401`, the plugin is off, or the secret is wrong or
+   too short: do not go on.
 
    ```bash
    curl -s -o /dev/null -w '%{http_code}\n' http://cpa:8317/v1/models \
@@ -112,14 +118,18 @@ unless you test it first. In this order no request is refused on the way:
    ```
 
 4. If only the gateway uses this client key, delete it on the **Key Management** page, and in any
-   template that writes CPA's configuration. If something else uses it too, keep it, set the gateway's
-   `api_key` to `not-a-cpa-client-key`, and restart the gateway.
-5. Send a message. Its access path is now `plugin:gateway-identity:gateway`, and it counts for the
-   person.
+   template that writes CPA's configuration. If the template then has no client key left, put a new
+   random one there, or CPA lets everybody in whenever the plugin is off. If something else uses the
+   key too, keep it, set the gateway's `api_key` to `not-a-cpa-client-key`, and restart the gateway.
+5. Send a message again. Its access path is now `plugin:gateway-identity:gateway`, and it counts for
+   the person. If it fails, or **Request Records** does not show it, go back at once. Then compare the
+   secret in the gateway's environment with the plugin's, because step 3 does not test what the
+   gateway itself sends.
 
-To go back, let the gateway's `api_key` be a client key of CPA again, and requests count for the key
-at once. Do this **before** you take the two settings out of the gateway or turn the plugin off.
-Otherwise CPA refuses every request from the gateway.
+To go back, add the deleted key again with the same value, on the **Key Management** page and in the
+template. Requests then count for the key at once. If you changed `api_key` instead, put the client
+key back there and restart the gateway. Go back **before** you take the two settings out of the
+gateway or turn the plugin off. Otherwise CPA refuses every request from the gateway.
 
 ## Who sees what
 
