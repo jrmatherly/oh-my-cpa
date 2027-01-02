@@ -972,6 +972,10 @@ func TestOfficialPluginRepositoryIsReadFromTheParsedPath(t *testing.T) {
 		want               bool
 	}{
 		{registry, repository, true},
+		{"https://raw.githubusercontent.com/jrmatherly/cpa-gateway-identity/refs/heads/main/registry.json", repository, true},
+		{"https://raw.githubusercontent.com/jrmatherly/cpa-gateway-identity/refs/pull/1/head/registry.json", repository, false},
+		{"https://raw.githubusercontent.com/jrmatherly/cpa-gateway-identity/55dd08a0000000000000000000000000000000aa/registry.json", repository, false},
+		{"https://raw.githubusercontent.com/jrmatherly/cpa-gateway-identity/main/other/registry.json", repository, false},
 		{"https://mirror.example/registry.json", repository, false},
 		{"https://raw.githubusercontent.com/someone-else/plugins/main/registry.json", repository, false},
 		{"https://raw.githubusercontent.com/jrmatherly/../someone-else/main/registry.json", repository, false},

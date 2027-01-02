@@ -49,10 +49,8 @@ const (
 	// omcPluginOwner is the GitHub organization that maintains OMC-Community plugins.
 	// Its registry also lists external community authors' plugins, which stay in their own accounts.
 	omcPluginOwner = "omc-community"
-	// trustedPluginOwner is the GitHub account that publishes this console and its own
-	// plugins, and pluginRegistryHost the host that serves their registries.
+	// trustedPluginOwner is the GitHub account that publishes this console and its own plugins.
 	trustedPluginOwner = "jrmatherly"
-	pluginRegistryHost = "raw.githubusercontent.com"
 	// pluginDefaultLimit bounds a declared default. The editor only shows it as the
 	// value an unset key falls back to, so an oversized one is dropped, not cut.
 	pluginDefaultLimit = 2048
@@ -636,19 +634,19 @@ func isOfficialPluginRepository(repositoryURL string) bool {
 // and holds its code. Any registry can name the publisher's repository and then point its
 // install somewhere else, so the repository alone proves nothing.
 func isTrustedPluginPublisher(sourceURL, repositoryURL string) bool {
-	return isOwnedPathOn(sourceURL, pluginRegistryHost, trustedPluginOwner) &&
+	return trustedPluginRegistry.MatchString(strings.TrimSpace(sourceURL)) &&
 		isGitHubRepositoryOf(repositoryURL, trustedPluginOwner)
 }
+
+// trustedPluginRegistry accepts the main branch alone: GitHub also serves the files of
+// anybody's pull request and the commits of any fork under the publisher's address.
+var trustedPluginRegistry = regexp.MustCompile(`^https://raw\.githubusercontent\.com/` + trustedPluginOwner + `/[\w.-]+/(refs/heads/)?main/registry\.json$`)
 
 // isGitHubRepositoryOf reports whether a repository URL names a repository of owner on
 // GitHub, read from the parsed path rather than as a prefix.
 func isGitHubRepositoryOf(repositoryURL, owner string) bool {
-	return isOwnedPathOn(repositoryURL, officialPluginRepositoryHost, owner)
-}
-
-func isOwnedPathOn(rawURL, host, owner string) bool {
-	parsed, err := url.Parse(strings.TrimSpace(rawURL))
-	if err != nil || !strings.EqualFold(parsed.Scheme, "https") || !strings.EqualFold(parsed.Hostname(), host) {
+	parsed, err := url.Parse(strings.TrimSpace(repositoryURL))
+	if err != nil || !strings.EqualFold(parsed.Scheme, "https") || !strings.EqualFold(parsed.Hostname(), officialPluginRepositoryHost) {
 		return false
 	}
 	segments := strings.Split(strings.Trim(parsed.Path, "/"), "/")
