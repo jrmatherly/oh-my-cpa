@@ -451,16 +451,31 @@ func projectPluginConfigFields(fields []management.PluginConfigField) []PluginCo
 	return result
 }
 
+// githubBranchSource reads the repository from the address of a file on one of its
+// branches. GitHub serves anybody's pull request and the commits of any fork under the
+// repository's address too, so any other reference names nobody: `refs/pull/1/head`, a
+// commit, or a bare name that could be one. Dot segments would lead elsewhere.
+var githubBranchSource = regexp.MustCompile(`^https://raw\.githubusercontent\.com/([\w-]+/[\w-][\w.-]*)/(?:main|master|refs/heads/[\w-][\w.-]*)(?:/[\w-][\w.-]*)+$`)
+
+// pluginSourceName names a registry for the reader. CPA names a custom one after its
+// URL's host, which is the same for every registry on GitHub. Its built-in registry is
+// on GitHub too and keeps the name that CPA gives it.
+func pluginSourceName(id, name, sourceURL string) string {
+	if isOMCPluginStoreURL(sourceURL) {
+		return pluginregistry.OMCSourceName
+	}
+	if match := githubBranchSource.FindStringSubmatch(strings.TrimSpace(sourceURL)); match != nil && !isOfficialStoreSource(id) {
+		return boundedText(match[1], pluginTextLimit)
+	}
+	return boundedText(name, pluginTextLimit)
+}
+
 func projectPluginStoreSources(sources []management.PluginStoreSource) []PluginStoreSourceDTO {
 	result := make([]PluginStoreSourceDTO, 0, len(sources))
 	for _, source := range sources {
-		name := boundedText(source.Name, pluginTextLimit)
-		if isOMCPluginStoreURL(source.URL) {
-			name = pluginregistry.OMCSourceName
-		}
 		result = append(result, PluginStoreSourceDTO{
 			ID:         boundedText(source.ID, pluginTextLimit),
-			Name:       name,
+			Name:       pluginSourceName(source.ID, source.Name, source.URL),
 			URL:        boundedText(source.URL, pluginTextLimit),
 			IsOfficial: strings.EqualFold(strings.TrimSpace(source.ID), officialPluginSourceID),
 			IsOMC:      isOMCPluginStoreURL(source.URL),
@@ -472,13 +487,9 @@ func projectPluginStoreSources(sources []management.PluginStoreSource) []PluginS
 func projectPluginStoreSourceErrors(sourceErrors []management.PluginStoreSourceError) []PluginStoreSourceErrorDTO {
 	result := make([]PluginStoreSourceErrorDTO, 0, len(sourceErrors))
 	for _, sourceError := range sourceErrors {
-		name := boundedText(sourceError.SourceName, pluginTextLimit)
-		if isOMCPluginStoreURL(sourceError.SourceURL) {
-			name = pluginregistry.OMCSourceName
-		}
 		result = append(result, PluginStoreSourceErrorDTO{
 			SourceID:   boundedText(sourceError.SourceID, pluginTextLimit),
-			SourceName: name,
+			SourceName: pluginSourceName(sourceError.SourceID, sourceError.SourceName, sourceError.SourceURL),
 			SourceURL:  boundedText(sourceError.SourceURL, pluginTextLimit),
 			Message:    boundedText(sourceError.Message, pluginTextLimit),
 		})
@@ -512,12 +523,6 @@ func projectStorePlugins(plugins []management.StorePluginItem, isDemoMode bool) 
 
 func projectStorePlugin(plugin management.StorePluginItem) StorePluginItemDTO {
 	isOMC := isOMCPluginStoreURL(plugin.SourceURL)
-	sourceName := boundedText(plugin.SourceName, pluginTextLimit)
-	if isOMC {
-		// CPA names a custom source after its URL's host; the managed registry is
-		// named after the project that publishes it.
-		sourceName = pluginregistry.OMCSourceName
-	}
 	repositoryURL := pluginRepositoryURL(plugin.Repository)
 	platforms := make([]string, 0, len(plugin.Platforms))
 	for _, platform := range plugin.Platforms {
@@ -532,7 +537,7 @@ func projectStorePlugin(plugin management.StorePluginItem) StorePluginItemDTO {
 	return StorePluginItemDTO{
 		StoreID:              boundedText(plugin.StoreID, pluginTextLimit),
 		SourceID:             boundedText(plugin.SourceID, pluginTextLimit),
-		SourceName:           sourceName,
+		SourceName:           pluginSourceName(plugin.SourceID, plugin.SourceName, plugin.SourceURL),
 		ID:                   boundedText(plugin.ID, pluginTextLimit),
 		Name:                 boundedText(plugin.Name, pluginTextLimit),
 		Description:          boundedText(plugin.Description, pluginTextLimit),

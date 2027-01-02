@@ -993,6 +993,33 @@ func TestOfficialPluginRepositoryIsReadFromTheParsedPath(t *testing.T) {
 			t.Errorf("source %q, repository %q: trusted = %v, want %v", scenario.source, scenario.repository, entry.IsTrustedPublisher, scenario.want)
 		}
 	}
+	// A registry on GitHub is named after its repository only where its address names a branch.
+	// Anybody can put a file under the other addresses by opening a pull request or a fork.
+	const host, raw = "raw.githubusercontent.com", "https://raw.githubusercontent.com/"
+	for source, want := range map[string]string{
+		registry: "jrmatherly/cpa-gateway-identity",
+		raw + "someone-else/my.plugins/refs/heads/dev/sub/registry.json":                  "someone-else/my.plugins",
+		raw + "someone-else/plugins/master/registry.json":                                 "someone-else/plugins",
+		raw + "omc-community/omc-plugins/main/registry.json":                              pluginregistry.OMCSourceName,
+		raw + "jrmatherly/plugins/refs/pull/1/head/registry.json":                         host,
+		raw + "jrmatherly/plugins/55dd08a0000000000000000000000000000000aa/registry.json": host,
+		raw + "jrmatherly/plugins/55dd08a/registry.json":                                  host,
+		raw + "jrmatherly/plugins/main/../../../someone-else/plugins/main/registry.json":  host,
+		raw + "jrmatherly/../someone-else/main/registry.json":                             host,
+		raw + "jrmatherly/plugins/main/%2e%2e/registry.json":                              host,
+		"https://mirror.example/?u=" + registry:                                           host,
+	} {
+		sources := projectPluginStoreSources([]management.PluginStoreSource{{Name: host, URL: source}})
+		failures := projectPluginStoreSourceErrors([]management.PluginStoreSourceError{{SourceName: host, SourceURL: source}})
+		entry := projectStorePlugin(management.StorePluginItem{SourceName: host, SourceURL: source})
+		if sources[0].Name != want || failures[0].SourceName != want || entry.SourceName != want {
+			t.Errorf("source %q is named %q, %q and %q, want %q", source, sources[0].Name, failures[0].SourceName, entry.SourceName, want)
+		}
+	}
+	builtIn := projectPluginStoreSources([]management.PluginStoreSource{{ID: "official", Name: "Official", URL: raw + "router-for-me/CLIProxyAPI-Plugins-Store/main/registry.json"}})
+	if builtIn[0].Name != "Official" {
+		t.Errorf("CPA's built-in registry is named %q", builtIn[0].Name)
+	}
 	// Oh My CPA's own plugins are read by the same rule against its own organization.
 	for repository, want := range map[string]bool{
 		"https://github.com/omc-community/omc-zcode-oauth":          true,
