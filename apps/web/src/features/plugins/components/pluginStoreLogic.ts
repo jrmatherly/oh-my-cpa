@@ -152,9 +152,10 @@ export function isStoreInstallBlocked(entry: StorePluginItem): 'auth' | undefine
  *
  * Both default registries are catalogues as well as publishers: OMC-Community's lists
  * the plugins maintained under its GitHub organization beside external community plugins it
- * curates, and CPA's lists community authors' repositories beside the vendor's. Only a
- * default registry naming its own publisher's code reads as that publisher's plugin.
- * `trusted` is this console's own publisher, from a registry the operator added.
+ * curates, and CPA's lists community authors' repositories beside the vendor's.
+ * Of their entries, only those holding the registry's own publisher's code read as that
+ * publisher's plugin. `trusted` is this console's own publisher, from a registry the operator
+ * added; the server has already checked both facts for it.
  */
 export type StorePluginOrigin = 'omc' | 'omc-community' | 'official' | 'official-source' | 'trusted' | 'third-party';
 

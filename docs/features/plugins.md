@@ -10,9 +10,9 @@ community code, so the console names each entry by who listed it and who maintai
 repository: plugins published directly under a default registry's own GitHub organization
 (`omc-community` for the OMC-Community registry, `router-for-me` for CPA's official
 registry) install after one confirmation. So do the plugins of this console's own publisher, which
-show as **Trusted**: the registry must be `registry.json` on the `main` branch of a repository of the
-GitHub account `jrmatherly`, and the code repository must belong to that account. Every other entry requires typing the plugin ID to confirm running code inside the
-gateway.
+show as **Trusted**: the registry must be `registry.json` on the `main` branch of a repository of
+the GitHub account `jrmatherly`, and the code repository must belong to that account. Every other
+entry requires typing the plugin ID to confirm running code inside the gateway.
 
 ## Plugin pages
 
