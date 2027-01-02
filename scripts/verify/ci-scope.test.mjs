@@ -358,6 +358,16 @@ test('workflow policy rejects ci.yml labeled triggers and bare always() gate job
   assert.ok(problems.some((line) => line.includes('pull_request.types must not include "labeled"')), problems.join('\n'));
   assert.ok(problems.some((line) => line.includes('must guard against cancellation with !cancelled()')), problems.join('\n'));
 
+  const buildx = { uses: `docker/setup-buildx-action@${'a'.repeat(40)}` };
+  const build = { uses: `docker/build-push-action@${'a'.repeat(40)}` };
+  const imageProblems = (step) => pinningProblems('other.yml', { jobs: { image: { steps: [step] } } }).length;
+  assert.equal(imageProblems(buildx), 1);
+  assert.equal(imageProblems(build), 0);
+  assert.equal(imageProblems({ ...build, with: { sbom: true } }), 1);
+  assert.equal(imageProblems({ ...build, with: { sbom: `generator=scanner:1@sha256:${'b'.repeat(64)}` } }), 0);
+  assert.equal(imageProblems({ ...buildx, with: { 'driver-opts': 'image=moby/buildkit:v1' } }), 1);
+  assert.equal(imageProblems({ ...buildx, with: { 'driver-opts': `image=moby/buildkit:v1@sha256:${'b'.repeat(64)}` } }), 0);
+
   for (const name of ['ci.yml', 'release.yml', 'pr-labeler.yml']) {
     const parsed = YAML.parse(fs.readFileSync(new URL(`../../.github/workflows/${name}`, import.meta.url), 'utf8'));
     assert.deepEqual(pinningProblems(name, parsed), [], name);

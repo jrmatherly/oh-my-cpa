@@ -25,13 +25,13 @@ jobs:
       issues: write # the tracking issue and its label
       pull-requests: write # the draft pull request
     steps:
-      - name: Checkout main with full history
+      - name: 📦 Checkout main with full history
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           ref: main
           fetch-depth: 0
-      - name: List, merge and draft
+      - name: 🔄 List, merge and draft
         env:
           # UPSTREAM_SYNC_TOKEN is optional: with it the draft opens without the repository
           # setting and its CI starts without an approval click.
