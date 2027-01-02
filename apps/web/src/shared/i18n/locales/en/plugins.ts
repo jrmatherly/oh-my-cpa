@@ -35,6 +35,7 @@ export default {
   'plugin.badge_official': 'CPA Official',
   'plugin.badge_official_source': 'CPA Community',
   'plugin.badge_omc': 'OMC-Community',
+  'plugin.badge_trusted': 'Trusted',
   'plugin.badge_third_party': 'Third-party',
   'plugin.badge_update': 'Update available',
   'plugin.badge_installed': 'Installed',

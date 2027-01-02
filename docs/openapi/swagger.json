@@ -23154,6 +23154,9 @@
         "is_omc_repository": {
           "type": "boolean"
         },
+        "is_trusted_publisher": {
+          "type": "boolean"
+        },
         "license": {
           "type": "string"
         },

@@ -9,8 +9,10 @@ managed through **Console Settings → Updates & plugins** or the plugin sources
 community code, so the console names each entry by who listed it and who maintains its
 repository: plugins published directly under a default registry's own GitHub organization
 (`omc-community` for the OMC-Community registry, `router-for-me` for CPA's official
-registry) install after one confirmation; every other entry requires typing the plugin ID
-to confirm running code inside the gateway.
+registry) install after one confirmation. So do the plugins of this console's own publisher, which
+show as **Trusted**: both the registry and the code repository must belong to the GitHub account
+`jrmatherly`. Every other entry requires typing the plugin ID to confirm running code inside the
+gateway.
 
 ## Plugin pages
 

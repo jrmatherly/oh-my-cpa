@@ -49,6 +49,10 @@ const (
 	// omcPluginOwner is the GitHub organization that maintains OMC-Community plugins.
 	// Its registry also lists external community authors' plugins, which stay in their own accounts.
 	omcPluginOwner = "omc-community"
+	// trustedPluginOwner is the GitHub account that publishes this console and its own
+	// plugins, and pluginRegistryHost the host that serves their registries.
+	trustedPluginOwner = "jrmatherly"
+	pluginRegistryHost = "raw.githubusercontent.com"
 	// pluginDefaultLimit bounds a declared default. The editor only shows it as the
 	// value an unset key falls back to, so an oversized one is dropped, not cut.
 	pluginDefaultLimit = 2048
@@ -179,6 +183,7 @@ type StorePluginItemDTO struct {
 	IsOfficialRepository bool                            `json:"is_official_repository"`
 	IsOMC                bool                            `json:"is_omc"`
 	IsOMCRepository      bool                            `json:"is_omc_repository"`
+	IsTrustedPublisher   bool                            `json:"is_trusted_publisher"`
 	AuthRequired         bool                            `json:"auth_required"`
 	AuthConfigured       bool                            `json:"auth_configured"`
 	Installed            bool                            `json:"installed"`
@@ -547,6 +552,7 @@ func projectStorePlugin(plugin management.StorePluginItem) StorePluginItemDTO {
 		IsOfficialRepository: isOfficialPluginRepository(repositoryURL),
 		IsOMC:                isOMC,
 		IsOMCRepository:      isGitHubRepositoryOf(repositoryURL, omcPluginOwner),
+		IsTrustedPublisher:   isTrustedPluginPublisher(plugin.SourceURL, repositoryURL),
 		AuthRequired:         plugin.AuthRequired,
 		AuthConfigured:       plugin.AuthConfigured,
 		Installed:            plugin.Installed,
@@ -626,11 +632,23 @@ func isOfficialPluginRepository(repositoryURL string) bool {
 	return isGitHubRepositoryOf(repositoryURL, officialPluginOwner)
 }
 
+// isTrustedPluginPublisher reports whether this console's own publisher both lists the entry
+// and holds its code. Any registry can name the publisher's repository and then point its
+// install somewhere else, so the repository alone proves nothing.
+func isTrustedPluginPublisher(sourceURL, repositoryURL string) bool {
+	return isOwnedPathOn(sourceURL, pluginRegistryHost, trustedPluginOwner) &&
+		isGitHubRepositoryOf(repositoryURL, trustedPluginOwner)
+}
+
 // isGitHubRepositoryOf reports whether a repository URL names a repository of owner on
 // GitHub, read from the parsed path rather than as a prefix.
 func isGitHubRepositoryOf(repositoryURL, owner string) bool {
-	parsed, err := url.Parse(strings.TrimSpace(repositoryURL))
-	if err != nil || !strings.EqualFold(parsed.Scheme, "https") || !strings.EqualFold(parsed.Hostname(), officialPluginRepositoryHost) {
+	return isOwnedPathOn(repositoryURL, officialPluginRepositoryHost, owner)
+}
+
+func isOwnedPathOn(rawURL, host, owner string) bool {
+	parsed, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || !strings.EqualFold(parsed.Scheme, "https") || !strings.EqualFold(parsed.Hostname(), host) {
 		return false
 	}
 	segments := strings.Split(strings.Trim(parsed.Path, "/"), "/")
