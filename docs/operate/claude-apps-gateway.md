@@ -60,8 +60,10 @@ in place of steps 5 and 6.
    stays, restart CPA.
 4. In **Plugin Management**, press **Configure** on the plugin, enter the secret under `secret`, and
    save. The plugin is already on after the install. To keep the secret out of CPA's configuration,
-   leave `secret` empty, set `GATEWAY_IDENTITY_SECRET` in CPA's environment, and restart CPA. This
-   needs the plugin's v0.2.0 or later.
+   leave `secret` empty, set `GATEWAY_IDENTITY_SECRET` in CPA's environment, and restart CPA. With
+   Docker, add the variable under `environment` of the `cpa` service and recreate the container: a
+   restart keeps the old environment. The plugin does not see a variable from CPA's own `.env` file.
+   This needs the plugin's v0.2.0 or later.
 5. Give the gateway the same secret in its environment, here as `CPA_GATEWAY_TOKEN`, and add CPA as
    its first upstream. A request goes to the first upstream that has the model.
 
@@ -93,8 +95,8 @@ under **Raw fields**:
 | `config-inline` | The gateway's `api_key` is one of CPA's client keys, and the request counts for that key. [Change it over](#if-the-gateway-already-uses-one-of-cpas-client-keys) |
 | There is no such request | CPA refused it. Check that the plugin is running, that the secret is the same on both sides and has at least 32 characters, and that `forward_user_identity` is `true`. If the gateway has a second upstream, it serves the person there after a refusal, so they may notice nothing |
 
-From v0.2.0 on, the plugin also writes the reason for a refusal to CPA's log, in a line that starts
-with `gateway-identity:`. The
+From v0.2.0 on, the plugin also writes the reason for a refusal to CPA's log, in a line that
+contains `gateway-identity:`. The
 [plugin's README](https://github.com/jrmatherly/cpa-gateway-identity#when-requests-are-refused)
 explains each line. The console shows CPA's log while CPA writes its log to a file.
 
@@ -248,10 +250,10 @@ passes that on to somebody with an email, and tries its next upstream for somebo
 ### Change the secret
 
 Change it in the plugin and in the gateway's environment, then restart the gateway. If the plugin
-reads it from CPA's environment, change it there and restart CPA too. Until both have
-the new one, CPA refuses the gateway's requests. The console still counts each person as one. Sessions
-and prompt caches in CPA start again once. `cpa-key-billing` knows everybody as somebody new,
-without their plan and the quota they had used.
+reads it from CPA's environment, change it there and restart CPA too. With Docker, recreate both
+containers. Until both have the new one, CPA refuses the gateway's requests. The console still counts
+each person as one. Sessions and prompt caches in CPA start again once. `cpa-key-billing` knows
+everybody as somebody new, without their plan and the quota they had used.
 
 After a leak, also delete the old records in `cpa-key-billing`. Whoever has the old secret and knows
 an email can still read that person's earlier usage there.
