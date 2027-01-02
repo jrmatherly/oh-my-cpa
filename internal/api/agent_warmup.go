@@ -28,6 +28,9 @@ func (h *Handler) bindWarmupOperations(service *operations.Service) {
 
 // warmupRefusal marks an error that came before the run or the change.
 func warmupRefusal(err error) error {
+	if errors.Is(err, errWarmupPreDispatchRefused) {
+		return &capability.RefusedError{Err: err, Detail: "the console could not check or record the warmup run, so nothing was sent"}
+	}
 	if isWarmupPreDispatchRefusal(err) || errors.Is(err, errWarmupTaskConflict) {
 		return &capability.RefusedError{Err: err, Detail: "the warmup task is running, was changed or no longer exists, so nothing was done"}
 	}

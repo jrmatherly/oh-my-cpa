@@ -145,7 +145,7 @@ function Outcome({ operation }: { operation: Operation }) {
   // "May have been applied" leads an uncertain outcome even when it carries its own detail, so
   // the operator checks the target before asking for the change again.
   const isUncertain = result.status === 'uncertain';
-  // The credit is spent, yet the gateway still holds the credential back.
+  // The credit is spent, but clearing the gateway cooldown failed.
   const hasKeptCooldown = result.status === 'success' && (result.data as { cooldown_cleared?: boolean } | undefined)?.cooldown_cleared === false;
   return (
     <footer className={styles['outcome']} data-testid="agent-authorize-outcome" data-status={result.status}>

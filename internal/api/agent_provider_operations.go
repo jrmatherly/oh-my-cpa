@@ -241,10 +241,10 @@ func refuseAgentWrite(err error, detail string) error {
 	return err
 }
 
-// mapAgentCooldownError reads a 4xx of CPA as a refusal, because the reset is a single request.
+// mapAgentCooldownError can read a 4xx of CPA as a refusal, because the reset is a single request.
 func mapAgentCooldownError(err error) error {
 	if operations.IsCredentialStatusRejected(err) {
-		return refuseAgentWrite(err, "CPA refused to clear the cooldown")
+		return refuseAgentWrite(err, operations.RefusalReason(err)+", so the cooldown was not cleared")
 	}
 	return mapAgentProviderError(err)
 }

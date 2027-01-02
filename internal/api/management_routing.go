@@ -631,7 +631,7 @@ func (h *Handler) applyRoutingPlan(ctx context.Context, client *management.Clien
 			markAll(pendingCredentials(0), operations.ROUTING_NOT_ATTEMPTED, "")
 			credentialEdits = nil
 		default:
-			// Nothing was written, so this is a refusal rather than an outcome.
+			// No part is known to have landed. After a 5xx or a lost reply the write still may have.
 			_ = audit("routing.apply", "routing", "board", "failure", configWriteFailureDetail(err, map[string]any{"paths": paths}))
 			return operations.RoutingOutcome{}, err
 		}

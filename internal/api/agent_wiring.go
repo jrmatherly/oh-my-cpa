@@ -336,7 +336,14 @@ func (h *Handler) operationsService() *operations.Service {
 		isCleared := true
 		if action == "redeem" {
 			var result map[string]any
-			result, err = h.redeemQuotaCredit(ctx, client, target.AuthIndex, "", audited)
+			// The reply leaves out the words of CPA and upstream, so the audit log keeps the cause.
+			auditCause := func(action, targetType, targetID, result string, details map[string]any) error {
+				if result != "failure" && result != "uncertain" {
+					return nil
+				}
+				return h.recordBackgroundAuditStrict(context.WithoutCancel(ctx), action, targetType, targetID, result, details)
+			}
+			result, err = h.redeemQuotaCredit(ctx, client, target.AuthIndex, "", auditCause)
 			if err != nil {
 				return false, mapAgentRedemptionError(err)
 			}
@@ -508,6 +515,10 @@ func (h *Handler) operationsService() *operations.Service {
 		}
 		if errors.Is(err, errAuthFileIdentityStale) {
 			return errors.New("resource_conflict")
+		}
+		// What fails after the write is errAuthFileFieldsNotVerified and never an error of CPA.
+		if operations.IsCredentialStatusRejected(err) {
+			return refuseAgentWrite(err, operations.RefusalReason(err)+", so the credential keeps its fields")
 		}
 		if err == nil {
 			h.invalidateCoordinator("management-auth-files", "management-routing", "management-quota")

@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -2277,7 +2278,7 @@ func TestAgentRedemptionSaysWhatHappened(t *testing.T) {
 		wantCleared     string
 	}{
 		{name: "redeemed", wantStatus: "success", wantCleared: `"cooldown_cleared":true`},
-		{name: "redeemed, cooldown stays", cooldownErrCode: http.StatusInternalServerError, wantStatus: "success", wantCleared: `"cooldown_cleared":false`},
+		{name: "redeemed, cooldown stays", cooldownErrCode: http.StatusInternalServerError, wantStatus: "success", wantCleared: `"is_updated":true,"cooldown_cleared":false`},
 		{name: "nothing to reset", redeemAnswer: `{"status_code":200,"body":{"code":"nothing_to_reset"}}`, wantStatus: "error", wantCode: "operation_failed", wantDetail: quota.ErrCodexNothingToReset.Error()},
 		{name: "refused upstream", redeemAnswer: `{"status_code":403,"body":{"message":"upstream words"}}`, wantStatus: "error", wantCode: "operation_failed", wantDetail: "no credit was spent"},
 		{name: "never sent", authFilesErr: http.StatusServiceUnavailable, wantStatus: "error", wantCode: "operation_failed", wantDetail: "did not start"},
@@ -2312,6 +2313,18 @@ func TestAgentRedemptionSaysWhatHappened(t *testing.T) {
 			if data, _ := json.Marshal(got.Data); !strings.Contains(string(data), tc.wantCleared) {
 				t.Fatalf("data = %s, want %s", data, tc.wantCleared)
 			}
+			// The reason stays out of the reply, so the audit log must keep it, as it does for the console.
+			if tc.redeemAnswer != "" {
+				events, err := handler.repo.ListAuditEvents(t.Context(), 20)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !slices.ContainsFunc(events, func(event repository.AuditEvent) bool {
+					return event.Action == "quota.redeem_credit" && event.TargetID == index && event.Details["error"] != nil
+				}) {
+					t.Fatalf("audit events = %+v, want the cause of the failed redemption", events)
+				}
+			}
 		})
 	}
 }
@@ -2323,6 +2336,7 @@ func TestAgentWritesTellARefusalFromAnUnknownOutcome(t *testing.T) {
 		target      = `{"name":"codex-1.json","auth_index":"codex-1"}`
 		clear       = `{"action":"clear_cooldown","credential":` + target + `}`
 		disable     = `{"action":"oauth_set_status","name":"codex-1.json","auth_index":"codex-1","is_disabled":true}`
+		fields      = `{"action":"oauth_set_fields","name":"codex-1.json","auth_index":"codex-1","fields":{"priority":3}}`
 		unknownCode = "operation_outcome_unknown"
 	)
 	for _, tc := range []struct {
@@ -2334,7 +2348,12 @@ func TestAgentWritesTellARefusalFromAnUnknownOutcome(t *testing.T) {
 		authFilesErr    int
 		wantStatus      string
 		wantCode        string
+		wantData        string
 	}{
+		{name: "cooldown cleared", capability: "quota_mutate", arguments: clear, wantStatus: "success", wantData: `"cooldown_cleared":true`},
+		{name: "cooldown timed out in CPA", capability: "quota_mutate", arguments: clear, cooldownErrCode: http.StatusRequestTimeout, wantStatus: "uncertain", wantCode: unknownCode},
+		{name: "status timed out in CPA", capability: "credentials_mutate", arguments: disable, statusErrCode: http.StatusRequestTimeout, wantStatus: "uncertain", wantCode: unknownCode},
+		{name: "fields refused", capability: "credentials_mutate", arguments: fields, wantStatus: "error", wantCode: "operation_failed"},
 		{name: "cooldown refused", capability: "quota_mutate", arguments: clear, cooldownErrCode: http.StatusNotFound, wantStatus: "error", wantCode: "operation_failed"},
 		{name: "cooldown never sent", capability: "quota_mutate", arguments: clear, authFilesErr: http.StatusServiceUnavailable, wantStatus: "error", wantCode: "operation_failed"},
 		{name: "cooldown failed", capability: "quota_mutate", arguments: clear, cooldownErrCode: http.StatusBadGateway, wantStatus: "uncertain", wantCode: unknownCode},
@@ -2370,6 +2389,9 @@ func TestAgentWritesTellARefusalFromAnUnknownOutcome(t *testing.T) {
 			}
 			if got.Status != tc.wantStatus || got.Code != tc.wantCode {
 				t.Fatalf("result = %+v, want status %q and code %q", got, tc.wantStatus, tc.wantCode)
+			}
+			if data, _ := json.Marshal(got.Data); !strings.Contains(string(data), tc.wantData) {
+				t.Fatalf("data = %s, want %s", data, tc.wantData)
 			}
 		})
 	}

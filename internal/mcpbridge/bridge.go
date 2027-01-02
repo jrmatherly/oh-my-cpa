@@ -49,7 +49,8 @@ Start with omc_overview (or read resource omc://overview) for system health, KPI
 
 Results are JSON envelopes with a "status":
 - "success": "data" holds the result.
-- "error": "code" names the refusal and "detail", when present, says what to change.
+- "error": the call failed or was refused, and a change did not take effect. "code" is the kind of failure and "detail", when present, says why or what to change.
+- "partial": part of the change was applied. Read current state before deciding anything; never retry blindly.
 - "pending": the change is prepared but not applied. Show the operator "approval_url" as a clickable link, then call omc_operation_status with operation_id (wait_seconds waits up to 30s and wakes immediately on decision). Never report a pending change as done.
 - "rejected": the operator denied it. Do not prepare it again unless asked.
 - "uncertain": the change may or may not have been applied. Read current state before deciding anything; never retry blindly.

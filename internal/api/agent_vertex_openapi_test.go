@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"testing"
 	"time"
 
 	"github.com/oh-my-cpa/oh-my-cpa/internal/capability"
+	"github.com/oh-my-cpa/oh-my-cpa/internal/cpa/management"
 	"github.com/oh-my-cpa/oh-my-cpa/internal/operations"
 )
 
@@ -213,5 +215,22 @@ func TestAgentProviderRefusalIsNotAnUnknownOutcome(t *testing.T) {
 	fixture.state.mu.Unlock()
 	if _, err := service.SaveProvider(t.Context(), input, "", "sk-another-key"); capability.ErrorCode(err) != "operation_outcome_unknown" {
 		t.Fatalf("failed write: err=%v, want an unknown outcome", err)
+	}
+
+	for _, tc := range []struct {
+		name, code string
+		err        error
+		isRefusal  bool
+	}{
+		{"saved, metadata not", "provider_commit_partial", &providerPartialCommitError{err: newProviderWriteError(http.StatusConflict, "x")}, false},
+		{"saved, not verified", "operation_outcome_unknown", newProviderWriteError(http.StatusBadGateway, "could not be verified"), false},
+		{"target changed elsewhere", "resource_conflict", errors.New("resource_conflict"), false},
+		{"configuration changed elsewhere", "operation_failed", fmt.Errorf("%w: x", management.ErrConfigChanged), true},
+	} {
+		got := mapAgentProviderError(tc.err)
+		var refused *capability.RefusedError
+		if capability.ErrorCode(got) != tc.code || errors.As(got, &refused) != tc.isRefusal {
+			t.Errorf("%s: got %v, want %s and refusal=%t", tc.name, got, tc.code, tc.isRefusal)
+		}
 	}
 }

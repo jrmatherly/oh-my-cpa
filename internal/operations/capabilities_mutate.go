@@ -647,12 +647,11 @@ type QuotaMutateInput struct {
 }
 
 type QuotaMutateOutput struct {
-	Action     string              `json:"action"`
-	IsUpdated  bool                `json:"is_updated"`
-	WarmupRun  *warmup.RunResponse `json:"warmup_run,omitempty"`
-	TasksCount int                 `json:"tasks_count,omitempty"`
-	// CooldownCleared is false when a credit was redeemed but the gateway still cools the credential down.
-	CooldownCleared *bool `json:"cooldown_cleared,omitempty" jsonschema:"For clear_cooldown / redeem_credit. False after redeem_credit means the credit is spent and clear_cooldown is still needed; do not redeem again"`
+	Action          string              `json:"action"`
+	IsUpdated       bool                `json:"is_updated"`
+	WarmupRun       *warmup.RunResponse `json:"warmup_run,omitempty"`
+	TasksCount      int                 `json:"tasks_count,omitempty"`
+	CooldownCleared *bool               `json:"cooldown_cleared,omitempty" jsonschema:"For clear_cooldown / redeem_credit. False after redeem_credit means the credit is spent and clear_cooldown is still needed; do not redeem again"`
 }
 
 func (s *Service) warmupTaskRevision(ctx context.Context, id string) (string, error) {

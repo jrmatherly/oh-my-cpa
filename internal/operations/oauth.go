@@ -3,6 +3,7 @@ package operations
 import (
 	"context"
 	"errors"
+	"net/http"
 	"strings"
 	"time"
 
@@ -155,7 +156,19 @@ func IsCredentialStatusRejected(err error) bool {
 		return true
 	}
 	var httpErr *management.HTTPError
-	return errors.As(err, &httpErr) && httpErr.StatusCode >= 400 && httpErr.StatusCode < 500
+	// A 408 can follow a request that was carried out, so it refuses nothing.
+	return errors.As(err, &httpErr) && httpErr.StatusCode >= 400 && httpErr.StatusCode < 500 && httpErr.StatusCode != http.StatusRequestTimeout
+}
+
+// RefusalReason names who refused a write for which IsCredentialStatusRejected is true.
+func RefusalReason(err error) string {
+	switch {
+	case errors.Is(err, management.ErrConfigBackupUnavailable):
+		return "the console could not back up the CPA configuration"
+	case errors.Is(err, management.ErrManagementDisabled), errors.Is(err, management.ErrManagementV8Required):
+		return "CPA does not serve its v8 Management API"
+	}
+	return "CPA refused the request"
 }
 
 // SetCredentialStatus shares the same write gate with console updates and provider writes.
@@ -171,7 +184,7 @@ func (s *Service) SetCredentialStatus(ctx context.Context, target CredentialTarg
 	}
 	if err := s.SetManualCredentialStatusUnderGate(ctx, client, target, isDisabled, revision); err != nil {
 		if IsCredentialStatusRejected(err) {
-			return &capability.RefusedError{Err: err, Detail: "CPA refused the request, so the credential keeps its status"}
+			return &capability.RefusedError{Err: err, Detail: RefusalReason(err) + ", so the credential keeps its status"}
 		}
 		return err
 	}

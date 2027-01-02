@@ -454,8 +454,9 @@ type DetailedError interface {
 	FailureDetail() string
 }
 
-// RefusedError is a failed write that is known to have changed nothing. Any other failed write may
-// have taken effect, so the executor reports it as uncertain. Detail is held to DetailedError's rule.
+// RefusedError is a failed write that is known to have changed nothing. Without it, a failed write
+// that has no code of its own (see ErrorCode) is reported as uncertain. Never use it once an earlier
+// step of the same write has landed. Detail is held to DetailedError's rule.
 type RefusedError struct {
 	Err    error
 	Detail string

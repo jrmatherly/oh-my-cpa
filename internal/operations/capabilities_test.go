@@ -423,7 +423,8 @@ func TestConfigWriteOutcomeTellsARefusalFromAnUnknownOutcome(t *testing.T) {
 		{"no backup", fmt.Errorf("%w: disk full", management.ErrConfigBackupUnavailable), true},
 		{"partly applied", fmt.Errorf("%w: %w", management.ErrConfigPartiallyApplied, rejected), false},
 		{"partly applied, then no backup", fmt.Errorf("%w: %w", management.ErrConfigPartiallyApplied, management.ErrConfigBackupUnavailable), false},
-		{"changed by another writer", fmt.Errorf("%w: %w", management.ErrConfigChanged, &management.HTTPError{StatusCode: http.StatusPreconditionFailed}), true},
+		{"changed by another writer", fmt.Errorf("%w: %w", management.ErrConfigChanged, &management.HTTPError{StatusCode: http.StatusPreconditionFailed, Body: "sk-secret"}), true},
+		{"management key change", management.ErrManagementSecretKeyChange, true},
 		{"no proof of the version", fmt.Errorf("%w: codex", management.ErrConfigRevisionProofMissing), true},
 		{"CPA failed", &management.HTTPError{StatusCode: http.StatusBadGateway}, false},
 	} {
