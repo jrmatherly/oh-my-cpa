@@ -1,6 +1,6 @@
 # Company access: people, roles and load
 
-**Status:** proposed on 2026-12-25 and reviewed against the code the same day. The owner's decisions below are settled. Phases 1 to 6 are done, by the plans `docs/superpowers/plans/completed/2026-12-25-console-load.md`, `docs/superpowers/plans/completed/2026-12-26-audit-actor-and-roles.md`, `docs/superpowers/plans/completed/2026-12-26-gateway-identity-trial.md`, `docs/superpowers/plans/completed/2026-12-27-company-sign-in.md`, `docs/superpowers/plans/completed/2026-12-30-own-usage-and-keys.md` and `docs/superpowers/plans/completed/2026-12-31-gateway-plugin.md`. The section "Where this plan differs from the spec" of the last two says what changed. Phase 3 was a trial, and its plugin was not kept as code. Phase 7 is not built. Phase 6 is the plugin [cpa-gateway-identity](https://github.com/jrmatherly/cpa-gateway-identity) v0.1.0, the console's v1.15.0 and the guide `docs/operate/claude-apps-gateway.md`. Real requests from Claude Code (2027-01-01) and Claude Desktop (2027-01-02) showed the right person.
+**Status:** proposed on 2026-12-25 and reviewed against the code the same day. The owner's decisions below are settled. Phases 1 to 6 are done, by the plans `docs/superpowers/plans/completed/2026-12-25-console-load.md`, `docs/superpowers/plans/completed/2026-12-26-audit-actor-and-roles.md`, `docs/superpowers/plans/completed/2026-12-26-gateway-identity-trial.md`, `docs/superpowers/plans/completed/2026-12-27-company-sign-in.md`, `docs/superpowers/plans/completed/2026-12-30-own-usage-and-keys.md` and `docs/superpowers/plans/completed/2026-12-31-gateway-plugin.md`. The section "Where this plan differs from the spec" of the last two says what changed. Phase 3 was a trial, and its plugin was not kept as code. Phase 7 has the plan `docs/superpowers/plans/2027-01-02-provider-terms-guide.md` and is not finished. Phase 6 is the plugin [cpa-gateway-identity](https://github.com/jrmatherly/cpa-gateway-identity) v0.1.0, the console's v1.15.0 and the guide `docs/operate/claude-apps-gateway.md`. Real requests from Claude Code (2027-01-01) and Claude Desktop (2027-01-02) showed the right person.
 
 ## Goal
 
@@ -252,9 +252,11 @@ The trial did not cover a real Claude Code or Claude Desktop, a real provider, a
 
 ## Design: provider terms
 
-A new guide names the rules that the owner of an install must check, with links and the date they were read. It covers these points:
+A new guide, `docs/operate/provider-terms.md`, names the rules that the owner of an install must check, with links and the date they were read. It covers the account sign-ins and the API keys of Anthropic, OpenAI, Google, Kimi and xAI. For every other provider it gives questions to ask.
 
-- Anthropic says that the usage limits of its Pro, Max and Ultra plans assume ordinary, individual use, and it points developers to API keys or a cloud provider ([legal and compliance](https://code.claude.com/docs/en/legal-and-compliance)).
+Two rules show why it is needed:
+
+- Anthropic does not permit third-party developers to route requests through Free, Pro, Max or Ultra credentials on behalf of their users. Customers may give their own API key to their own authorized users ([legal and compliance](https://code.claude.com/docs/en/legal-and-compliance)).
 - OpenAI's agreement for businesses does not allow several users to share one login ([services agreement](https://openai.com/policies/services-agreement/)).
 
 The guide says that it is not legal advice. The console adds no check and no warning (O8).
@@ -279,8 +281,6 @@ Phase 1 comes first because it helps every install today, and because later phas
 Phase 3 comes early because the way people are linked rests on it, and nobody had run it.
 
 Phases 4 to 6 make this fork differ more from upstream. The role table and the `/me` routes live in new files, which keeps the changes to shared files small.
-
-Phase 7 gets its own plan when it is next.
 
 ## Risks
 
