@@ -38,18 +38,18 @@ jobs:
       docs: ${{ steps.scope.outputs.docs }}
       full: ${{ steps.scope.outputs.full }}
     steps:
-      - name: Checkout
+      - name: 📦 Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Reject unresolved merge conflict markers
+      - name: 🚦 Reject unresolved merge conflict markers
         run: |
           if git grep -nIE '^(<<<<<<< |\|\|\|\|\|\|\| |=======$|>>>>>>> )'; then
             echo "::error::Unresolved merge conflict markers found in tracked files"
             exit 1
           fi
-      - name: Decide required verification lanes
+      - name: 🚦 Decide required verification lanes
         id: scope
         env:
           EVENT: ${{ github.event_name }}
@@ -64,16 +64,16 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - name: Checkout full history
+      - name: 📦 Checkout full history
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Set up Go
+      - name: 🐹 Set up Go
         uses: ./.github/actions/setup-go
-      - name: Set up JavaScript workspace
+      - name: 🟢 Set up JavaScript workspace
         uses: ./.github/actions/setup-node
-      - name: Cache verification tools
+      - name: 💾 Cache verification tools
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -81,7 +81,7 @@ jobs:
             .tools/lychee
             .tools/bin/actionlint
           key: verification-tools-${{ runner.os }}-${{ runner.arch }}-actionlint-v1.7.12-${{ hashFiles('scripts/verify/tools-versions.json') }}
-      - name: Lint workflows
+      - name: 🧹 Lint workflows
         env:
           ACTIONLINT_BIN: .tools/bin/actionlint
         run: |
@@ -90,14 +90,14 @@ jobs:
             GOBIN="$PWD/.tools/bin" go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
           fi
           pnpm verify:workflow:lint
-      - name: Verify pinned toolchain
+      - name: 📌 Verify pinned toolchain
         run: pnpm verify:toolchain:strict
       # Fork: this job runs for every change, so Chinese cannot return through a Go-only one.
-      - name: Check the fork is English only
+      - name: 🔤 Check the fork is English only
         run: pnpm check:english
-      - name: Check documentation links
+      - name: 📚 Check documentation links
         run: pnpm check-docs
-      - name: Scan worktree and history
+      - name: 🛡️ Scan worktree and history
         env:
           EVENT: ${{ github.event_name }}
           BASE: ${{ github.event.pull_request.base.sha || '' }}
@@ -114,7 +114,7 @@ jobs:
           worktree_status=0
           wait "$worktree_pid" || worktree_status=$?
           test "$worktree_status" -eq 0 && test "$history_status" -eq 0
-      - name: Verify clean generated state
+      - name: 🧼 Verify clean generated state
         run: |
           git diff --check
           test -z "$(git status --porcelain)"
@@ -125,13 +125,13 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - name: Checkout
+      - name: 📦 Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Set up Go
+      - name: 🐹 Set up Go
         uses: ./.github/actions/setup-go
-      - name: Cache Go linter
+      - name: 💾 Cache Go linter
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -140,7 +140,7 @@ jobs:
           key: golangci-lint-${{ runner.os }}-${{ runner.arch }}-v2.15.0-${{ hashFiles('.golangci.yml', 'go.sum') }}
           restore-keys: |
             golangci-lint-${{ runner.os }}-${{ runner.arch }}-v2.15.0-
-      - name: Test
+      - name: 🧪 Test
         env:
           RUN_FULL: ${{ needs.changes.outputs.full }}
         run: |
@@ -149,14 +149,14 @@ jobs:
           else
             go test -short ./...
           fi
-      - name: Lint
+      - name: 🧹 Lint
         run: |
           if [ ! -x .tools/bin/golangci-lint ]; then
             mkdir -p .tools/bin
             GOBIN="$PWD/.tools/bin" go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
           fi
           .tools/bin/golangci-lint run ./...
-      - name: Verify clean generated state
+      - name: 🧼 Verify clean generated state
         run: test -z "$(git status --porcelain)"
 
   static-frontend:
@@ -165,33 +165,33 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - name: Checkout
+      - name: 📦 Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Set up Go
+      - name: 🐹 Set up Go
         uses: ./.github/actions/setup-go
-      - name: Set up JavaScript workspace
+      - name: 🟢 Set up JavaScript workspace
         uses: ./.github/actions/setup-node
-      - name: Cache TypeScript incremental build info
+      - name: 💾 Cache TypeScript incremental build info
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: tmp/tsbuildinfo
           key: tsbuildinfo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml', 'packages/config/tsconfig*.json', 'apps/web/tsconfig.json') }}-${{ github.sha }}
           restore-keys: |
             tsbuildinfo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml', 'packages/config/tsconfig*.json', 'apps/web/tsconfig.json') }}-
-      - name: Cache exported demo dataset
+      - name: 💾 Cache exported demo dataset
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             deploy/cloudflare/data/responses.json
             deploy/cloudflare/data/responses.stamp
           key: demo-dataset-v2-${{ hashFiles('go.mod', 'go.sum', 'scripts/build/generate-demo-data.mjs', 'internal/**/*.go', '!internal/**/*_test.go', 'internal/api/demo_export_test.go', 'internal/**/*.json', 'internal/**/*.yaml', 'internal/**/*.yml', 'internal/**/*.sql', 'migrations/**') }}
-      - name: Type check and frontend tests
+      - name: 🧪 Type check and frontend tests
         run: pnpm verify:static:frontend
-      - name: Repository contracts and demo dataset
+      - name: 🧪 Repository contracts and demo dataset
         run: pnpm verify:static:repository
-      - name: Verify clean generated state
+      - name: 🧼 Verify clean generated state
         run: |
           git diff --check
           test -z "$(git status --porcelain)"
@@ -202,27 +202,27 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - name: Checkout
+      - name: 📦 Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Set up JavaScript workspace
+      - name: 🟢 Set up JavaScript workspace
         uses: ./.github/actions/setup-node
-      - name: Cache Fumadocs Next.js build
+      - name: 💾 Cache Fumadocs Next.js build
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: apps/site/docs/.next/cache
           key: docs-next-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml', 'apps/site/docs/package.json', 'apps/site/docs/next.config.mjs') }}
           restore-keys: |
             docs-next-${{ runner.os }}-${{ runner.arch }}-
-      - name: Type check, build, and test Fumadocs site
+      - name: 📚 Type check, build, and test Fumadocs site
         env:
           NEXT_TELEMETRY_DISABLED: '1'
         run: |
           pnpm type-check:docs
           pnpm build:docs
           node --test scripts/build/build-site.test.mjs
-      - name: Stage public site (docs, landing, API reference) and validate Worker config
+      - name: 🌐 Stage public site (docs, landing, API reference) and validate Worker config
         run: |
           node scripts/build/build-site.mjs --from-built-docs --skip-demo
           # The docs-only job skips the Go demo export, while apps/site/worker.mjs
@@ -231,7 +231,7 @@ jobs:
           trap 'rm -f deploy/cloudflare/data/responses.json' EXIT
           printf '{"reference_ms":0}\n' > deploy/cloudflare/data/responses.json
           pnpm exec wrangler deploy --config apps/site/wrangler.jsonc --dry-run
-      - name: Verify clean generated state
+      - name: 🧼 Verify clean generated state
         run: |
           git diff --check
           test -z "$(git status --porcelain)"
@@ -242,12 +242,15 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - name: Checkout
+      - name: 📦 Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - name: Build container image
+      - name: 🐳 Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: image=moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
+      - name: 🐳 Build container image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
@@ -257,7 +260,7 @@ jobs:
           build-args: |
             VERSION=v0.0.0-ci
             REVISION=${{ github.sha }}
-      - name: Smoke test container image
+      - name: 🐳 Smoke test container image
         env:
           RELEASE_TAG: v0.0.0-ci
         run: node scripts/verify/docker-smoke.mjs oh-my-cpa:ci-test
@@ -268,7 +271,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Require all selected static gates
+      - name: 🚦 Require all selected static gates
         env:
           CHANGES: ${{ needs.changes.result }}
           REPO: ${{ needs.static-repo.result }}
@@ -294,20 +297,20 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - name: Checkout
+      - name: 📦 Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Set up Go
+      - name: 🐹 Set up Go
         uses: ./.github/actions/setup-go
-      - name: Set up JavaScript workspace
+      - name: 🟢 Set up JavaScript workspace
         uses: ./.github/actions/setup-node
-      - name: Cache Playwright Chromium
+      - name: 💾 Cache Playwright Chromium
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/verify/tools-versions.json') }}
-      - name: Cache exported demo dataset
+      - name: 💾 Cache exported demo dataset
         if: needs.changes.outputs.full == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -315,7 +318,7 @@ jobs:
             deploy/cloudflare/data/responses.json
             deploy/cloudflare/data/responses.stamp
           key: demo-dataset-v2-${{ hashFiles('go.mod', 'go.sum', 'scripts/build/generate-demo-data.mjs', 'internal/**/*.go', '!internal/**/*_test.go', 'internal/api/demo_export_test.go', 'internal/**/*.json', 'internal/**/*.yaml', 'internal/**/*.yml', 'internal/**/*.sql', 'migrations/**') }}
-      - name: Prepare Chromium, embedded SPA, and browser fixtures
+      - name: 🎭 Prepare Chromium, embedded SPA, and browser fixtures
         id: prepare
         run: |
           set -o pipefail
@@ -350,22 +353,22 @@ jobs:
             exit "${seed_status}"
           fi
           exit "${install_status}"
-      - name: Verify loading boundaries and report bundle growth
+      - name: ✅ Verify loading boundaries and report bundle growth
         env:
           BUNDLE_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
           GH_TOKEN: ${{ github.token }}
         run: pnpm check:bundle
-      - name: Stage Cloudflare demo assets and validate Worker config
+      - name: 🌐 Stage Cloudflare demo assets and validate Worker config
         if: needs.changes.outputs.full == 'true'
         run: |
           pnpm build:demo
           pnpm exec wrangler deploy --config deploy/cloudflare/wrangler.jsonc --dry-run
-      - name: Stage public site and validate Worker config
+      - name: 🌐 Stage public site and validate Worker config
         if: needs.changes.outputs.full == 'true'
         run: |
           node scripts/build/build-site.mjs --skip-docs
           pnpm exec wrangler deploy --config apps/site/wrangler.jsonc --dry-run
-      - name: Built-artifact browser acceptance
+      - name: 🎭 Built-artifact browser acceptance
         env:
           OMCPA_BROWSER_BINARY: tmp/oh-my-cpa-browser
           OMCPA_SEED_USAGE_BINARY: tmp/seed-usage-browser
@@ -376,7 +379,7 @@ jobs:
           else
             pnpm verify:browser:smoke
           fi
-      - name: Upload bundle report
+      - name: 📤 Upload bundle report
         if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -386,7 +389,7 @@ jobs:
             tmp/bundle/summary.md
           if-no-files-found: ignore
           retention-days: 30
-      - name: Upload browser failure diagnostics
+      - name: 📤 Upload browser failure diagnostics
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -394,7 +397,7 @@ jobs:
           path: tmp/browser-acceptance-failure/
           if-no-files-found: ignore
           retention-days: 7
-      - name: Verify clean generated state
+      - name: 🧼 Verify clean generated state
         run: |
           git diff --check
           test -z "$(git status --porcelain)"
@@ -405,7 +408,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Require browser acceptance when selected
+      - name: 🚦 Require browser acceptance when selected
         env:
           CHANGES: ${{ needs.changes.result }}
           NEED_BROWSER: ${{ needs.changes.outputs.browser }}
@@ -420,7 +423,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Require all verification lanes
+      - name: 🚦 Require all verification lanes
         env:
           STATIC: ${{ needs.static.result }}
           BROWSER: ${{ needs.browser.result }}

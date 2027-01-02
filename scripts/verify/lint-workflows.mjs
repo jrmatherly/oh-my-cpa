@@ -66,6 +66,13 @@ export function pinningProblems(file, workflow) {
       if (step.uses.startsWith('actions/checkout@') && step.with?.['persist-credentials'] !== false) {
         problems.push(`${file} ${jobName}: checkout must set persist-credentials: false`);
       }
+      // Without this the action starts whatever BuildKit image a moving tag names, and that image builds the release.
+      if (step.uses.startsWith('docker/setup-buildx-action@') && !/\bimage=\S+@sha256:[a-f0-9]{64}\b/.test(step.with?.['driver-opts'] ?? '')) {
+        problems.push(`${file} ${jobName}: setup-buildx must pin its BuildKit image by digest in driver-opts`);
+      }
+      if (step.with?.sbom && !/\bgenerator=\S+@sha256:[a-f0-9]{64}\b/.test(step.with.sbom)) {
+        problems.push(`${file} ${jobName}: sbom must name its generator image by digest`);
+      }
     }
   }
   // The release signing key signs what every installation trusts, so no job but the one
