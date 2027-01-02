@@ -14,6 +14,11 @@ show as **Trusted**: the registry must be `registry.json` on the `main` branch o
 the GitHub account `jrmatherly`, and the code repository must belong to that account. Every other
 entry requires typing the plugin ID to confirm running code inside the gateway.
 
+A source that you add from `https://raw.githubusercontent.com/` is named after its repository,
+such as `jrmatherly/cpa-gateway-identity`, when its address names a branch: `main`, `master` or
+`refs/heads/<branch>`. Every other source that you add is named after its host, because GitHub
+also serves pull requests and the commits of forks under the address of the original repository.
+
 ## Plugin pages
 
 Installed plugin pages open through OMC's authenticated same-origin host; CPA does not
