@@ -102,7 +102,7 @@ unless you test it first. If both sides have the same secret, no request is refu
    is**, and restart the gateway. Send a message with a model for which CPA is the first upstream: it
    works, and its access path is still `config-inline`.
 3. Test the secret without the key, from a machine that reaches CPA. First run this, paste the value
-   that the gateway has, and press Enter. Nothing shows while you paste:
+   that the gateway has, and press Enter. If your terminal shows the value, clear the screen after:
 
    ```bash
    read -rs CPA_GATEWAY_TOKEN
