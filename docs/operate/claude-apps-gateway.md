@@ -36,7 +36,9 @@ reads the identity that the gateway sends. The console links it to the person at
 
 ## Set it up
 
-You need the Admin role in the console.
+You need the Admin role in the console. If your gateway already sends requests to CPA with a client
+key, do steps 1 to 4 and then [change it over](#if-the-gateway-already-uses-one-of-cpas-client-keys)
+in place of steps 5 and 6.
 
 1. Make a secret. The console saves one under 32 characters too, but CPA then refuses every request
    from the gateway.
@@ -53,7 +55,9 @@ You need the Admin role in the console.
    ```
 
 3. Install **Gateway identity** from the **Plugin Store**, where it shows as **Trusted**. Console
-   v1.16.0 and older call it a third-party plugin and ask you to type `gateway-identity`.
+   v1.16.0 and older call it a third-party plugin and ask you to type `gateway-identity`. If the
+   plugin shows **Not registered** right after the install, refresh the page after a moment. If it
+   stays, restart CPA.
 4. In **Plugin Management**, press **Configure** on the plugin, enter the secret under `secret`, and
    save. The plugin is already on after the install.
 5. Give the gateway the same secret in its environment, here as `CPA_GATEWAY_TOKEN`, and add CPA as
@@ -84,13 +88,54 @@ under **Raw fields**:
 | Access path | Meaning |
 | --- | --- |
 | `plugin:gateway-identity:gateway` | The plugin works. Let the person who sent the request sign in to the console with their company account. The request is then on their **My Usage**. If it is not, compare the email claims, or [link the identity by hand](#link-somebody-by-hand) |
-| `config-inline` | The gateway's `api_key` is one of CPA's client keys. Replace it |
+| `config-inline` | The gateway's `api_key` is one of CPA's client keys, and the request counts for that key. [Change it over](#if-the-gateway-already-uses-one-of-cpas-client-keys) |
 | There is no such request | CPA refused it. Check that the plugin is running, that the secret is the same on both sides and has at least 32 characters, and that `forward_user_identity` is `true`. If the gateway has a second upstream, it serves the person there after a refusal, so they may notice nothing |
+
+### If the gateway already uses one of CPA's client keys
+
+While the gateway sends both, the client key wins. So a wrong secret shows only after the key is gone,
+unless you test it first. If both sides have the same secret, no request is refused in this order:
+
+1. Follow steps 1 to 4 above. Requests still count for the key.
+2. Give the gateway the secret, and add `forward_user_identity` and `headers` from step 5 to **CPA's
+   upstream only**. Another provider would get the secret and the emails. **Leave `api_key` as it
+   is**, and restart the gateway. Send a message with a model for which CPA is the first upstream: it
+   works, and its access path is still `config-inline`.
+3. Test the secret without the key, from a machine that reaches CPA. First run this, paste the value
+   that the gateway has, and press Enter. If your terminal shows the value, clear the screen after:
+
+   ```bash
+   read -rs CPA_GATEWAY_TOKEN
+   ```
+
+   Then run this. The answer must be `200`. With `401`, the plugin is off, or the secret is wrong or
+   too short: do not go on.
+
+   ```bash
+   curl -s -o /dev/null -w '%{http_code}\n' http://cpa:8317/v1/models \
+     -H "x-gateway-token: $CPA_GATEWAY_TOKEN" \
+     -H 'x-claude-gateway-user-email: test@example.com'
+   ```
+
+4. If only the gateway uses this client key, delete it on the **Key Management** page, and in any
+   template that writes CPA's configuration. If the template then has no client key left, put a new
+   random one there, or CPA lets everybody in whenever the plugin is off. If something else uses the
+   key too, keep it, set the gateway's `api_key` to `not-a-cpa-client-key`, and restart the gateway.
+5. Send a message again. Its access path is now `plugin:gateway-identity:gateway`, and it counts for
+   the person. If it fails, or **Request Records** does not show it, go back at once. Then compare the
+   secret in the gateway's environment with the plugin's, because step 3 does not test what the
+   gateway itself sends.
+
+To go back, add the deleted key again with the same value, on the **Key Management** page and in the
+template. Requests then count for the key at once. If you changed `api_key` instead, put the client
+key back there and restart the gateway. Go back **before** you take the two settings out of the
+gateway or turn the plugin off. Otherwise CPA refuses every request from the gateway.
 
 ## Who sees what
 
 The link is made when somebody signs in to the console, and it covers their past requests too.
 Somebody who was already signed in when you updated the console is linked at their next sign-in.
+Somebody who uses the gateway and never signs in to the console is never linked.
 
 | Role | Gateway requests |
 | --- | --- |
