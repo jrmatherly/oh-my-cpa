@@ -9,7 +9,7 @@ import { buildNativeRelease, buildNativeTarget, buildNativeWeb, createNativePlan
 const ARCHIVE_DOCUMENTS = ['LICENSE', 'README.md', 'docs/install.md',
   'docs/install-for-agents.md', 'docs/install/native.md', 'docs/install/standalone.md',
   'docs/install/upgrade.md', 'docs/install/troubleshooting.md', 'docs/operations.md',
-  'docs/operate/claude-apps-gateway.md', 'docs/operate/company-sign-in.md', 'docs/operate/keys.md', 'docs/operate/ports-storage.md', 'docs/operate/time-zone.md', 'docs/operate/updates.md',
+  'docs/operate/claude-apps-gateway.md', 'docs/operate/company-sign-in.md', 'docs/operate/keys.md', 'docs/operate/ports-storage.md', 'docs/operate/provider-terms.md', 'docs/operate/time-zone.md', 'docs/operate/updates.md',
   'docs/reference/environment.md', 'docs/ops/sqlite-operations.md'];
 const PLAN = createNativePlan('v0.1.2', '0.1.2', '0.1.2');
 const FIXTURE_COMMIT = 'a'.repeat(40);

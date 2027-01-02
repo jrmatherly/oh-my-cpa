@@ -11,6 +11,7 @@ must keep. Every setting is listed in [Environment variables](reference/environm
 | Keep the master key safe, rotate the management key | [Keys](operate/keys.md) |
 | Let people sign in with their company account | [Company sign-in](operate/company-sign-in.md) |
 | Count requests through the Claude apps gateway for the person who sent them | [Claude apps gateway](operate/claude-apps-gateway.md) |
+| Check what providers allow before other people use your accounts | [Provider terms](operate/provider-terms.md) |
 | Choose the calendar for daily statistics | [Time zone](operate/time-zone.md) |
 | Audit outbound hosts, triggers, and offline behavior | [External requests](#external-requests) |
 | Read usage, spend, quota and login health from Prometheus | [Prometheus metrics](#prometheus-metrics) |

@@ -10,7 +10,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-25-company-access-design.md`, phase 7 (section "Design: provider terms").
 
-**Status:** proposed on 2027-01-02 and reviewed against the code and the providers' pages the same day. Task 1 is drafted in a local checkout, on the branch `docs/provider-terms`. It is not committed, and the owner has not approved the text.
+**Status:** proposed on 2027-01-02 and reviewed against the code and the providers' pages the same day. The owner approved the text of the guide the same day. One check is left, and it needs the next release (Task 2, Step 3).
 
 ## Global Constraints
 
@@ -48,10 +48,10 @@
 - [x] **Step 3:** Add the guide to `ARCHIVE_FILES` and to the other three files. Run the same test. It passes.
 - [x] **Step 4:** A fresh reader compares each sentence about a provider with its source, and each sentence about the console with the code. Correct what you can confirm.
 - [x] **Step 5:** Run `pnpm verify:docs`, `pnpm check:english` and `pnpm check:feedback`. All pass.
-- [ ] **Step 6:** The owner approves the text.
+- [x] **Step 6:** The owner approves the text.
 
 ### Task 2: Merge and close the phase
 
-- [ ] **Step 1:** In the same branch, mark phase 7 as done in the spec and move this plan to `completed/`.
-- [ ] **Step 2:** Commit, and open a pull request with the title `docs: add a guide to provider terms` and the label `docs`. That label keeps it out of the generated release notes, so the next release note names the guide by hand.
+- [x] **Step 1:** In the same branch, mark phase 7 as done in the spec and move this plan to `completed/`.
+- [x] **Step 2:** Commit, and open a pull request with the title `docs: add a guide to provider terms` and the label `docs`. That label keeps it out of the generated release notes, so the next release note names the guide by hand.
 - [ ] **Step 3:** After the next release, check that a native archive holds `docs/operate/provider-terms.md`.
