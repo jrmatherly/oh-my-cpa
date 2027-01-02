@@ -48,7 +48,7 @@ func (h *Handler) clearQuotaCooldown(ctx context.Context, client *management.Cli
 			h.logCooldownClearFailure("CPA cooldown cleared but its local evidence was kept", authIndex, 0, nil, err)
 			_ = audit(action, "quota", authIndex, "failure", map[string]any{"step": "evidence_wipe"})
 			h.invalidateCoordinator("management-auth-files", "management-quota")
-			return nil, &providerPartialCommitError{err: newProviderWriteError(http.StatusInternalServerError, "CPA cleared it, but the console could not update its own record; clear the cooldown again")}
+			return nil, &providerPartialCommitError{err: newProviderWriteError(http.StatusInternalServerError, "CPA cleared the cooldown, but the console could not update its own record; clear the cooldown again")}
 		}
 	}
 

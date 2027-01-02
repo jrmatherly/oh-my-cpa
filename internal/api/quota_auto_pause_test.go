@@ -2406,11 +2406,11 @@ func TestAgentWritesTellARefusalFromAnUnknownOutcome(t *testing.T) {
 func TestCooldownClearReportsAKeptRecord(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name, path, wantBody, auditAction string
-		wantStatus                        int
+		name, path, wantBody, auditAction, wantAudit string
+		wantStatus                                   int
 	}{
-		{name: "clear", path: "clear-cooldown", wantStatus: http.StatusInternalServerError, wantBody: "clear the cooldown again", auditAction: "quota.clear_cooldown"},
-		{name: "redeem", path: "redeem-credit", wantStatus: http.StatusOK, wantBody: `"cooldown_cleared":false`, auditAction: "quota.redeem_credit"},
+		{name: "clear", path: "clear-cooldown", wantStatus: http.StatusInternalServerError, wantBody: "clear the cooldown again", auditAction: "quota.clear_cooldown", wantAudit: "failure"},
+		{name: "redeem", path: "redeem-credit", wantStatus: http.StatusOK, wantBody: `"cooldown_cleared":false`, auditAction: "quota.redeem_credit", wantAudit: "success"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -2434,17 +2434,19 @@ func TestCooldownClearReportsAKeptRecord(t *testing.T) {
 			if resp.StatusCode != tc.wantStatus || !strings.Contains(string(body), tc.wantBody) {
 				t.Fatalf("reply = %d %s, want %d with %s", resp.StatusCode, body, tc.wantStatus, tc.wantBody)
 			}
-			if !strings.Contains(logs.String(), "step=evidence_wipe") || !strings.Contains(logs.String(), "codex-1") {
-				t.Fatalf("log = %q, want the failed step and the credential", logs.String())
+			if !strings.Contains(logs.String(), "step=evidence_wipe") || !strings.Contains(logs.String(), "codex-1") || !strings.Contains(logs.String(), "disk full") {
+				t.Fatalf("log = %q, want the failed step, its cause and the credential", logs.String())
 			}
 			events, err := handler.repo.ListAuditEvents(t.Context(), 20)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !slices.ContainsFunc(events, func(event repository.AuditEvent) bool {
-				return event.Action == tc.auditAction && (event.Details["step"] == "evidence_wipe" || event.Details["cooldown_cleared"] == false)
-			}) {
-				t.Fatalf("audit events = %+v, want the kept record", events)
+			outcomes := slices.DeleteFunc(events, func(event repository.AuditEvent) bool {
+				return event.Action != tc.auditAction || event.Result == "attempt"
+			})
+			if len(outcomes) != 1 || outcomes[0].Result != tc.wantAudit || outcomes[0].TargetID != "codex-1" ||
+				(outcomes[0].Details["step"] != "evidence_wipe" && outcomes[0].Details["cooldown_cleared"] != false) {
+				t.Fatalf("audit outcomes = %+v, want one %s that names the kept record", outcomes, tc.wantAudit)
 			}
 			if tc.name != "clear" {
 				return

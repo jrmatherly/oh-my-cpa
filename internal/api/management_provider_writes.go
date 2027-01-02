@@ -181,7 +181,8 @@ func newProviderWriteErrorWithCode(status int, message, code string) error {
 }
 
 // providerPartialCommitError marks the narrow window where CPA has accepted a
-// provider write but the console's local overlay could not be persisted.
+// change but the console's own record of it (provider metadata or cooldown
+// evidence) could not be saved.
 type providerPartialCommitError struct {
 	err error
 }
